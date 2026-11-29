@@ -56,7 +56,8 @@ export const recipe: Recipe = {
   dependencies: {
     'gtk.org/gtk3': '^3.24',
     'dri.freedesktop.org': '^2.4.110', // libdrm
-    'mesa3d.org/libgbm': '^26',
+    // GBM comes from mesa3d.org (declared below), which ships libgbm.so.1; a
+    // separate mesa3d.org/libgbm was a second, conflicting provider of it.
     'gnome.org/glib': '^2',
     'libsoup.org': '^3',
     'unicode.org': '*',
