@@ -58,6 +58,7 @@ export const memcachedorgPackage = {
   ] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.6.46',
     '1.6.45',
     '1.6.44',
     '1.6.43',
