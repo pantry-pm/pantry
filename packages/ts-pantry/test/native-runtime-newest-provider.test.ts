@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { libraryVersion, newestByVersionDefinitions, newestLibraryProvider, parseVersionDefinitions } from '../scripts/native-runtime'
+import { chooseLibraryCopy, libraryVersion, newestByVersionDefinitions, newestLibraryProvider, parseVersionDefinitions } from '../scripts/native-runtime'
 
 // libvips' closure declared gcc 15 (libstdc++.so.6.0.34) beside
 // gcc/libstdcxx 14 (6.0.33), and on darwin gettext 1.0.0 beside 0.21.1, and
@@ -73,4 +73,45 @@ test('newestByVersionDefinitions picks the strict superset', () => {
   expect(newestByVersionDefinitions(['gcc15', 'other'], name => sets[name])).toBeUndefined()
   expect(newestByVersionDefinitions(['gcc14', 'gcc14'], name => sets[name])).toBeUndefined()
   expect(newestByVersionDefinitions(['gcc15', 'none'], name => sets[name] ?? null)).toBeUndefined()
+})
+
+test('chooseLibraryCopy orders by library version, then symbol versions, then ownership, then package', () => {
+  const gcc = new Set(['libgcc_s.so.1', 'GCC_3.0', 'GCC_14.0'])
+  // libgcc_s.so.1 from gcc 15 and gcc/libstdcxx 14: same file version, same
+  // symbol versions, both owners. The newer package wins.
+  expect(chooseLibraryCopy([
+    { item: 'libstdcxx', version: '1', definitions: new Set(gcc), owner: true, packageVersion: '14.3.0' },
+    { item: 'gcc', version: '1', definitions: new Set(gcc), owner: true, packageVersion: '15.2.0' },
+  ], true)).toBe('gcc')
+  // A strict symbol-version superset beats the package version.
+  expect(chooseLibraryCopy([
+    { item: 'wider', version: '1', definitions: new Set([...gcc, 'GCC_15.0']), owner: true, packageVersion: '1.0' },
+    { item: 'narrower', version: '1', definitions: new Set(gcc), owner: true, packageVersion: '9.0' },
+  ], true)).toBe('wider')
+  // libintl.8.dylib 13.6.0 from gettext and libexif's bundled duplicate.
+  expect(chooseLibraryCopy([
+    { item: 'libexif', version: '13.6.0', owner: false, packageVersion: '0.6.26' },
+    { item: 'gettext', version: '13.6.0', owner: true, packageVersion: '1.0.0' },
+  ], false)).toBe('gettext')
+  // A higher library version beats everything after it.
+  expect(chooseLibraryCopy([
+    { item: 'gettext-1.0', version: '13.6.0', owner: true, packageVersion: '1.0.0' },
+    { item: 'gettext-0.21', version: '11.0.0', owner: true, packageVersion: '0.21.1' },
+  ], false)).toBe('gettext-1.0')
+})
+
+test('chooseLibraryCopy refuses what it cannot order', () => {
+  expect(chooseLibraryCopy([{ item: 'a', version: null, owner: true }, { item: 'b', version: '1', owner: true }], false)).toBeUndefined()
+  // Same version, incomparable symbol versions.
+  expect(chooseLibraryCopy([
+    { item: 'a', version: '1', definitions: new Set(['A']), owner: true, packageVersion: '1' },
+    { item: 'b', version: '1', definitions: new Set(['B']), owner: true, packageVersion: '2' },
+  ], true)).toBeUndefined()
+  // ELF without readable symbol versions.
+  expect(chooseLibraryCopy([
+    { item: 'a', version: '1', definitions: null, owner: true, packageVersion: '1' },
+    { item: 'b', version: '1', definitions: null, owner: true, packageVersion: '2' },
+  ], true)).toBeUndefined()
+  // Two owners of one package version.
+  expect(chooseLibraryCopy([{ item: 'a', version: '1', owner: true, packageVersion: '1.0' }, { item: 'b', version: '1', owner: true, packageVersion: '1.0' }], false)).toBeUndefined()
 })

@@ -86,13 +86,50 @@ export function newestByVersionDefinitions<T>(providers: T[], definitionsOf: (pr
     || ([...other.definitions!].every(name => entry.definitions!.has(name)) && entry.definitions!.size > other.definitions!.size)))?.provider
 }
 
+export interface LibraryCopy<T> {
+  item: T
+  /** Library version: ELF soname file version, Mach-O current version. */
+  version: string | null
+  /** ELF symbol-version definitions; omitted on Mach-O. */
+  definitions?: Set<string> | null
+  /** Ships the link-time name, so a binary can have linked it with -l. */
+  owner: boolean
+  /** Version of the package the copy came from. */
+  packageVersion?: string
+}
+
 /**
- * Of several owning copies of one ABI name, the newest: by library version,
- * then on ELF by symbol-version definitions. Undefined when no copy is newest.
+ * Of several copies of one ABI name, the one to bundle: the highest library
+ * version; on ELF then the strict superset of symbol versions. Copies left
+ * equal on both expose the same interface, so prefer the one its package
+ * owns over a bundled duplicate (libexif's libintl.8.dylib beside gettext's,
+ * both 13.6.0), then the newer package (libgcc_s.so.1 from gcc 15 and from
+ * gcc/libstdcxx 14 define the same symbol versions). Undefined when a
+ * version is unknown or the copies cannot be ordered.
  */
-export function newestOwnerFile(files: string[], linux: boolean): string | undefined {
-  return newestLibraryProvider(files, file => libraryVersion(file, linux))
-    ?? (linux ? newestByVersionDefinitions(files, elfVersionDefinitions) : undefined)
+export function chooseLibraryCopy<T>(copies: LibraryCopy<T>[], linux: boolean): T | undefined {
+  if (copies.length < 2) return copies[0]?.item
+  if (copies.some(copy => !copy.version)) return undefined
+  const newest = newestLibraryProvider(copies, copy => copy.version)
+  if (newest) return newest.item
+  let top = copies.filter(copy => copies.every(other => versionAtLeast(copy.version, other.version!)))
+  if (linux) {
+    if (top.some(copy => !copy.definitions?.size)) return undefined
+    const superset = newestByVersionDefinitions(top, copy => copy.definitions!)
+    if (superset) return superset.item
+    const first = top[0].definitions!
+    if (top.some(copy => copy.definitions!.size !== first.size || [...copy.definitions!].some(name => !first.has(name)))) return undefined
+  }
+  const owners = top.filter(copy => copy.owner)
+  if (owners.length === 1) return owners[0].item
+  if (owners.length > 1) top = owners
+  if (top.some(copy => !copy.packageVersion)) return undefined
+  return newestLibraryProvider(top, copy => copy.packageVersion!)?.item
+}
+
+/** Describe a runtime library file for chooseLibraryCopy. */
+function libraryCopy<T>(item: T, file: string, linux: boolean, dependency?: RuntimePackage): LibraryCopy<T> {
+  return { item, version: libraryVersion(file, linux), definitions: linux ? elfVersionDefinitions(file) : undefined, owner: shipsLinkTimeName(file), packageVersion: dependency?.version }
 }
 
 /** The current version in a Mach-O library's LC_ID_DYLIB, or null without one. */
@@ -427,8 +464,7 @@ export function bundleRuntimeLibraries(
         // means one backward-compatible ABI, so the newest serves every client
         // that linked either, and only one can be loaded. Owners whose library
         // versions are unknown or tie still conflict.
-        const newestFile = distinct.length > 1 ? newestOwnerFile(distinct.map(candidate => candidate.file), linux) : distinct[0]?.file
-        const newest = distinct.find(candidate => candidate.file === newestFile)
+        const newest = chooseLibraryCopy(distinct.map(candidate => libraryCopy(candidate, candidate.file, linux, candidate.dependency)), linux)
         if (!newest)
           throw new Error(`Conflicting declared runtime providers for ${name}: ${candidates.map(candidate => `${candidate.dependency?.domain}@${candidate.dependency?.version} (${candidate.file}, sha256 ${hash(candidate.file)})`).join('; ')}`)
         selected = newest
@@ -455,7 +491,7 @@ export function bundleRuntimeLibraries(
         // path that names it, another took 1.0.0's: two owning versions of one
         // ABI name, and only one file can sit at lib/<name>. Keep the newer;
         // it serves both, as at selection above.
-        const newer = newestOwnerFile([earlier, selected.file], linux)
+        const newer = chooseLibraryCopy([libraryCopy(earlier, earlier, linux, copiedOwner.get(destination)), libraryCopy(selected.file, selected.file, linux, selected.dependency)], linux)
         if (!newer)
           throw new Error(`Conflicting declared runtime providers for ${bundledName}: ${earlier} and ${selected.file}`)
         if (newer === selected.file) {
