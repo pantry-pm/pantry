@@ -48,6 +48,8 @@ export const recipe: Recipe = {
   },
   buildDependencies: {
     'git-scm.org': '*',
+    // make install renders the man pages (mutool-bake.1, ...) with pandoc.
+    'pandoc.org': '*',
   },
 
   build: {

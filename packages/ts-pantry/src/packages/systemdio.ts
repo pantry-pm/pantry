@@ -9,7 +9,7 @@
  * @install `pantry install systemd.io`
  * @homepage https://systemd.io
  * @dependencies `libexpat.github.io`, `google.com/fullycapable`, `lz4.org`, ... (+10 more)
- * @buildDependencies `gnu.org/coreutils`, `docbook.org`, `gnu.org/gettext`, ... (+8 more) - required only when building from source
+ * @buildDependencies `gnu.org/coreutils`, `docbook.org`, `gnu.org/gettext`, ... (+12 more) - required only when building from source
  *
  * @example
  * ```typescript
@@ -137,12 +137,16 @@ export const systemdioPackage = {
     'docbook.org',
     'gnu.org/gettext',
     'gnu.org/gperf',
+    'github.com/mattrobenolt/jinja2-cli',
+    'gnupg.org/libgpg-error',
     'gnu.org/libtool',
     'gnome.org/libxslt',
-    'gnome.org/libxml2@~2.13',
+    'gnome.org/libxml2~2.13',
     'gnu.org/m4',
     'mesonbuild.com',
-    'python.org@>=3<3.12',
+    'ninja-build.org',
+    'freedesktop.org/pkg-config',
+    'python.org>=3<3.12',
     'rsync.samba.org',
   ] as const,
   /**
@@ -217,6 +221,7 @@ export const systemdioPackage = {
     '256.9',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type SystemdioPackage = typeof systemdioPackage

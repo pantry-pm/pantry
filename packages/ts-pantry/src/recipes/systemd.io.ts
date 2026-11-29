@@ -68,7 +68,8 @@ export const recipe: Recipe = {
       '',
     ],
     env: {
-      'ARGS': ['--sysconfdir={{prefix}}/etc', '--localstatedir={{prefix}}/var', '-Dprefix={{prefix}}', '-Dsysvinit-path={{prefix}}/etc/init.d', '-Dsysvrcnd-path={{prefix}}/etc/rc.d', '-Dpamconfdir={{prefix}}/etc/pam.d', '-Dcreate-log-dirs=false', '-Dhwdb=false', '-Dlz4=enabled', '-Dgcrypt=disabled', '-Dmode=release'],
+      // systemd 262 dropped the SysV init options (sysvinit-path, sysvrcnd-path).
+      'ARGS': ['--sysconfdir={{prefix}}/etc', '--localstatedir={{prefix}}/var', '-Dprefix={{prefix}}', '-Dpamconfdir={{prefix}}/etc/pam.d', '-Dcreate-log-dirs=false', '-Dhwdb=false', '-Dlz4=enabled', '-Dgcrypt=disabled', '-Dmode=release'],
     },
   },
 }

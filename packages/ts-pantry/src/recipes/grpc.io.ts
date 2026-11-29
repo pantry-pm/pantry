@@ -31,10 +31,6 @@ export const recipe: Recipe = {
     'zlib.net': '*',
     'linux': {
       'gnu.org/gcc/libstdcxx': '14',
-      // linux links the packaged protobuf (gRPC_PROTOBUF_PROVIDER=package).
-      // This is a floor, not a pin: protobuf 30.0.0 was never published, and
-      // the working linux builds linked the newest published protobuf.
-      'protobuf.dev': '>=30',
     },
   },
   buildDependencies: {
@@ -119,7 +115,9 @@ export const recipe: Recipe = {
       },
       linux: {
         // linker complains about libstdc++ symbols, but they resolve at runtime
-        ARGS: ['-DgRPC_PROTOBUF_PROVIDER=package', '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-labsl_log_internal_message,-lstdc++,--allow-shlib-undefined', '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-labsl_log_internal_message,-lstdc++,--allow-shlib-undefined'],
+        // Build protobuf in-tree, as on darwin: the published protobuf links
+        // abseil 20250512, and grpc_cpp_plugin on 20260526 cannot link it.
+        ARGS: ['-DgRPC_PROTOBUF_PROVIDER=module', '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-labsl_log_internal_message,-lstdc++,--allow-shlib-undefined', '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-labsl_log_internal_message,-lstdc++,--allow-shlib-undefined'],
       },
     },
   },

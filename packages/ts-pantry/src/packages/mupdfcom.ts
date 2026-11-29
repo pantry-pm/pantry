@@ -2,13 +2,14 @@
  * **mupdf** - Lightweight PDF and XPS viewer
  *
  * @domain `mupdf.com`
- * @programs `mupdf-gl`, `muraster`, `mutool`
+ * @programs `mudraw`, `mupdf-gl`, `mutool`
  * @version `1.28.7` (83 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install mupdf.com`
  * @homepage https://mupdf.com/
- * @dependencies `zlib.net^1`, `openssl.org^1.1`, `info-zip.org/unzip^6`, ... (+17 more) (includes OS-specific dependencies with `os:package` format)
+ * @dependencies `zlib.net^1`, `openssl.org^1.1`, `info-zip.org/unzip^6`, ... (+17 more) (includes platform-specific dependencies)
+ * @buildDependencies `git-scm.org`, `pandoc.org` - required only when building from source
  *
  * @example
  * ```typescript
@@ -17,7 +18,7 @@
  * const pkg = pantry.mupdfcom
  * console.log(pkg.name)        // "mupdf"
  * console.log(pkg.description) // "Lightweight PDF and XPS viewer"
- * console.log(pkg.programs)    // ["mupdf-gl", "muraster", ...]
+ * console.log(pkg.programs)    // ["mudraw", "mupdf-gl", ...]
  * console.log(pkg.versions[0]) // "1.28.7" (latest)
  * ```
  *
@@ -51,15 +52,15 @@ export const mupdfcomPackage = {
   * These can be run after installation.
   */
   programs: [
+    'mudraw',
     'mupdf-gl',
-    'muraster',
     'mutool',
   ] as const,
   companions: [] as const,
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:freetype.org`).
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
     'zlib.net^1',
@@ -67,12 +68,12 @@ export const mupdfcomPackage = {
     'info-zip.org/unzip^6',
     'github.com/google/brotli^1',
     'freetype.org^2',
-    'harfbuzz.org^9',
+    'harfbuzz.org>=9',
     'mujs.com^1',
     'openjpeg.org^2',
     'jbig2dec.com^0',
     'darwin:libarchive.org^3',
-    'linux:mesa3d.org^23',
+    'linux:mesa3d.org>=23',
     'linux:freeglut.sourceforge.io^3',
     'linux:freedesktop.org/mesa-glu^9',
     'linux:x.org/protocol>=2022',
@@ -83,7 +84,14 @@ export const mupdfcomPackage = {
     'linux:gnome.org/glib^2',
     'linux:x.org/xtrans^1',
   ] as const,
-  buildDependencies: [] as const,
+  /**
+  * Build dependencies for this package.
+  * These are only required when building the package from source.
+  */
+  buildDependencies: [
+    'git-scm.org',
+    'pandoc.org',
+  ] as const,
   /**
   * Available versions from newest to oldest.
   * @see https://ts-pantry.netlify.app/usage for installation instructions
@@ -174,6 +182,7 @@ export const mupdfcomPackage = {
     '1.18.0-rc1',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type MupdfcomPackage = typeof mupdfcomPackage
