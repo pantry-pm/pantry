@@ -1115,7 +1115,7 @@ let BUILD_IS_FOREIGN = false
 // from pkgx's vanilla build (custom configure flags / extensions / patches).
 export const CUSTOM_BUILD_DOMAINS: ReadonlySet<string> = new Set<string>([
   'android.com/cmdline-tools', // preserve corrected launcher quoting and actual Java health checks
-  'zrok.io', // static Go build; pkgx's arm64 cgo pastefrom aborts patchelf ("virtual address space underrun")
+  'zrok.io', // pkgx's arm64 prebuilt pastefrom aborts patchelf ("virtual address space underrun")
   'github.com/yonaskolb/XcodeGen', // the pkgx archive omits the required setting presets
   'tukaani.org/xz', // build against the declared gettext rather than stale bundled copies
   'kernel.org/keyutils', // compile the exact upstream libkeyutils client ABI
