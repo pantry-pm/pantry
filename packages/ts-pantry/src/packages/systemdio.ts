@@ -2,7 +2,7 @@
  * **systemd** - The systemd System and Service Manager
  *
  * @domain `systemd.io`
- * @programs `busctl`, `coredumpctl`, `hostnamectl`, `journalctl`, `kernel-install`, ... (+50 more)
+ * @programs `busctl`, `coredumpctl`, `hostnamectl`, `journalctl`, `kernel-install`, ... (+48 more)
  * @version `262.2` (65 versions available)
  * @versions From newest version to oldest.
  *
@@ -104,9 +104,7 @@ export const systemdioPackage = {
     'poweroff',
     'reboot',
     'resolvconf',
-    'runlevel',
     'shutdown',
-    'telinit',
   ] as const,
   companions: [] as const,
   /**
