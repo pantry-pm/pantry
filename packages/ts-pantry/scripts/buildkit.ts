@@ -716,6 +716,9 @@ export function generateBuildScript(
   if (build?.env) {
     sections.push('# Environment from recipe')
     sections.push(expandEnv(build.env, platform, tokens))
+    // The dependency headers below replace CPATH; keep what the recipe put
+    // there (mupdf's vendored gumbo and mujs headers) to carry over.
+    if ('CPATH' in platformReduce(build.env, platform)) sections.push('_pantry_recipe_cpath="${CPATH:-}"')
     sections.push('')
   }
 
@@ -1054,9 +1057,11 @@ export function generateBuildScript(
       // compatibility headers (for example systemd's linux/keyctl.h wrapper).
       // Language-specific system paths follow explicit -isystem arguments while
       // keeping declared headers ahead of ambient compiler defaults.
+      // A recipe's own CPATH is kept, ahead of the dependencies': unsetting it
+      // left mupdf without its vendored gumbo.h from 1.28.6 on.
       sections.push('unset CPATH')
       for (const variable of ['C_INCLUDE_PATH', 'CPLUS_INCLUDE_PATH', 'OBJC_INCLUDE_PATH', 'OBJCPLUS_INCLUDE_PATH'])
-        sections.push(`export ${variable}="${depIncludePaths.join(':')}"`)
+        sections.push(`export ${variable}="\${_pantry_recipe_cpath:+$_pantry_recipe_cpath:}${depIncludePaths.join(':')}"`)
     }
     if (depPkgConfigPaths.length > 0) {
       sections.push(`export PKG_CONFIG_PATH="${depPkgConfigPaths.join(':')}"`)

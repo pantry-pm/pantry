@@ -35,6 +35,29 @@ test('slash-domain build tools use canonical filesystem paths, not URL escapes',
   expect(directories.join(':')).not.toContain('%')
 })
 
+// mupdf adds its vendored gumbo and mujs headers through CPATH. Replacing
+// CPATH with the dependencies' headers dropped them from 1.28.6 on.
+test('a recipe\'s own CPATH is kept ahead of the dependency headers, an ambient one is not', async () => {
+  const script = generateBuildScript({ build: { script: ['true'], env: { CPATH: '/tmp/fixture-build/thirdparty/gumbo/src' } } }, 'fixture', '1.0.0', 'linux-x86-64', '/tmp/fixture-prefix', '/tmp/fixture-build', {
+    'deps.example.org/library.prefix': '/tmp/managed-library',
+  })
+  const lines = script.split('\n')
+  const recipe = lines.findIndex(line => line.startsWith('export CPATH='))
+  const exports = lines.slice(recipe).filter(line => /^export (CPATH|C_INCLUDE_PATH|CPLUS_INCLUDE_PATH)=/.test(line) || line === 'unset CPATH' || line.startsWith('_pantry_recipe_cpath=')).join('\n')
+  const child = Bun.spawn(['bash', '-ec', `${exports}\nprintf '%s\\n' "$C_INCLUDE_PATH" "$CPLUS_INCLUDE_PATH" "\${CPATH:-unset}"`], {
+    env: { ...process.env, CPATH: '/unmanaged/include' }, stdout: 'pipe', stderr: 'pipe',
+  })
+  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+  expect(status, stderr).toBe(0)
+  const [c, cxx, cpath] = stdout.trim().split('\n')
+  for (const path of [c, cxx]) {
+    expect(path!.startsWith('/tmp/fixture-build/thirdparty/gumbo/src:')).toBe(true)
+    expect(path).toContain('/tmp/managed-library/include')
+    expect(path).not.toContain('/unmanaged')
+  }
+  expect(cpath).toBe('unset')
+})
+
 for (const platform of ['linux-x86-64', 'darwin-arm64']) {
   test(`${platform} uses declared dependency library and pkg-config roots`, async () => {
     const script = generateBuildScript({ build: { script: ['true'] } }, 'fixture', '1.0.0', platform, '/tmp/fixture-prefix', '/tmp/fixture-build', {
