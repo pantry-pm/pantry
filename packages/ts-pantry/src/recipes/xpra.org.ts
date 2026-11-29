@@ -43,6 +43,8 @@ export const recipe: Recipe = {
     'github.com/AOMediaCodec/libavif': '*',
     'github.com/Cyan4973/xxHash': '*',
     'gtk.org/gtk3': '*',
+    // GTK3's atk-bridge needs atspi-2.pc when xpra's setup probes gtk+-3.0.
+    'freedesktop.org/at-spi2-core/libatspi': '^2.38',
     'gnome.org/gobject-introspection': '*',
     'harfbuzz.org': '*',
     'gnome.org/gdk-pixbuf': '*',

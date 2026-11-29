@@ -8,7 +8,7 @@
  *
  * @install `pantry install xpra.org`
  * @homepage https://xpra.org/
- * @dependencies `pkgx.sh>=1`, `python.org~3.11`, `cython.org`, ... (+6 more)
+ * @dependencies `pkgx.sh>=1`, `python.org~3.11`, `cython.org`, ... (+28 more)
  *
  * @example
  * ```typescript
@@ -68,6 +68,28 @@ export const xpraorgPackage = {
     'freedesktop.org/pkg-config~0.29',
     'gnome.org/PyGObject',
     'gnome.org/glib',
+    'x.org/x11',
+    'x.org/protocol',
+    'x.org/exts',
+    'x.org/xkbfile',
+    'x.org/xdamage',
+    'x.org/xrandr',
+    'x.org/xcomposite',
+    'x.org/xtst',
+    'x.org/libxres',
+    'x.org/xfixes',
+    'x.org/xcursor',
+    'videolan.org/x264',
+    'webmproject.org/libvpx',
+    'github.com/AOMediaCodec/libavif',
+    'github.com/Cyan4973/xxHash',
+    'gtk.org/gtk3',
+    'freedesktop.org/at-spi2-core/libatspi^2.38',
+    'gnome.org/gobject-introspection',
+    'harfbuzz.org',
+    'gnome.org/gdk-pixbuf',
+    'gnome.org/atk',
+    'gnome.org/pango',
   ] as const,
   buildDependencies: [] as const,
   /**
@@ -134,6 +156,7 @@ export const xpraorgPackage = {
     '3.1.6',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type XpraorgPackage = typeof xpraorgPackage
