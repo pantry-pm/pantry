@@ -109,6 +109,10 @@ export const recipe: Recipe = {
       `echo '"unifdef-2.12"' > "$UNIFDEF/version.h"`,
       'cc -O2 -o "$UNIFDEF/unifdef" "$UNIFDEF/unifdef.c"',
       'export PATH="$UNIFDEF:$PATH"',
+      // 2.54.3 calls renderBufferDescription() under PLATFORM(GTK) alone, but
+      // defines it only with USE(LIBDRM), which this build turns off.
+      'perl -0pi -e \'s/#if PLATFORM\\(GTK\\)\\n(\\s+addTableRow\\(hardwareAccelerationObject, "Buffer format"_s, renderBufferDescription\\(request\\)\\);)/#if PLATFORM(GTK) \\&\\& USE(LIBDRM)\\n$1/\' Source/WebKit/UIProcess/API/glib/WebKitProtocolHandler.cpp',
+      'grep -q \'PLATFORM(GTK) && USE(LIBDRM)\' Source/WebKit/UIProcess/API/glib/WebKitProtocolHandler.cpp',
       'cmake -S . -B build -G Ninja $CMAKE_ARGS',
       'cmake --build build',
       'cmake --install build',
