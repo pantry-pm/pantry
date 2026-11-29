@@ -34,6 +34,29 @@ export function linkTimeLibraryName(name: string): string {
   return name
 }
 
+/**
+ * The version a shared library answers with: an ELF library's full soname
+ * file version (libstdc++.so.6.0.34 is 6.0.34), a Mach-O library's current
+ * version. Null when the file carries none.
+ */
+export function libraryVersion(file: string, linux: boolean): string | null {
+  if (!linux) return machoCurrentVersion(file)
+  return /\.so\.(\d+(?:\.\d+)*)$/.exec(basename(realpathSync(file)))?.[1] ?? null
+}
+
+/**
+ * The provider with the strictly highest library version, or undefined when
+ * any version is unknown or the highest is shared, so no single newest exists.
+ */
+export function newestLibraryProvider<T>(providers: T[], versionOf: (provider: T) => string | null): T | undefined {
+  const versioned = providers.map(provider => ({ provider, version: versionOf(provider) }))
+  if (versioned.some(entry => !entry.version)) return undefined
+  versioned.sort((a, b) => versionAtLeast(a.version, b.version!) ? (versionAtLeast(b.version, a.version!) ? 0 : -1) : 1)
+  const [first, second] = versioned
+  if (second && versionAtLeast(second.version, first.version!)) return undefined
+  return first.provider
+}
+
 /** The current version in a Mach-O library's LC_ID_DYLIB, or null without one. */
 export function machoCurrentVersion(file: string): string | null {
   const commands = execFileSync('otool', ['-l', file], { encoding: 'utf8' })
@@ -357,11 +380,19 @@ export function bundleRuntimeLibraries(
         // links a library through its link-time name (-lintl → libintl.dylib),
         // which only the owning package ships, so when the linkable candidates
         // agree on one identity that is the library the binary was linked
-        // against. No linkable candidate, or several that differ, still conflict.
+        // against. No linkable candidate still conflicts.
         const owners = candidates.filter(candidate => shipsLinkTimeName(candidate.file))
-        if (!owners.length || owners.some(owner => hash(owner.file) !== hash(owners[0].file)))
+        const distinct = owners.filter((owner, i) => owners.findIndex(other => hash(other.file) === hash(owner.file)) === i)
+        // Two owning versions of one ABI name can both be declared: gettext
+        // 1.0.0 beside a dependency's 0.21.1 (libintl.8.dylib), gcc 15's
+        // libstdc++.so.6.0.34 beside gcc/libstdcxx 14's 6.0.33. One soname
+        // means one backward-compatible ABI, so the newest serves every client
+        // that linked either, and only one can be loaded. Owners whose library
+        // versions are unknown or tie still conflict.
+        const newest = distinct.length > 1 ? newestLibraryProvider(distinct, candidate => libraryVersion(candidate.file, linux)) : distinct[0]
+        if (!newest)
           throw new Error(`Conflicting declared runtime providers for ${name}: ${candidates.map(candidate => `${candidate.dependency?.domain}@${candidate.dependency?.version} (${candidate.file}, sha256 ${hash(candidate.file)})`).join('; ')}`)
-        selected = owners[0]
+        selected = newest
       }
       // A vendor runtime can load the same internal library both through its
       // linker and dlopen. Flattening it creates a second identity (notably a
