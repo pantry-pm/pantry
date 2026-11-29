@@ -1,9 +1,12 @@
 import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { packageDomain, parseBuildSummaryFailures, parsePublicationResult, PUBLICATION_RESULT_TITLE, versionsChanged } from '../../packages/ts-pantry/scripts/changed-package-domains'
+import { packageDomain, packageVersions, parseAssignedDomains, parseBuildSummaryFailures, parseDarwinLegAssignments, parsePublicationResult, PUBLICATION_RESULT_TITLE, versionsChanged } from '../../packages/ts-pantry/scripts/changed-package-domains'
+import { publishedRecordFor } from '../../packages/ts-pantry/scripts/published-record'
 import { createGitHubApi } from './github-api'
 
 export const publicationDirectory = '.github/catalog-publications'
+// What an unreadable attempt may have failed on: every platform it publishes.
+const allPlatforms = ['linux-x86-64', 'linux-arm64', 'darwin-arm64']
 const receiptPrefix = 'refs/tags/catalog-published/'
 // A request that gave up, and whose every package a later request names. The
 // later request is where that package's publication is tracked from then on.
@@ -22,6 +25,11 @@ interface RecoveryOptions {
   supersede?: (id: string, sha: string) => Promise<void>
   /** A job's log as text, or null when it cannot be had. Read only for a red job that left no annotation. */
   jobLog?: (jobId: number) => Promise<string | null>
+  /**
+   * Whether the registry now serves `domain`, on every one of `platforms`, at
+   * the newest release this request asked for or a newer one: see `servedSince`.
+   */
+  served?: (domain: string, platforms: string[]) => Promise<boolean>
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -122,6 +130,62 @@ export async function pendingPublications(cwd: string): Promise<Array<Publicatio
   return pending
 }
 
+/**
+ * The requests whose receipts confirm they were published, read back from the
+ * history of their request files (a confirmed request's file is pruned).
+ *
+ * A later request that published a package takes it over from an older one
+ * that gave up, just as a later one still pending does: that package's newer
+ * release is in the catalog. Without these, an older request could only ever
+ * be retired while a later request for each of its packages was itself still
+ * failing, and once those published, never.
+ */
+export function publishedPublications(cwd: string): Publication[] {
+  const published: Publication[] = []
+  for (const [id, target] of remoteTags(cwd, receiptPrefix)) {
+    if (!/^[0-9]+-[0-9]+$/.test(id)) continue
+    const path = `${publicationDirectory}/${id}.json`
+    const sha = git(cwd, 'log', '-1', '--format=%H', '--diff-filter=A', '--', path)
+    if (!sha || (target !== sha && target !== sourceMarker(cwd, sha))) continue
+    try { published.push(parsePublication(git(cwd, 'show', `${sha}:${path}`))) }
+    catch { continue }
+  }
+  return published
+}
+
+/** `domain`'s package metadata as of commit `sha`, or null. */
+export function packageSourceAt(cwd: string, sha: string, domain: string): string | null {
+  const path = `packages/ts-pantry/src/packages/${domain.includes('/') ? domain : domain.replace(/\./g, '')}.ts`
+  const result = Bun.spawnSync(['git', 'show', `${sha}:${path}`], { cwd, stdout: 'pipe', stderr: 'pipe' })
+  const source = result.exitCode === 0 ? result.stdout.toString() : null
+  return source && packageDomain(source) === domain ? source : null
+}
+
+/** Whether release `a` is numerically past `b` (a prerelease suffix counts as its release). */
+function releasePast(a: string, b: string): boolean {
+  const parts = (version: string) => version.split(/[.+_]/).map(part => Number.parseInt(part, 10) || 0)
+  const [x, y] = [parts(a), parts(b)]
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
+  }
+  return false
+}
+
+/**
+ * Whether the registry serves `domain` on every one of `platforms` at the
+ * newest release the request's metadata names (`source`, listed newest
+ * first), or at a later one. That is what the request was for: once it holds,
+ * a retry would only re-attempt older releases, at an old commit whose recipe
+ * cannot have learned anything since.
+ */
+export function servedSince(source: string | null, metadata: unknown, platforms: string[]): boolean {
+  const newest = source ? packageVersions(source)?.[0] : undefined
+  const versions = Object.keys((metadata as { versions?: Record<string, unknown> } | null)?.versions ?? {})
+  if (!newest || !versions.length) return false
+  return platforms.every(platform => publishedRecordFor(metadata, newest, platform) !== undefined
+    || versions.some(version => releasePast(version, newest) && publishedRecordFor(metadata, version, platform) !== undefined))
+}
+
 /** Commit the handoff with the metadata, closing the crash-after-push gap. */
 export async function preparePublications(cwd: string, id: string, claimedDomains: string[] = []): Promise<void> {
   if (!/^[0-9]+-[0-9]+$/.test(id)) throw new Error('Expected workflow run ID and attempt')
@@ -172,11 +236,30 @@ export async function preparePublications(cwd: string, id: string, claimedDomain
  * died before it got that far. Every package of the request is in doubt then.
  */
 export async function failedDomains(runId: number, options: Pick<RecoveryOptions, 'repository' | 'api' | 'jobLog'>): Promise<string[] | null> {
+  const failed = await failedPublications(runId, options)
+  return failed && [...failed.keys()].sort()
+}
+
+/** The platform a publisher job publishes for, from its name. */
+function jobPlatform(name: string): string {
+  return /^Publish \(([^)]+)\)$/.exec(name)?.[1] ?? 'darwin-arm64'
+}
+
+/** Like `failedDomains`, with the platforms on which each package failed. */
+export async function failedPublications(runId: number, options: Pick<RecoveryOptions, 'repository' | 'api' | 'jobLog'>): Promise<Map<string, Set<string>> | null> {
   const { repository, api } = options
   const result = await api(`repos/${repository}/actions/runs/${runId}/jobs?filter=latest&per_page=100`)
   const publishers = (result.jobs as any[]).filter(job => /^Publish (\(|darwin)/.test(job.name) && job.conclusion !== 'skipped')
   if (!publishers.length) return null
-  const failed = new Set<string>()
+  const failed = new Map<string, Set<string>>()
+  const add = (domain: string, platform: string) => failed.set(domain, (failed.get(domain) ?? new Set()).add(platform))
+  // What each darwin leg was given, read once and only when a leg needs it.
+  let legs: Promise<ReturnType<typeof parseDarwinLegAssignments>> | undefined
+  const detect = (result.jobs as any[]).find(job => job.name === 'Detect changed packages')
+  const legAssignments = () => legs ??= (async () => {
+    const log = detect ? await options.jobLog?.(detect.id) : null
+    return log ? parseDarwinLegAssignments(log) : null
+  })()
   for (const job of publishers) {
     const annotations = await api(`repos/${repository}/check-runs/${job.id}/annotations?per_page=100`) as Array<{ title?: string, message?: string }>
     if (!Array.isArray(annotations)) return null
@@ -186,19 +269,25 @@ export async function failedDomains(runId: number, options: Pick<RecoveryOptions
       // write one. A green job delivered what it was asked; a red one still
       // lists what failed at the end of its log.
       if (job.conclusion === 'success') continue
-      const log = job.conclusion === 'failure' ? await options.jobLog?.(job.id) : null
-      const listed = log ? parseBuildSummaryFailures(log) : null
+      // A red one still lists what failed at the end of its log. One that
+      // stopped before that (cancelled, timed out) owes everything it was
+      // given, and a darwin leg the runner refused before any step ran owes
+      // what the detect job gave it.
+      const log = ['failure', 'cancelled', 'timed_out'].includes(job.conclusion) ? await options.jobLog?.(job.id) : null
+      let listed = log ? parseBuildSummaryFailures(log) ?? parseAssignedDomains(log) : null
+      const leg = /^Publish darwin-arm64 \((source|mirror), /.exec(job.name)?.[1] as 'source' | 'mirror' | undefined
+      if (!listed && leg) listed = (await legAssignments())?.[leg] ?? null
       if (!listed) return null
-      for (const domain of listed) failed.add(domain)
+      for (const domain of listed) add(domain, jobPlatform(job.name))
       continue
     }
     for (const annotation of reported) {
       const domains = parsePublicationResult(annotation.message ?? '')
       if (!domains) return null
-      for (const domain of domains) failed.add(domain)
+      for (const domain of domains) add(domain, jobPlatform(job.name))
     }
   }
-  return [...failed].sort()
+  return failed
 }
 
 /** Receipt tags survive workflow-log retention and do not need a main commit. */
@@ -246,8 +335,19 @@ export async function recoverPublication(publication: Publication & { sha: strin
     // What is still owed is the packages its last attempt could not publish.
     // The others were delivered, in a run that is red because of these.
     const last = [...matches].sort((a, b) => b.id - a.id)[0]!
-    const reported = await failedDomains(last.id, options)
-    const owed = reported?.filter(domain => publication.domains.includes(domain)) ?? publication.domains
+    const reported = await failedPublications(last.id, options)
+    const failedOn = (domain: string) => [...(reported?.get(domain) ?? allPlatforms)]
+    const named = reported ? publication.domains.filter(domain => reported.has(domain)) : publication.domains
+    // A package the registry has served since, where this request failed it,
+    // is not owed any more: by a later run, a later request or a manual build.
+    const owed: string[] = []
+    for (const domain of named) {
+      if (!options.served || !await options.served(domain, failedOn(domain))) owed.push(domain)
+    }
+    if (named.length && !owed.length && options.supersede) {
+      await options.supersede(publication.id, publication.sha)
+      return `delivered since (${named.join(', ')})`
+    }
     // Each of them is in a later request: that one carries it now.
     const later = owed.length ? options.covering?.(owed) ?? [] : []
     if (later.length && options.supersede) {
@@ -308,13 +408,21 @@ if (import.meta.main) {
     if (process.env.PUBLISHER_RUN) await waitForPublisherCompletion({ repository, runId: process.env.PUBLISHER_RUN, api })
     const failures = []
     const pending = await pendingPublications(cwd)
+    const published = publishedPublications(cwd)
+    const metadata = new Map<string, Promise<unknown>>()
+    const registryMetadata = (domain: string) => {
+      if (!metadata.has(domain)) metadata.set(domain, fetch(`https://registry.pantry.dev/binaries/${domain}/metadata.json`, { signal: AbortSignal.timeout(30_000) })
+        .then(response => response.ok ? response.json() : null).catch(() => null))
+      return metadata.get(domain)!
+    }
     for (const publication of pending) {
       try {
         git(cwd, 'merge-base', '--is-ancestor', publication.sha, 'HEAD')
         const result = await recoverPublication(publication, { repository, api, jobLog, createdAfter: git(cwd, 'show', '-s', '--format=%cI', publication.sha), retryFailed: process.env.RETRY_FAILED === 'true',
-          // Only requests that are still pending take over: each is retried or reported in its own right.
-          covering: domains => laterRequestsCovering({ id: publication.id, domains }, pending),
+          // Requests still pending, or confirmed published, take over; superseded ones gave up themselves.
+          covering: domains => laterRequestsCovering({ id: publication.id, domains }, [...pending, ...published]),
           supersede: async (id, sha) => { markPublication(cwd, 'superseded', id, sha) },
+          served: async (domain, platforms) => servedSince(packageSourceAt(cwd, publication.sha, domain), await registryMetadata(domain), platforms),
           receipt: async (id, sha) => { markPublication(cwd, 'published', id, sha) } })
         console.log(`${publication.id}: ${result}`)
       }

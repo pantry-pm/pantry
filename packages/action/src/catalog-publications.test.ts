@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'bun:test'
-import { failedDomains, laterRequestsCovering, markPublication, parsePublication, pendingPublications, preparePublications, publicationDirectory, recoverPublication, waitForPublisherCompletion } from '../../../.github/scripts/catalog-publications'
+import { failedDomains, failedPublications, laterRequestsCovering, markPublication, parsePublication, pendingPublications, preparePublications, publicationDirectory, publishedPublications, recoverPublication, servedSince, waitForPublisherCompletion } from '../../../.github/scripts/catalog-publications'
 
 const publication = { id: '123-1', sha: 'a'.repeat(40), domains: ['curl.se'] }
 const title = `catalog:${publication.id}:${publication.sha}:all:false`
@@ -266,9 +266,18 @@ test('real Git outbox survives restarts, filters desktop packages, and only prun
     await preparePublications(cwd, '125-1')
     expect(await Bun.file(path).exists()).toBe(false)
     expect(git('status', '--porcelain')).toContain('D .github/catalog-publications/123-1.json')
+    // Once its file is pruned, a confirmed request is read back from the commit that added it,
+    // and only while its receipt names that commit.
+    git('add', '.')
+    git('commit', '-m', 'prune the confirmed request')
+    git('push', 'origin', 'main')
+    expect(publishedPublications(cwd)).toEqual([{ id: '123-1', domains: ['curl.se', 'new.example'] }])
+    git('push', 'origin', '--delete', 'refs/tags/catalog-published/123-1')
+    markPublication(cwd, 'published', '123-1', git('rev-parse', 'HEAD'))
+    expect(publishedPublications(cwd)).toEqual([])
   }
   finally { await rm(root, { recursive: true, force: true }) }
-}, 15_000)
+}, 30_000)
 
 test('publication workflow pins every checkout and recovery trusts only main', async () => {
   const base = new URL('../../../.github/workflows/', import.meta.url)
@@ -341,4 +350,81 @@ test('publisher callback rejects unrelated runs and retains work on finalization
   await expect(waitForPublisherCompletion({ repository: 'pantry-pm/pantry', runId: '10', budgetMs: 1,
     now: () => time, sleep: async ms => { time += ms }, api: async () => ({ ...run, status: 'in_progress' }),
   })).rejects.toThrow('wait budget')
+})
+
+test('a job that left no result owes what it was given: its own log, or the detect job for a refused darwin leg', async () => {
+  const publishers = [
+    { id: 1, name: 'Detect changed packages', conclusion: 'success' },
+    { id: 2, name: 'Publish (linux-x86-64)', conclusion: 'success' },
+    { id: 3, name: 'Publish (linux-arm64)', conclusion: 'cancelled' },
+    { id: 4, name: 'Publish darwin-arm64 (source, pantry-mac-self-hosted)', conclusion: 'failure' },
+    { id: 5, name: 'Publish darwin-arm64 (mirror, macos-15)', conclusion: 'failure' },
+  ]
+  const stamp = (line: string) => `2026-01-01T00:00:00.0000000Z ${line}`
+  const logs: Record<number, string> = {
+    // The workflow's own run: text is echoed too, colored and unexpanded: it is not an assignment.
+    1: ['\u001b[36;1mecho "darwin source builds (pantry-mac-self-hosted): ${SOURCE:-<none>}"\u001b[0m',
+      'darwin source builds (pantry-mac-self-hosted): ansible.com bitcoin.org',
+      'darwin pkgx mirrors (macos-15): <none>'].map(stamp).join('\n'),
+    3: ['\u001b[36;1mecho "Publishing (download-first) $PKGS -> ${{ matrix.platform.name }}"\u001b[0m',
+      'Publishing (download-first) ansible.com,curl.se@8.0.0 -> linux-arm64', 'the runner was cancelled'].map(stamp).join('\n'),
+    // The runner refused it before any step ran.
+    4: stamp('##[error]pantry-mac-self-hosted refused this job: only 10 GB free'),
+    5: stamp('Native darwin-arm64 build + publish: curl.se'),
+  }
+  const options = { repository: 'pantry-pm/pantry',
+    jobLog: async (id: number) => logs[id] ?? null,
+    api: async (path: string) => path.includes('/check-runs/') ? [] : { jobs: publishers } }
+  const failed = await failedPublications(12, options)
+  expect(Object.fromEntries([...failed!].map(([domain, platforms]) => [domain, [...platforms].sort()]))).toEqual({
+    'ansible.com': ['darwin-arm64', 'linux-arm64'], 'bitcoin.org': ['darwin-arm64'], 'curl.se': ['darwin-arm64', 'linux-arm64'],
+  })
+  expect(await failedDomains(12, options)).toEqual(['ansible.com', 'bitcoin.org', 'curl.se'])
+  // Without the detect job's word, the refused leg leaves every package in doubt.
+  expect(await failedDomains(12, { ...options, jobLog: async (id: number) => id === 1 ? null : logs[id] ?? null })).toBeNull()
+})
+
+test('the registry serving the release a request asked for, or a later one, settles what it owed there', () => {
+  const source = `export const pkg = { domain: 'curl.se', versions: ['8.1.0', '8.0.0'] as const }`
+  const record = { tarball: 't', sha256: 'f'.repeat(64), size: 1, uploadedAt: '2026-01-01T00:00:00Z' }
+  const stub = { tarball: 't', sha256: '', size: 0, uploadedAt: '' }
+  const metadata = (versions: Record<string, Record<string, unknown>>) => ({ versions: Object.fromEntries(Object.entries(versions).map(([v, platforms]) => [v, { platforms }])) })
+  expect(servedSince(source, metadata({ '8.1.0': { 'linux-x86-64': record, 'darwin-arm64': record } }), ['linux-x86-64', 'darwin-arm64'])).toBe(true)
+  // A later release counts; an older one, a stub or another platform does not.
+  expect(servedSince(source, metadata({ '8.2.0': { 'darwin-arm64': record } }), ['darwin-arm64'])).toBe(true)
+  expect(servedSince(source, metadata({ '8.0.0': { 'darwin-arm64': record } }), ['darwin-arm64'])).toBe(false)
+  expect(servedSince(source, metadata({ '8.1.0': { 'darwin-arm64': stub } }), ['darwin-arm64'])).toBe(false)
+  expect(servedSince(source, metadata({ '8.1.0': { 'linux-x86-64': record } }), ['linux-x86-64', 'darwin-arm64'])).toBe(false)
+  expect(servedSince(null, metadata({ '8.1.0': { 'darwin-arm64': record } }), ['darwin-arm64'])).toBe(false)
+  expect(servedSince(source, null, ['darwin-arm64'])).toBe(false)
+})
+
+test('a request that gave up is retired once the registry serves everything it still owed', async () => {
+  const batch = { id: '300-1', sha: 'c'.repeat(40), domains: ['broken.example', 'curl.se', 'zlib.net'] }
+  const failed = { ...run, display_title: `catalog:${batch.id}:${batch.sha}:all:false`, conclusion: 'failure' }
+  const runs = [failed, { ...failed, id: 11 }, { ...failed, id: 12 }]
+  const publishers = [{ id: 2, name: 'Publish (linux-x86-64)', conclusion: 'failure' }, { id: 4, name: 'Publish darwin-arm64 (mirror, macos-15)', conclusion: 'failure' }]
+  const annotations: Record<number, unknown[]> = {
+    2: [{ title: 'pantry-publication-result', message: 'broken.example,curl.se' }],
+    4: [{ title: 'pantry-publication-result', message: 'broken.example' }],
+  }
+  const asked: Array<[string, string[]]> = []
+  const base = { repository: 'pantry-pm/pantry', createdAfter: '2026-01-01T00:00:00Z', now: () => Date.parse('2026-01-01T02:00:00Z'),
+    receipt: async () => { throw new Error('nothing was confirmed') },
+    api: async (path: string, init?: RequestInit) => {
+      if (init) throw new Error('nothing may be dispatched')
+      if (path.includes('/check-runs/')) return annotations[Number(path.split('/check-runs/')[1]!.split('/')[0])] ?? []
+      return path.includes('/jobs?') ? { jobs: publishers } : { workflow_runs: runs }
+    } }
+  const superseded: string[] = []
+  // Asked only where each package failed. broken.example is still missing: it is owed, and nothing later names it.
+  await expect(recoverPublication(batch, { ...base, covering: () => [], supersede: async (id) => { superseded.push(id) },
+    served: async (domain, platforms) => { asked.push([domain, [...platforms].sort()]); return domain === 'curl.se' } }))
+    .rejects.toThrow('failed three times (broken.example); inspect')
+  expect(asked).toEqual([['broken.example', ['darwin-arm64', 'linux-x86-64']], ['curl.se', ['linux-x86-64']]])
+  expect(superseded).toEqual([])
+  // Once it is served too, the request is retired, though no later request names either package.
+  expect(await recoverPublication(batch, { ...base, covering: () => [], supersede: async (id) => { superseded.push(id) }, served: async () => true }))
+    .toBe('delivered since (broken.example, curl.se)')
+  expect(superseded).toEqual([batch.id])
 })

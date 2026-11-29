@@ -94,6 +94,9 @@ if (import.meta.main) {
  * fails. Recovery reads this to tell the packages that failed from the ones
  * that were delivered, which the job's conclusion alone cannot say.
  */
+/** A job log's lines without the timestamp GitHub prefixes to each. */
+const logLines = (log: string) => log.split('\n').map(line => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /, '').trimEnd())
+
 export const PUBLICATION_RESULT_TITLE = 'pantry-publication-result'
 
 /** The annotation for a job that could not publish `failedDomains`. */
@@ -128,7 +131,7 @@ export function parsePublicationResult(message: string): string[] | null {
  * summary of nothing failing (the job is red for a reason it does not name).
  */
 export function parseBuildSummaryFailures(log: string): string[] | null {
-  const lines = log.split('\n').map(line => line.replace(/^\d{4}-\d\d-\d\dT[\d:.]+Z /, '').trimEnd())
+  const lines = logLines(log)
   const start = lines.lastIndexOf('Build Summary')
   if (start < 0) return null
   const summary = lines.slice(start)
@@ -146,4 +149,44 @@ export function parseBuildSummaryFailures(log: string): string[] | null {
   }
   if (!domains.length || domains.length !== Number(total[1])) return null
   return [...new Set(domains)].sort()
+}
+
+function domainList(text: string, separator: RegExp): string[] | null {
+  if (text === '<none>') return []
+  const domains = text.split(separator).filter(Boolean).map(entry => entry.replace(/@[^@]*$/, ''))
+  return domains.length && domains.every(domain => /^[a-zA-Z0-9._/-]{1,128}$/.test(domain)) ? [...new Set(domains)].sort() : null
+}
+
+/**
+ * The packages a publisher job was given, from the line it prints before it
+ * starts building. A job that stopped before its build summary (cancelled,
+ * timed out, killed) still owes every one of them. null: it never got there.
+ * The workflow's own `run:` text is echoed into the log too, colored and with
+ * its variables unexpanded, so only an expanded line at the start counts.
+ */
+export function parseAssignedDomains(log: string): string[] | null {
+  for (const line of logLines(log).reverse()) {
+    const native = /^Native darwin-arm64 build \+ publish: (\S+)$/.exec(line)
+    const linux = /^Publishing \(download-first\) (\S+) -> \S+$/.exec(line)
+    const list = native?.[1] ?? linux?.[1]
+    if (list) return domainList(list, /,/)
+  }
+  return null
+}
+
+/**
+ * What each darwin leg was given, from the detect job's log. A runner that
+ * refuses a job (the self-hosted Mac's disk guard) fails it before any step
+ * runs, so the leg's own log says nothing; this is all there is.
+ */
+export function parseDarwinLegAssignments(log: string): { source: string[], mirror: string[] } | null {
+  let source: string[] | null = null
+  let mirror: string[] | null = null
+  for (const line of logLines(log)) {
+    const s = /^darwin source builds \(pantry-mac-self-hosted\): (.+)$/.exec(line)
+    const m = /^darwin pkgx mirrors \(macos-15\): (.+)$/.exec(line)
+    if (s) source = domainList(s[1]!, / +/)
+    if (m) mirror = domainList(m[1]!, / +/)
+  }
+  return source && mirror ? { source, mirror } : null
 }
