@@ -8,7 +8,7 @@
  *
  * @install `pantry install zrok.io`
  * @homepage https://zrok.io
- * @buildDependencies `go.dev@~1.23.0`, `nodejs.org@^21`, `npmjs.com@^10` - required only when building from source
+ * @buildDependencies `go.dev^1.26`, `nodejs.org^22`, `npmjs.com` - required only when building from source
  *
  * @example
  * ```typescript
@@ -62,9 +62,9 @@ export const zrokioPackage = {
   * These are only required when building the package from source.
   */
   buildDependencies: [
-    'go.dev@~1.23.0',
-    'nodejs.org@^21',
-    'npmjs.com@^10',
+    'go.dev^1.26',
+    'nodejs.org^22',
+    'npmjs.com',
   ] as const,
   /**
   * Available versions from newest to oldest.
@@ -133,6 +133,7 @@ export const zrokioPackage = {
     '0.4.22',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type ZrokioPackage = typeof zrokioPackage

@@ -15,10 +15,12 @@ export const recipe: Recipe = {
     url: 'https://github.com/openziti/zrok/archive/refs/tags/v{{version}}.tar.gz',
     stripComponents: 1,
   },
+  // zrok 2 needs go 1.26 (go.mod) and builds its UIs on node 22 in upstream
+  // CI; node 21 was never published, so the source build could not start.
   buildDependencies: {
-    'go.dev': '~1.23.0',
-    'nodejs.org': '^21',
-    'npmjs.com': '^10',
+    'go.dev': '^1.26',
+    'nodejs.org': '^22',
+    'npmjs.com': '*',
   },
 
   build: {
