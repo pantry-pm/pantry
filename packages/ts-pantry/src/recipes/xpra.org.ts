@@ -13,7 +13,8 @@ export const recipe: Recipe = {
     repo: 'Xpra-org/xpra',
   },
   distributable: {
-    url: 'https://github.com/Xpra-org/xpra/archive/refs/tags/xpra {{version}}.tar.gz',
+    // Releases are tagged v7.0, v6.5.6, ...; there is no `xpra <version>` tag.
+    url: 'https://github.com/Xpra-org/xpra/archive/refs/tags/{{version.tag}}.tar.gz',
     stripComponents: 1,
   },
   dependencies: {

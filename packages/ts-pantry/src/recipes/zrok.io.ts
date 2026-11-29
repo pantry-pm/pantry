@@ -33,7 +33,9 @@ export const recipe: Recipe = {
         if: '>=1',
       },
       'mkdir -p {{prefix}}/bin',
-      'go build -o {{prefix}}/bin ./...',
+      // Pure Go: link statically. patchelf aborts on the arm64 cgo build of
+      // the pastefrom helper ("virtual address space underrun").
+      'CGO_ENABLED=0 go build -o {{prefix}}/bin ./...',
       {
         run: 'ln -s zrok2 zrok',
         'working-directory': '{{prefix}}/bin',
