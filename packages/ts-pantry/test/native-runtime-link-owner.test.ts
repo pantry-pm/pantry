@@ -239,3 +239,62 @@ test.skipIf(process.platform !== 'darwin')('a copied library resolves its needs 
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+// libvips on darwin: glib (pkgx layout) loads
+// `@rpath/gnu.org/gettext/v0.21.1/lib/libintl.8.dylib` while pango takes
+// gettext 1.0.0's libintl.8.dylib. Both copies are named after the same ABI
+// name, so only one can sit at lib/libintl.8.dylib, and bundling threw
+// "Conflicting declared runtime providers". The newer serves both.
+for (const order of [['glib', 'pango'], ['pango', 'glib']]) {
+  test.skipIf(process.platform !== 'darwin')(`one ABI name reached at two versions bundles the newer (${order.join(' first, then ')})`, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pantry-link-same-abi-'))
+    const environment = { ...process.env }
+    for (const key of ['DYLD_LIBRARY_PATH', 'DYLD_FALLBACK_LIBRARY_PATH', 'LD_LIBRARY_PATH', 'LD_PRELOAD']) delete environment[key]
+    const run = (command: string[]) => {
+      const child = Bun.spawnSync(command, { cwd: root, env: environment, stdout: 'pipe', stderr: 'pipe' })
+      expect(child.exitCode, child.stderr.toString()).toBe(0)
+      return child.stdout.toString().trim()
+    }
+    try {
+      const older = join(root, 'deps/example.org/intl/0.21.1')
+      const newer = join(root, 'deps/example.org/intl/1.0.0')
+      const glib = join(root, 'deps/example.org/glib/2.88.0')
+      const pango = join(root, 'deps/example.org/pango/1.57.1')
+      const stage = join(root, 'artifact')
+      for (const path of [join(older, 'lib'), join(newer, 'lib'), join(glib, 'lib'), join(pango, 'lib'), join(stage, 'bin')]) mkdirSync(path, { recursive: true })
+      writeFileSync(join(root, 'old.c'), 'int intl(void) { return 10; }')
+      writeFileSync(join(root, 'new.c'), 'int intl(void) { return 10; } int intl_new(void) { return 0; }')
+      writeFileSync(join(root, 'glib.c'), 'extern int intl(void); int glib(void) { return intl() + 1; }')
+      writeFileSync(join(root, 'pango.c'), 'extern int intl(void); extern int intl_new(void); int pango(void) { return intl() + intl_new() + 20; }')
+      writeFileSync(join(root, 'main.c'), '#include <stdio.h>\nextern int glib(void); extern int pango(void); int main(void) { printf("%d\\n", glib() + pango() + 1); return 0; }')
+      const dylib = (source: string, output: string, id: string, ...extra: string[]) =>
+        run(['xcrun', 'clang', '-dynamiclib', join(root, source), ...extra, '-Wl,-headerpad_max_install_names', '-install_name', id, '-o', output])
+      dylib('old.c', join(older, 'lib/libfixtureintl.8.dylib'), '@rpath/libfixtureintl.8.dylib', '-current_version', '12.0.0', '-compatibility_version', '12.0.0')
+      symlinkSync('libfixtureintl.8.dylib', join(older, 'lib/libfixtureintl.dylib'))
+      dylib('new.c', join(newer, 'lib/libfixtureintl.8.dylib'), '@rpath/libfixtureintl.8.dylib', '-current_version', '13.0.0', '-compatibility_version', '12.0.0')
+      symlinkSync('libfixtureintl.8.dylib', join(newer, 'lib/libfixtureintl.dylib'))
+      dylib('glib.c', join(glib, 'lib/libfixtureglib.0.dylib'), '@rpath/libfixtureglib.0.dylib', join(older, 'lib/libfixtureintl.8.dylib'))
+      run(['install_name_tool', '-change', '@rpath/libfixtureintl.8.dylib', '@rpath/example.org/intl/v0.21.1/lib/libfixtureintl.8.dylib', join(glib, 'lib/libfixtureglib.0.dylib')])
+      symlinkSync('libfixtureglib.0.dylib', join(glib, 'lib/libfixtureglib.dylib'))
+      dylib('pango.c', join(pango, 'lib/libfixturepango.1.dylib'), '@rpath/libfixturepango.1.dylib', join(newer, 'lib/libfixtureintl.8.dylib'))
+      symlinkSync('libfixturepango.1.dylib', join(pango, 'lib/libfixturepango.dylib'))
+      const libraries = { glib: [`-L${glib}/lib`, '-lfixtureglib'], pango: [`-L${pango}/lib`, '-lfixturepango'] } as Record<string, string[]>
+      run(['xcrun', 'clang', join(root, 'main.c'), ...order.flatMap(name => libraries[name]), '-Wl,-headerpad_max_install_names', '-o', join(stage, 'bin/fixture')])
+
+      await fixUp(stage, 'darwin-arm64', [], [
+        { domain: 'example.org/glib', version: '2.88.0', prefix: glib },
+        { domain: 'example.org/intl', version: '1.0.0', prefix: newer },
+        { domain: 'example.org/pango', version: '1.57.1', prefix: pango },
+        { domain: 'example.org/intl', version: '0.21.1', prefix: older },
+      ])
+      rmSync(join(root, 'deps'), { recursive: true, force: true })
+      expect(run([join(stage, 'bin/fixture')])).toBe('42')
+      expect(readdirSync(join(stage, 'lib')).filter(name => name.startsWith('libfixtureintl')).sort()).toEqual(['libfixtureintl.8.dylib'])
+      expect(run(['otool', '-l', join(stage, 'lib/libfixtureintl.8.dylib')])).toContain('current version 13.0.0')
+      const provenance = JSON.parse(readFileSync(join(stage, 'share/pantry/runtime-libraries.json'), 'utf8'))
+      const bundled: { name: string, version: string }[] = provenance.libraries
+      expect(bundled.filter(library => library.name === 'libfixtureintl.8.dylib').map(library => library.version)).toEqual(['1.0.0'])
+    }
+    finally { rmSync(root, { recursive: true, force: true }) }
+  })
+}

@@ -57,6 +57,44 @@ export function newestLibraryProvider<T>(providers: T[], versionOf: (provider: T
   return first.provider
 }
 
+/** The symbol-version names an ELF library defines (GCC_14.0, GLIBCXX_3.4.33, ...), or null. */
+export function elfVersionDefinitions(file: string): Set<string> | null {
+  try {
+    return parseVersionDefinitions(execFileSync('readelf', ['-V', '--wide', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+  }
+  catch {
+    return null
+  }
+}
+
+/** The definition names in `readelf -V` output, or null without a definition section. */
+export function parseVersionDefinitions(output: string): Set<string> | null {
+  const section = /Version definition section[\s\S]*?(?=\n\S|$)/.exec(output)?.[0]
+  if (!section) return null
+  return new Set([...section.matchAll(/Index: \d+\s+Cnt: \d+\s+Name: (\S+)/g)].map(match => match[1]))
+}
+
+/**
+ * The provider whose symbol-version definitions contain every other's and
+ * add at least one: libgcc_s.so.1 is one file name in gcc 14 and 15, and only
+ * the newer defines GCC_15.0 beside all of 14's. Undefined when none does.
+ */
+export function newestByVersionDefinitions<T>(providers: T[], definitionsOf: (provider: T) => Set<string> | null): T | undefined {
+  const sets = providers.map(provider => ({ provider, definitions: definitionsOf(provider) }))
+  if (sets.some(entry => !entry.definitions?.size)) return undefined
+  return sets.find(entry => sets.every(other => other === entry
+    || ([...other.definitions!].every(name => entry.definitions!.has(name)) && entry.definitions!.size > other.definitions!.size)))?.provider
+}
+
+/**
+ * Of several owning copies of one ABI name, the newest: by library version,
+ * then on ELF by symbol-version definitions. Undefined when no copy is newest.
+ */
+export function newestOwnerFile(files: string[], linux: boolean): string | undefined {
+  return newestLibraryProvider(files, file => libraryVersion(file, linux))
+    ?? (linux ? newestByVersionDefinitions(files, elfVersionDefinitions) : undefined)
+}
+
 /** The current version in a Mach-O library's LC_ID_DYLIB, or null without one. */
 export function machoCurrentVersion(file: string): string | null {
   const commands = execFileSync('otool', ['-l', file], { encoding: 'utf8' })
@@ -389,7 +427,8 @@ export function bundleRuntimeLibraries(
         // means one backward-compatible ABI, so the newest serves every client
         // that linked either, and only one can be loaded. Owners whose library
         // versions are unknown or tie still conflict.
-        const newest = distinct.length > 1 ? newestLibraryProvider(distinct, candidate => libraryVersion(candidate.file, linux)) : distinct[0]
+        const newestFile = distinct.length > 1 ? newestOwnerFile(distinct.map(candidate => candidate.file), linux) : distinct[0]?.file
+        const newest = distinct.find(candidate => candidate.file === newestFile)
         if (!newest)
           throw new Error(`Conflicting declared runtime providers for ${name}: ${candidates.map(candidate => `${candidate.dependency?.domain}@${candidate.dependency?.version} (${candidate.file}, sha256 ${hash(candidate.file)})`).join('; ')}`)
         selected = newest
@@ -411,8 +450,21 @@ export function bundleRuntimeLibraries(
       const destination = join(root, 'lib', bundledName)
       mkdirSync(dirname(destination), { recursive: true })
       const earlier = copiedFrom.get(bundledName)
-      if (earlier && hash(earlier) !== hash(selected.file))
-        throw new Error(`Conflicting declared runtime providers for ${bundledName}: ${earlier} and ${selected.file}`)
+      if (earlier && hash(earlier) !== hash(selected.file)) {
+        // One client reached gettext 0.21.1's libintl.8.dylib through a pkgx
+        // path that names it, another took 1.0.0's: two owning versions of one
+        // ABI name, and only one file can sit at lib/<name>. Keep the newer;
+        // it serves both, as at selection above.
+        const newer = newestOwnerFile([earlier, selected.file], linux)
+        if (!newer)
+          throw new Error(`Conflicting declared runtime providers for ${bundledName}: ${earlier} and ${selected.file}`)
+        if (newer === selected.file) {
+          rmSync(destination, { force: true })
+          copiedFrom.delete(bundledName)
+          const stale = receipts.findIndex(receipt => receipt.name === bundledName)
+          if (stale >= 0) receipts.splice(stale, 1)
+        }
+      }
       if (!existsSync(destination)) {
         copyFileSync(selected.file, destination)
         chmodSync(destination, 0o755)
