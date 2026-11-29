@@ -55,6 +55,8 @@ export const recipe: Recipe = {
   // install time rather than at publish time.
   dependencies: {
     'gtk.org/gtk3': '^3.24',
+    'dri.freedesktop.org': '^2.4.110', // libdrm
+    'mesa3d.org/libgbm': '^26',
     'gnome.org/glib': '^2',
     'libsoup.org': '^3',
     'unicode.org': '*',
@@ -109,10 +111,6 @@ export const recipe: Recipe = {
       `echo '"unifdef-2.12"' > "$UNIFDEF/version.h"`,
       'cc -O2 -o "$UNIFDEF/unifdef" "$UNIFDEF/unifdef.c"',
       'export PATH="$UNIFDEF:$PATH"',
-      // 2.54.3 calls renderBufferDescription() under PLATFORM(GTK) alone, but
-      // defines it only with USE(LIBDRM), which this build turns off.
-      'perl -0pi -e \'s/#if PLATFORM\\(GTK\\)\\n(\\s+addTableRow\\(hardwareAccelerationObject, "Buffer format"_s, renderBufferDescription\\(request\\)\\);)/#if PLATFORM(GTK) \\&\\& USE(LIBDRM)\\n$1/\' Source/WebKit/UIProcess/API/glib/WebKitProtocolHandler.cpp',
-      'grep -q \'PLATFORM(GTK) && USE(LIBDRM)\' Source/WebKit/UIProcess/API/glib/WebKitProtocolHandler.cpp',
       'cmake -S . -B build -G Ninja $CMAKE_ARGS',
       'cmake --build build',
       'cmake --install build',
@@ -158,13 +156,15 @@ export const recipe: Recipe = {
 
         // Each of these has a find_package ... FATAL_ERROR in OptionsGTK.cmake
         // and no provider in the catalog: Enchant (spellcheck), libhyphen
-        // (automatic hyphenation), libmanette (gamepad), libdrm/GBM — and
-        // ENABLE_GPU_PROCESS depends on USE_GBM, so it goes with them.
+        // (automatic hyphenation), libmanette (gamepad).
         '-DENABLE_SPELLCHECK=OFF',
         '-DUSE_LIBHYPHEN=OFF',
         '-DENABLE_GAMEPAD=OFF',
-        '-DUSE_LIBDRM=OFF',
-        '-DUSE_GBM=OFF',
+        // libdrm and GBM stay on: 2.54's GTK3 backing store calls
+        // DMABufBuffer::createEGLImage, which exists only with USE(GBM), so a
+        // libdrm/GBM-less build does not link. The GPU process stays off.
+        '-DUSE_LIBDRM=ON',
+        '-DUSE_GBM=ON',
         '-DENABLE_GPU_PROCESS=OFF',
         '-DENABLE_SPEECH_SYNTHESIS=OFF',
         '-DENABLE_JOURNALD_LOG=OFF',

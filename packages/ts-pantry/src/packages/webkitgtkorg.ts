@@ -7,7 +7,7 @@
  *
  * @install `pantry install webkitgtk.org`
  * @homepage https://webkitgtk.org
- * @dependencies `gtk.org/gtk3^3.24`, `gnome.org/glib^2`, `libsoup.org^3`, ... (+27 more)
+ * @dependencies `gtk.org/gtk3^3.24`, `dri.freedesktop.org^2.4.110`, `mesa3d.org/libgbm^26`, ... (+29 more)
  * @buildDependencies `cmake.org^3`, `ninja-build.org`, `freedesktop.org/pkg-config`, ... (+4 more) - required only when building from source
  *
  * @example
@@ -53,6 +53,8 @@ export const webkitgtkorgPackage = {
   */
   dependencies: [
     'gtk.org/gtk3^3.24',
+    'dri.freedesktop.org^2.4.110',
+    'mesa3d.org/libgbm^26',
     'gnome.org/glib^2',
     'libsoup.org^3',
     'unicode.org',
