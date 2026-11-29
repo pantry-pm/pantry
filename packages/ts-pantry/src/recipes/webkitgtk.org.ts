@@ -137,6 +137,8 @@ export const recipe: Recipe = {
         // whole subsystem is off until those recipes exist. Consequence, stated
         // plainly: <video>, <audio> and WebAudio do not work in this build.
         '-DUSE_GSTREAMER=OFF',
+        // No package provides libsysprof-capture-4; WebKit bundles a copy.
+        '-DUSE_SYSTEM_SYSPROF_CAPTURE=OFF',
         '-DENABLE_VIDEO=OFF',
         '-DENABLE_WEB_AUDIO=OFF',
         '-DENABLE_MEDIA_SOURCE=OFF',

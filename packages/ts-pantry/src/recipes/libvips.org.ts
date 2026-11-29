@@ -47,9 +47,10 @@ export const recipe: Recipe = {
   buildDependencies: {
     'mesonbuild.com': '*',
     'ninja-build.org': '*',
-    // 8.18.1 had avx-512 issues with highway on older gcc. Exactly 14 can no
-    // longer resolve: the build tools' own graph pins gcc =15.2.0.
-    'linux': { 'gnu.org/gcc': '>=14' },
+    // 8.18.1 had avx-512 issues with highway. Stay on 14: its libstdc++ is the
+    // one the dependency closure declares (gnu.org/gcc/libstdcxx 14); building
+    // with 15 bundled two conflicting libstdc++.so.6 providers.
+    'linux': { 'gnu.org/gcc': '14' },
   },
 
   build: {
