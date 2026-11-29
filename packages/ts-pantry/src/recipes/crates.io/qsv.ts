@@ -17,6 +17,14 @@ export const recipe: Recipe = {
   // NOTE: upstream stopped shipping `x86_64-apple-darwin` after v2.0.0, so
   // darwin/x86-64 only resolves for older versions.
   distributable: null,
+  // The linux release binary links libssl/libcrypto 3 and libwayland-client
+  // (clipboard support).
+  dependencies: {
+    linux: {
+      'openssl.org': '^3',
+      'wayland.freedesktop.org': '^1',
+    },
+  },
 
   build: {
     script: [

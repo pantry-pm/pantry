@@ -8,7 +8,7 @@
  *
  * @install `pantry install grpc.io`
  * @homepage https://grpc.io/
- * @dependencies `c-ares.org`, `openssl.org^1.1`, `github.com/google/re2`, ... (+5 more) (includes platform-specific dependencies)
+ * @dependencies `abseil.io^20260526`, `c-ares.org`, `openssl.org^1.1`, ... (+4 more) (includes platform-specific dependencies)
  * @buildDependencies `gnu.org/autoconf`, `gnu.org/automake`, `gnu.org/libtool`, ... (+3 more) (includes platform-specific dependencies) - required only when building from source
  *
  * @example
@@ -67,12 +67,11 @@ export const grpcioPackage = {
   * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
+    'abseil.io^20260526',
     'c-ares.org',
     'openssl.org^1.1',
     'github.com/google/re2',
     'zlib.net',
-    'darwin:abseil.io^20260526',
-    'linux:abseil.io^20250512',
     'linux:gnu.org/gcc/libstdcxx@14',
     'linux:protobuf.dev>=30',
   ] as const,

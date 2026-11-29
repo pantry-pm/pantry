@@ -8,7 +8,6 @@
  *
  * @install `pantry install swift.org`
  * @homepage https://swift.org
- * @dependencies `linux:gnu.org/gcc`, `linux:gnu.org/binutils`, `linux:gnupg.org^2`, ... (+4 more) (includes OS-specific dependencies with `os:package` format)
  * @buildDependencies `curl.se` - required only when building from source
  *
  * @example
@@ -80,20 +79,7 @@ export const swiftorgPackage = {
     'swiftc',
   ] as const,
   companions: [] as const,
-  /**
-  * Runtime dependencies for this package.
-  * These are required when running the package.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:freetype.org`).
-  */
-  dependencies: [
-    'linux:gnu.org/gcc',
-    'linux:gnu.org/binutils',
-    'linux:gnupg.org^2',
-    'linux:gnome.org/libxml2',
-    'linux:libgit2.org~1.7',
-    'linux:curl.se',
-    'linux:sqlite.org^3',
-  ] as const,
+  dependencies: [] as const,
   /**
   * Build dependencies for this package.
   * These are only required when building the package from source.
@@ -169,6 +155,7 @@ export const swiftorgPackage = {
     '5.1',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type SwiftorgPackage = typeof swiftorgPackage

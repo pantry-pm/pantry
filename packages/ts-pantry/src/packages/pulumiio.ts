@@ -2,14 +2,13 @@
  * **pulumi** - Pulumi - Infrastructure as Code in any programming language 🚀
  *
  * @domain `pulumi.io`
- * @programs `pulumi`, `pulumi-analyzer-policy`, `pulumi-analyzer-policy-python`, `pulumi-language-dotnet`, `pulumi-language-go`, ... (+8 more)
+ * @programs `pulumi`, `pulumi-language-bun`, `pulumi-language-dotnet`, `pulumi-language-go`, `pulumi-language-nodejs`, ... (+7 more)
  * @version `3.278.0` (101 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pulumi.io`
  * @homepage https://pulumi.io/
  * @dependencies `curl.se/ca-certs`
- * @buildDependencies `go.dev@^1.20`, `classic.yarnpkg.com`, `nodejs.org` - required only when building from source
  *
  * @example
  * ```typescript
@@ -18,7 +17,7 @@
  * const pkg = pantry.pulumiio
  * console.log(pkg.name)        // "pulumi"
  * console.log(pkg.description) // "Pulumi - Infrastructure as Code in any programm..."
- * console.log(pkg.programs)    // ["pulumi", "pulumi-analyzer-policy", ...]
+ * console.log(pkg.programs)    // ["pulumi", "pulumi-language-bun", ...]
  * console.log(pkg.versions[0]) // "3.278.0" (latest)
  * ```
  *
@@ -53,12 +52,11 @@ export const pulumiioPackage = {
   */
   programs: [
     'pulumi',
-    'pulumi-analyzer-policy',
-    'pulumi-analyzer-policy-python',
+    'pulumi-language-bun',
     'pulumi-language-dotnet',
     'pulumi-language-go',
-    'pulumi-language-java',
     'pulumi-language-nodejs',
+    'pulumi-language-pcl',
     'pulumi-language-python',
     'pulumi-language-python-exec',
     'pulumi-language-yaml',
@@ -74,15 +72,7 @@ export const pulumiioPackage = {
   dependencies: [
     'curl.se/ca-certs',
   ] as const,
-  /**
-  * Build dependencies for this package.
-  * These are only required when building the package from source.
-  */
-  buildDependencies: [
-    'go.dev@^1.20',
-    'classic.yarnpkg.com',
-    'nodejs.org',
-  ] as const,
+  buildDependencies: [] as const,
   /**
   * Available versions from newest to oldest.
   * @see https://ts-pantry.netlify.app/usage for installation instructions
@@ -191,6 +181,7 @@ export const pulumiioPackage = {
     '3.181.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type PulumiioPackage = typeof pulumiioPackage

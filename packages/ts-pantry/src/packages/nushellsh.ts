@@ -8,7 +8,8 @@
  *
  * @install `pantry install nushell.sh`
  * @homepage https://www.nushell.sh
- * @dependencies `openssl.org^1`
+ * @dependencies `openssl.org^1`, `linux:zlib.net^1` (includes platform-specific dependencies)
+ * @buildDependencies `rust-lang.org>=1.97.1`, `rust-lang.org/cargo^0.87`, `freedesktop.org/pkg-config^0.29` - required only when building from source
  *
  * @example
  * ```typescript
@@ -57,11 +58,21 @@ export const nushellshPackage = {
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
     'openssl.org^1',
+    'linux:zlib.net^1',
   ] as const,
-  buildDependencies: [] as const,
+  /**
+  * Build dependencies for this package.
+  * These are only required when building the package from source.
+  */
+  buildDependencies: [
+    'rust-lang.org>=1.97.1',
+    'rust-lang.org/cargo^0.87',
+    'freedesktop.org/pkg-config^0.29',
+  ] as const,
   /**
   * Available versions from newest to oldest.
   * @see https://ts-pantry.netlify.app/usage for installation instructions
@@ -136,6 +147,7 @@ export const nushellshPackage = {
     '0.72.1',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type NushellshPackage = typeof nushellshPackage

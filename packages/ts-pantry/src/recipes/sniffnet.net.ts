@@ -18,6 +18,10 @@ export const recipe: Recipe = {
   dependencies: {
     'openssl.org': '1',
     'tcpdump.org': '1',
+    // alsa-sys (notification sounds) links libasound on linux.
+    linux: {
+      'alsa-project.org/alsa-lib': '^1',
+    },
   },
   buildDependencies: {
     'rust-lang.org': '^1.78',

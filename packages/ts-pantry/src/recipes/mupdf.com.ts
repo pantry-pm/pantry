@@ -60,6 +60,8 @@ export const recipe: Recipe = {
           'if test "$x" = "extract"; then continue; fi',
           'if test "$x" = "lcms2"; then continue; fi',
           'if test "$x" = "gumbo-parser"; then continue; fi',
+          // 1.28.7 renders Markdown through its vendored cmark-gfm.
+          'if test "$x" = "cmark-gfm"; then continue; fi',
           'if test "$x" = "mujs"; then continue; fi',
           'rm -rf "$x"',
           'done',
@@ -110,7 +112,7 @@ export const recipe: Recipe = {
       darwin: {
         LDFLAGS: '$LDFLAGS -Wl,-undefined,dynamic_lookup',
       },
-      ARGS: ['prefix={{prefix}}', 'build=release', 'shared=yes', 'verbose=yes', 'USE_SYSTEM_LIBS=yes', 'USE_SYSTEM_MUJS=yes'],
+      ARGS: ['prefix={{prefix}}', 'build=release', 'shared=yes', 'verbose=yes', 'USE_SYSTEM_LIBS=yes', 'USE_SYSTEM_MUJS=yes', 'USE_SYSTEM_CMARK_GFM=no'],
     },
   },
 }

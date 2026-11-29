@@ -51,8 +51,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'cd "src/basic"',
-      'sed -i -f $PROP process-util.h',
+      // Newer linux headers are needed beside the system's: the port lost
+      // this prop, so sed read process-util.h itself as its script.
+      {
+        run: 'sed -i -f $PROP process-util.h',
+        'working-directory': 'src/basic',
+        prop: '/sched\\.h/i\\\n#include <linux/sched.h>\n',
+      },
       'meson setup $ARGS build',
       'meson compile -C build',
       'meson install -C build',

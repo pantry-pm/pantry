@@ -8,8 +8,7 @@
  *
  * @install `pantry install crates.io/qsv`
  * @homepage https://qsv.dathere.com
- * @dependencies `linux:wayland.freedesktop.org` (includes OS-specific dependencies with `os:package` format)
- * @buildDependencies `cmake.org@^3`, `python.org@>=3.8` - required only when building from source
+ * @dependencies `linux:openssl.org^3`, `linux:wayland.freedesktop.org^1` (includes platform-specific dependencies)
  *
  * @example
  * ```typescript
@@ -58,19 +57,13 @@ export const cratesioqsvPackage = {
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:freetype.org`).
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
-    'linux:wayland.freedesktop.org',
+    'linux:openssl.org^3',
+    'linux:wayland.freedesktop.org^1',
   ] as const,
-  /**
-  * Build dependencies for this package.
-  * These are only required when building the package from source.
-  */
-  buildDependencies: [
-    'cmake.org@^3',
-    'python.org@>=3.8',
-  ] as const,
+  buildDependencies: [] as const,
   /**
   * Available versions from newest to oldest.
   * @see https://ts-pantry.netlify.app/usage for installation instructions
@@ -138,6 +131,7 @@ export const cratesioqsvPackage = {
     '0.127.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type CratesioqsvPackage = typeof cratesioqsvPackage

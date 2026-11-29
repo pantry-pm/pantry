@@ -23,7 +23,8 @@ export const recipe: Recipe = {
     },
   },
   buildDependencies: {
-    'rust-lang.org': '^1.60.0',
+    // Cargo.toml: rust-version = "1.97.1" (0.117).
+    'rust-lang.org': '>=1.97.1',
     'rust-lang.org/cargo': '^0.87',
     'freedesktop.org/pkg-config': '^0.29',
   },

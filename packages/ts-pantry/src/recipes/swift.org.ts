@@ -20,13 +20,17 @@ export const recipe: Recipe = {
   build: {
     script: [
       'mkdir -p {{prefix}}/bin',
-      'curl -SfL "$DOWNLOAD_URL" | tar xzf - --strip-components=2',
-      'tar xzf Payload -C {{prefix}}',
+      // The installer .pkg is a xar archive: macOS's bsdtar reads it, the GNU
+      // tar the build puts first on PATH does not. The port also lost the URL.
+      'curl -SfL "$DOWNLOAD_URL" | /usr/bin/tar xzf - --strip-components=2',
+      '/usr/bin/tar xzf Payload -C {{prefix}}',
       'rm -rf {{prefix}}/_CodeSignature',
       'rm -rf {{prefix}}/Info.plist',
-      'cd "${{prefix}}/bin"',
+      'cd "{{prefix}}/bin"',
       'ln -sh ../usr/bin/* {{prefix}}/bin',
-      'curl -SfL "$DOWNLOAD_URL" | tar xzf - -C {{prefix}} --strip-components=2',
     ],
+    env: {
+      DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/xcode/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-osx.pkg',
+    },
   },
 }

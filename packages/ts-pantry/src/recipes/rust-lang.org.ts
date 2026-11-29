@@ -27,7 +27,8 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'export ARGS="$ARGS --enable-optimize"',
+      // rustc's configure dropped --enable-optimize (rust.optimize defaults
+      // on), and rejects it: no darwin rust built after 1.94.
       './configure $ARGS',
       'make install',
       'rm -rf {{prefix}}/share/doc',

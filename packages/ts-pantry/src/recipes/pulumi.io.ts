@@ -6,7 +6,9 @@ export const recipe: Recipe = {
   description: 'Pulumi - Infrastructure as Code in any programming language 🚀',
   homepage: 'https://pulumi.io/',
   github: 'https://github.com/pulumi/pulumi',
-  programs: ['pulumi', 'pulumi-language-bun', 'pulumi-language-dotnet', 'pulumi-language-go', 'pulumi-language-java', 'pulumi-language-nodejs', 'pulumi-language-pcl', 'pulumi-language-python', 'pulumi-language-python-exec', 'pulumi-language-yaml', 'pulumi-resource-pulumi-nodejs', 'pulumi-resource-pulumi-python', 'pulumi-watch'],
+  // pulumi-language-java is in some releases' archives and not others (3.260
+  // has it, 3.270 and 3.278 do not); pulumi installs language plugins on demand.
+  programs: ['pulumi', 'pulumi-language-bun', 'pulumi-language-dotnet', 'pulumi-language-go', 'pulumi-language-nodejs', 'pulumi-language-pcl', 'pulumi-language-python', 'pulumi-language-python-exec', 'pulumi-language-yaml', 'pulumi-resource-pulumi-nodejs', 'pulumi-resource-pulumi-python', 'pulumi-watch'],
   versionSource: {
     type: 'github-releases',
     repo: 'pulumi/pulumi',

@@ -8,7 +8,8 @@
  *
  * @install `pantry install sniffnet.net`
  * @homepage https://sniffnet.net
- * @dependencies `openssl.org@1`, `tcpdump.org@1`, `linux:alsa-project.org/alsa-lib@1`, ... (+1 more) (includes OS-specific dependencies with `os:package` format)
+ * @dependencies `openssl.org@1`, `tcpdump.org@1`, `linux:alsa-project.org/alsa-lib^1` (includes platform-specific dependencies)
+ * @buildDependencies `rust-lang.org^1.78`, `rust-lang.org/cargo` - required only when building from source
  *
  * @example
  * ```typescript
@@ -57,15 +58,21 @@ export const sniffnetnetPackage = {
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:freetype.org`).
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
     'openssl.org@1',
     'tcpdump.org@1',
-    'linux:alsa-project.org/alsa-lib@1',
-    'linux:freedesktop.org/fontconfig@2',
+    'linux:alsa-project.org/alsa-lib^1',
   ] as const,
-  buildDependencies: [] as const,
+  /**
+  * Build dependencies for this package.
+  * These are only required when building the package from source.
+  */
+  buildDependencies: [
+    'rust-lang.org^1.78',
+    'rust-lang.org/cargo',
+  ] as const,
   /**
   * Available versions from newest to oldest.
   * @see https://ts-pantry.netlify.app/usage for installation instructions
@@ -92,6 +99,7 @@ export const sniffnetnetPackage = {
     '0.5.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type SniffnetnetPackage = typeof sniffnetnetPackage
