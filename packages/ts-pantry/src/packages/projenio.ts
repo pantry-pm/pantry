@@ -8,8 +8,8 @@
  *
  * @install `pantry install projen.io`
  * @homepage https://projen.io
- * @dependencies `nodejs.org^20 || ^18`
- * @buildDependencies `classic.yarnpkg.com@^1`, `npmjs.com@~11.4.2`, `maven.apache.org@>=3.0.0`, ... (+2 more) - required only when building from source
+ * @dependencies `nodejs.org>=22.13`
+ * @buildDependencies `classic.yarnpkg.com^1`, `npmjs.com^11` - required only when building from source
  *
  * @example
  * ```typescript
@@ -60,18 +60,15 @@ export const projenioPackage = {
   * These are required when running the package.
   */
   dependencies: [
-    'nodejs.org^20 || ^18',
+    'nodejs.org>=22.13',
   ] as const,
   /**
   * Build dependencies for this package.
   * These are only required when building the package from source.
   */
   buildDependencies: [
-    'classic.yarnpkg.com@^1',
-    'npmjs.com@~11.4.2',
-    'maven.apache.org@>=3.0.0',
-    'python.org@~3.11',
-    'go.dev@>=1.21',
+    'classic.yarnpkg.com^1',
+    'npmjs.com^11',
   ] as const,
   /**
   * Available versions from newest to oldest.
@@ -311,6 +308,7 @@ export const projenioPackage = {
     '0.98.8',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type ProjenioPackage = typeof projenioPackage

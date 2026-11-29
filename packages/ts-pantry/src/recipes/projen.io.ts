@@ -16,7 +16,8 @@ export const recipe: Recipe = {
     stripComponents: 1,
   },
   dependencies: {
-    'nodejs.org': '^20 || ^18',
+    // package.json: engines.node >= 22.13.0 (jsii 6).
+    'nodejs.org': '>=22.13',
   },
   buildDependencies: {
     'classic.yarnpkg.com': '^1',
@@ -27,8 +28,9 @@ export const recipe: Recipe = {
   build: {
     script: [
       'mkdir -p "{{prefix}}"/bin',
-      'yarn version --new-version {{version.raw}} --no-git-tag-version',
-      'yarn install --check-files --frozen-lockfile',
+      'npm version {{version.raw}} --no-git-tag-version --allow-same-version',
+      // projen moved from yarn.lock to package-lock.json; older tags keep yarn.
+      'if test -f package-lock.json; then npm ci; else yarn install --check-files --frozen-lockfile; fi',
       'npx jsii --silence-warnings=reserved-word && npx jsii-pacmak --targets js',
       'tar xfz dist/js/*.tgz -C {{prefix}}',
       'cp -R node_modules/constructs "{{prefix}}"/package/node_modules',
