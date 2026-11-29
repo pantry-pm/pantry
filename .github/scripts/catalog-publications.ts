@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { packageDomain, packageVersions, parseAssignedDomains, parseBuildSummaryFailures, parseDarwinLegAssignments, parsePublicationResult, PUBLICATION_RESULT_TITLE, versionsChanged } from '../../packages/ts-pantry/scripts/changed-package-domains'
 import { publishedRecordFor } from '../../packages/ts-pantry/scripts/published-record'
+import { skippedVersion } from '../../packages/ts-pantry/scripts/skip-versions'
 import { createGitHubApi } from './github-api'
 
 export const publicationDirectory = '.github/catalog-publications'
@@ -182,17 +183,24 @@ function releasePast(a: string, b: string): boolean {
 /**
  * Whether the registry serves `domain` on every one of `platforms` at the
  * newest release the request's metadata names (`source`, listed newest
- * first), or at a later one. That is what the request was for: once it holds,
- * a retry would only re-attempt older releases, at an old commit whose recipe
- * cannot have learned anything since.
+ * first) that the publisher builds there, or at a later one. That is what the
+ * request was for: once it holds, a retry would only re-attempt older
+ * releases, at an old commit whose recipe cannot have learned anything since.
+ * Releases excluded from publication (open-mpi's 6.0.0 candidates) are not
+ * owed: no publisher will ever build them.
  */
 export function servedSince(source: string | null, metadata: unknown, platforms: string[]): boolean {
-  // Listed newest first, behind the sentinels the publisher never builds.
-  const newest = source ? packageVersions(source)?.find(version => version !== '999.999.999' && version !== '0.0.0') : undefined
+  const domain = source ? packageDomain(source) : null
+  const listed = source ? packageVersions(source) ?? [] : []
   const versions = Object.keys((metadata as { versions?: Record<string, unknown> } | null)?.versions ?? {})
-  if (!newest || !versions.length) return false
-  return platforms.every(platform => publishedRecordFor(metadata, newest, platform) !== undefined
-    || versions.some(version => releasePast(version, newest) && publishedRecordFor(metadata, version, platform) !== undefined))
+  if (!domain || !versions.length) return false
+  return platforms.every((platform) => {
+    // Listed newest first, behind the sentinels the publisher never builds.
+    const newest = listed.find(version => version !== '999.999.999' && version !== '0.0.0' && !skippedVersion(domain, version, platform))
+    if (!newest) return true
+    return publishedRecordFor(metadata, newest, platform) !== undefined
+      || versions.some(version => releasePast(version, newest) && publishedRecordFor(metadata, version, platform) !== undefined)
+  })
 }
 
 /** Commit the handoff with the metadata, closing the crash-after-push gap. */

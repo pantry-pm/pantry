@@ -404,6 +404,14 @@ test('the registry serving the release a request asked for, or a later one, sett
   // The newest real release, past the sentinel the publisher never builds.
   const sentinel = `export const pkg = { domain: 'h.example', versions: ['999.999.999', '15.2.0'] as const }`
   expect(servedSince(sentinel, metadata({ '15.2.0': { 'darwin-arm64': record } }), ['darwin-arm64'])).toBe(true)
+  // A release excluded from publication is never owed: open-mpi's 6.0.0 candidates need a PMIx 7
+  // that does not exist, so the newest it can owe is the final release before them.
+  const candidates = `export const pkg = { domain: 'open-mpi.org', versions: ['6.0.0rc3', '5.0.9'] as const }`
+  expect(servedSince(candidates, metadata({ '5.0.9': { 'linux-x86-64': record } }), ['linux-x86-64'])).toBe(true)
+  expect(servedSince(candidates, metadata({ '5.0.8': { 'linux-x86-64': record } }), ['linux-x86-64'])).toBe(false)
+  // A package excluded outright owes nothing anywhere.
+  const excluded = `export const pkg = { domain: 'facebook.com/wangle', versions: ['2026.3.2.0'] as const }`
+  expect(servedSince(excluded, metadata({ '2025.1.1.0': { 'linux-x86-64': stub } }), ['linux-x86-64'])).toBe(true)
 })
 
 test('a request that gave up is retired once the registry serves everything it still owed', async () => {
