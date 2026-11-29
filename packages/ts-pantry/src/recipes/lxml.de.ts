@@ -18,7 +18,8 @@ export const recipe: Recipe = {
   },
   dependencies: {
     'python.org': '^3.10',
-    'gnome.org/libxml2': '~2.12',
+    // The registry carries libxml2 2.13 to 2.15, never 2.12.
+    'gnome.org/libxml2': '^2.12',
     'gnome.org/libxslt': '^1',
   },
 

@@ -48,8 +48,9 @@ export const recipe: Recipe = {
     'gnome.org/gobject-introspection': '*',
     'mesonbuild.com': '*',
     'ninja-build.org': '*',
-    // 8.18.1 had avx-512 issues with highway
-    'linux': { 'gnu.org/gcc': '14' },
+    // 8.18.1 had avx-512 issues with highway on older gcc. Exactly 14 can no
+    // longer resolve: the build tools' own graph pins gcc =15.2.0.
+    'linux': { 'gnu.org/gcc': '>=14' },
   },
 
   build: {

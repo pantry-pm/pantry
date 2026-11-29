@@ -9,7 +9,7 @@
  * @install `pantry install libvips.org`
  * @homepage https://libvips.github.io/libvips/
  * @dependencies `mozilla.org/mozjpeg`, `cairographics.org`, `heasarc.gsfc.nasa.gov/cfitsio`, ... (+24 more)
- * @buildDependencies `mesonbuild.com` - required only when building from source
+ * @buildDependencies `gnome.org/gobject-introspection`, `mesonbuild.com`, `ninja-build.org`, ... (+1 more) (includes platform-specific dependencies) - required only when building from source
  *
  * @example
  * ```typescript
@@ -95,9 +95,13 @@ export const libvipsorgPackage = {
   /**
   * Build dependencies for this package.
   * These are only required when building the package from source.
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:gnu.org/gcc`).
   */
   buildDependencies: [
+    'gnome.org/gobject-introspection',
     'mesonbuild.com',
+    'ninja-build.org',
+    'linux:gnu.org/gcc>=14',
   ] as const,
   /**
   * Available versions from newest to oldest.
@@ -143,6 +147,7 @@ export const libvipsorgPackage = {
     '8.11.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type LibvipsorgPackage = typeof libvipsorgPackage

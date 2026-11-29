@@ -12,6 +12,13 @@ export const recipe: Recipe = {
     repo: 'foundry-rs/foundry',
   },
 
+  dependencies: {
+    // forge and cast link libudev.so.1 (hardware wallets) on linux.
+    linux: {
+      'systemd.io/libudev': '^262',
+    },
+  },
+
   build: {
     script: [
       // TARGET, not host — see dart.dev. `uname` here published whatever the

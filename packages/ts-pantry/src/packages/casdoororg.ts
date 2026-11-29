@@ -7,7 +7,7 @@
  * @versions From newest version to oldest.
  *
  * @install `pantry install casdoor.org`
- * @buildDependencies `go.dev@^1.21`, `nodejs.org@18.19.0`, `classic.yarnpkg.com@^1` - required only when building from source
+ * @buildDependencies `go.dev^1.26`, `nodejs.org^24`, `classic.yarnpkg.com^1` - required only when building from source
  *
  * @example
  * ```typescript
@@ -58,9 +58,9 @@ export const casdoororgPackage = {
   * These are only required when building the package from source.
   */
   buildDependencies: [
-    'go.dev@^1.21',
-    'nodejs.org@18.19.0',
-    'classic.yarnpkg.com@^1',
+    'go.dev^1.26',
+    'nodejs.org^24',
+    'classic.yarnpkg.com^1',
   ] as const,
   /**
   * Available versions from newest to oldest.
@@ -424,6 +424,7 @@ export const casdoororgPackage = {
     '2.328.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type CasdoororgPackage = typeof casdoororgPackage

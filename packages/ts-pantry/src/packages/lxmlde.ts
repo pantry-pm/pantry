@@ -7,7 +7,7 @@
  *
  * @install `pantry install lxml.de`
  * @homepage https://lxml.de/
- * @dependencies `python.org^3.10`, `gnome.org/libxml2~2.12`, `gnome.org/libxslt^1`
+ * @dependencies `python.org^3.10`, `gnome.org/libxml2^2.12`, `gnome.org/libxslt^1`
  *
  * @example
  * ```typescript
@@ -52,7 +52,7 @@ export const lxmldePackage = {
   */
   dependencies: [
     'python.org^3.10',
-    'gnome.org/libxml2~2.12',
+    'gnome.org/libxml2^2.12',
     'gnome.org/libxslt^1',
   ] as const,
   buildDependencies: [] as const,
@@ -105,6 +105,7 @@ export const lxmldePackage = {
     '4.6.4-1',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type LxmldePackage = typeof lxmldePackage

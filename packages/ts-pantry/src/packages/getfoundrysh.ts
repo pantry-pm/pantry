@@ -8,7 +8,7 @@
  *
  * @install `pantry install getfoundry.sh`
  * @homepage https://getfoundry.sh
- * @dependencies `git-scm.org^2`
+ * @dependencies `linux:systemd.io/libudev^262` (includes platform-specific dependencies)
  *
  * @example
  * ```typescript
@@ -60,9 +60,10 @@ export const getfoundryshPackage = {
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
-    'git-scm.org^2',
+    'linux:systemd.io/libudev^262',
   ] as const,
   buildDependencies: [] as const,
   /**
@@ -107,6 +108,7 @@ export const getfoundryshPackage = {
     '0.3.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type GetfoundryshPackage = typeof getfoundryshPackage

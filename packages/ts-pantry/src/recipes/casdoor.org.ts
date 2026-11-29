@@ -13,10 +13,10 @@ export const recipe: Recipe = {
     stripComponents: 1,
   },
   buildDependencies: {
-    // go.mod asks for go >= 1.26 and upstream's Dockerfile builds the vite
-    // frontend on node 20; the old exact node 18.19.0 pin is not a published binary.
+    // go.mod asks for go >= 1.26, and upstream's Dockerfile builds the vite
+    // frontend on node 24: its cypress now refuses node 20 ("^22 || ^24 || >=26").
     'go.dev': '^1.26',
-    'nodejs.org': '^20',
+    'nodejs.org': '^24',
     'classic.yarnpkg.com': '^1',
   },
 
