@@ -47,10 +47,11 @@ export const recipe: Recipe = {
   buildDependencies: {
     'mesonbuild.com': '*',
     'ninja-build.org': '*',
-    // 8.18.1 had avx-512 issues with highway. Stay on 14: its libstdc++ is the
-    // one the dependency closure declares (gnu.org/gcc/libstdcxx 14); building
-    // with 15 bundled two conflicting libstdc++.so.6 providers.
-    'linux': { 'gnu.org/gcc': '14' },
+    // 8.18.1 had avx-512 issues with highway. Exactly 14 cannot resolve: the
+    // runtime closure pins gnu.org/gcc =15.2.0. Building with 15 still fails,
+    // later: the closure also declares gnu.org/gcc/libstdcxx 14, so two
+    // different libstdc++.so.6 providers meet when the runtime is bundled.
+    'linux': { 'gnu.org/gcc': '>=14' },
   },
 
   build: {

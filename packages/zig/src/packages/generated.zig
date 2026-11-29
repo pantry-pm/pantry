@@ -13110,7 +13110,7 @@ pub const packages = [_]PackageInfo{ .{
     .homepage_url = "https://libvips.github.io/libvips/",
     .programs = &[_][]const u8{ "vips", "vipsedit", "vipsheader", "vipsprofile", "vipsthumbnail" },
     .dependencies = &[_][]const u8{ "mozilla.org/mozjpeg", "cairographics.org", "heasarc.gsfc.nasa.gov/cfitsio", "github.com/dloebl/cgif", "fftw.org", "freedesktop.org/fontconfig", "gnu.org/gettext", "gnome.org/glib", "graphicsmagick.org", "jpeg.org/jpegxl", "libexif.github.io", "gnome.org/libgsf", "github.com/strukturag/libheif", "pngquant.org/lib", "matio.sourceforge.io", "gnome.org/librsvg", "libspng.org", "simplesystems.org/libtiff", "littlecms.com", "openexr.com", "openjpeg.org", "gstreamer.freedesktop.org/orc", "gnome.org/pango", "poppler.freedesktop.org", "google.com/webp", "libexpat.github.io", "zlib.net" },
-    .build_dependencies = &[_][]const u8{ "mesonbuild.com", "ninja-build.org", "linux:gnu.org/gcc@14" },
+    .build_dependencies = &[_][]const u8{ "mesonbuild.com", "ninja-build.org", "linux:gnu.org/gcc>=14" },
     .aliases = &[_][]const u8{},
     .versions = &[_][]const u8{ "8.18.8", "8.18.7", "8.18.6", "8.18.5", "8.18.4", "8.18.3", "8.18.2", "8.18.1", "8.18.0", "8.17.3", "8.17.2", "8.17.1", "8.17.0", "8.16.1", "8.16.0", "8.15.5", "8.15.3", "8.15.2", "8.15.1", "8.15.0", "8.14.5", "8.14.4", "8.14.3", "8.14.2", "8.14.1", "8.13.3", "8.13.2", "8.13.1", "8.13.0", "8.12.2", "8.12.1", "8.12.0", "8.11.4", "8.11.3", "8.11.2", "8.11.1", "8.11.0" },
 }, .{
