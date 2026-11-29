@@ -67,6 +67,12 @@ export const recipe: Recipe = {
       'MESON_ARGS': ['--prefix={{prefix}}', '--libdir={{prefix}}/lib', '--buildtype=release', '--wrap-mode=nofallback', '-Dintrospection=disabled'],
       'darwin': {
         CFLAGS: '$CFLAGS -Wno-incompatible-function-pointer-types',
+        // gettext 1.0's libintl.h includes <xlocale.h> before glib pulls in
+        // <stdlib.h>/<stdio.h>; on the macOS 26.2 SDK (Xcode 26.3) the *_l
+        // declarations then never appear and libc++'s <locale> fails in the
+        // highway (*_hwy.cpp) units: "no member named 'strtof_l'". Asking for
+        // the extended-locale declarations up front makes order irrelevant.
+        CXXFLAGS: '$CXXFLAGS -D_USE_EXTENDED_LOCALES_',
       },
       'linux': {
         LDFLAGS: '$LDFLAGS -Wl,-lstdc++fs',
