@@ -8,8 +8,8 @@
  *
  * @install `pantry install rust-lang.org`
  * @homepage https://www.rust-lang.org/
- * @dependencies `zlib.net@1`
- * @buildDependencies `cmake.org@^3.20`, `python.org@>=3<3.12`, `openssl.org`, ... (+2 more) (includes OS-specific dependencies with `os:package` format) - required only when building from source
+ * @dependencies `linux:zlib.net^1`, `linux:facebook.com/zstd^1` (includes platform-specific dependencies)
+ * @buildDependencies `cmake.org^3.20`, `ninja-build.org^1.10`, `python.org>=3<3.15`, ... (+3 more) (includes platform-specific dependencies) - required only when building from source
  *
  * @example
  * ```typescript
@@ -67,21 +67,24 @@ export const rustlangorgPackage = {
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
-    'zlib.net@1',
+    'linux:zlib.net^1',
+    'linux:facebook.com/zstd^1',
   ] as const,
   /**
   * Build dependencies for this package.
   * These are only required when building the package from source.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:gnu.org/gcc`).
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:gnu.org/gcc`).
   */
   buildDependencies: [
-    'cmake.org@^3.20',
-    'python.org@>=3<3.12',
+    'cmake.org^3.20',
+    'ninja-build.org^1.10',
+    'python.org>=3<3.15',
     'openssl.org',
-    'crates.io/semverator@0',
-    'linux:llvm.org@21',
+    'linux:llvm.org@23',
+    'linux:rsync.samba.org',
   ] as const,
   /**
   * Available versions from newest to oldest.
@@ -145,6 +148,7 @@ export const rustlangorgPackage = {
     '1.64.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type RustlangorgPackage = typeof rustlangorgPackage
