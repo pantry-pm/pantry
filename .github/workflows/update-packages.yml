@@ -43,6 +43,11 @@ on:
         required: false
         default: false
         type: boolean
+      redispatched:
+        description: 'Set by a run that found main moved before it could commit; such a run does not dispatch again.'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: update-packages
@@ -214,16 +219,40 @@ jobs:
       - name: Commit changes
         id: commit
         if: steps.git-check.outputs.changes == 'true' && steps.deletion-check.outputs.safe_to_commit == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_DOMAIN: ${{ inputs.domain }}
+          CLAIMED_ONLY: ${{ inputs.claimed-only || false }}
+          REDISPATCHED: ${{ inputs.redispatched || false }}
         run: |
           # Use github-actions[bot] for automated commits regardless of token source
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Generated bundles belong to the exact source whose metadata was
-          # refreshed. A changed Main requires fresh generation and checking.
+          # refreshed. A changed Main requires fresh generation and checking,
+          # so this run stands down and hands the update to a fresh run on the
+          # new main rather than failing red and dropping it until the next
+          # scheduled sweep (main moves often; two runs on 2026-11-29 lost
+          # their updates this way). Nothing is committed, so the land and
+          # acknowledge steps skip and claimed releases stay owed. A run that
+          # was itself handed over does not hand over again.
           git fetch origin main
-          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+            if [ "$REDISPATCHED" = "true" ]; then
+              echo "::notice::main moved again during generation; the next scheduled run will retry"
+            elif gh workflow run update-packages.yml --repo "$GITHUB_REPOSITORY" --ref main \
+                -f domain="$TARGET_DOMAIN" -f claimed-only="$CLAIMED_ONLY" -f redispatched=true; then
+              echo "::notice::main moved during generation; dispatched a fresh run against the new main"
+            else
+              echo "::error::main moved during generation and a fresh run could not be dispatched"
+              exit 1
+            fi
+            echo "committed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git add .github/catalog-publications/ packages/ts-pantry/src/packages/ packages/ts-pantry/src/catalog/program-interfaces.json packages/ts-pantry/src/generated-package-names.ts packages/zig/src/packages/generated.zig packages/action/dist/index.js packages/action/dist/post.js
           git commit -F /tmp/pantry-update-commit-message.txt
+          echo "committed=true" >> "$GITHUB_OUTPUT"
 
       # This commit used to go straight to main. It cannot any more: main
       # requires the CI contexts, and a bot push carries no repository role to
@@ -234,7 +263,7 @@ jobs:
       # workflow that ever pushes rather than this one.
       - name: Land the update on main once CI passes
         id: land
-        if: steps.commit.conclusion == 'success'
+        if: steps.commit.outputs.committed == 'true'
         uses: ./.github/actions/checked-push
         with:
           token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
