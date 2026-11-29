@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'bun:test'
-import { failedDomains, failedPublications, laterRequestsCovering, markPublication, parsePublication, pendingPublications, preparePublications, publicationDirectory, publishedPublications, recoverPublication, servedSince, waitForPublisherCompletion } from '../../../.github/scripts/catalog-publications'
+import { failedDomains, failedPublications, laterRequestsCovering, markPublication, packageSourceAt, parsePublication, pendingPublications, preparePublications, publicationDirectory, publishedPublications, recoverPublication, servedSince, waitForPublisherCompletion } from '../../../.github/scripts/catalog-publications'
 
 const publication = { id: '123-1', sha: 'a'.repeat(40), domains: ['curl.se'] }
 const title = `catalog:${publication.id}:${publication.sha}:all:false`
@@ -228,6 +228,10 @@ test('real Git outbox survives restarts, filters desktop packages, and only prun
     git('push', 'origin', 'main')
     const sha = git('rev-parse', 'HEAD')
     expect(await pendingPublications(cwd)).toEqual([{ id: '123-1', domains: ['curl.se', 'new.example'], sha }])
+    // A request's metadata is found by the domain it declares, whatever its file is called.
+    expect(packageSourceAt(cwd, sha, 'curl.se')).toContain("versions: ['1.0.1']")
+    expect(packageSourceAt(cwd, git('rev-parse', 'HEAD^'), 'curl.se')).toContain("versions: ['1.0.0']")
+    expect(packageSourceAt(cwd, sha, 'unknown.example')).toBeNull()
     await preparePublications(cwd, '124-1')
     expect(await pendingPublications(cwd)).toHaveLength(1)
     await preparePublications(cwd, '126-1', ['curl.se', 'curl.se'])
@@ -397,6 +401,9 @@ test('the registry serving the release a request asked for, or a later one, sett
   expect(servedSince(source, metadata({ '8.1.0': { 'linux-x86-64': record } }), ['linux-x86-64', 'darwin-arm64'])).toBe(false)
   expect(servedSince(null, metadata({ '8.1.0': { 'darwin-arm64': record } }), ['darwin-arm64'])).toBe(false)
   expect(servedSince(source, null, ['darwin-arm64'])).toBe(false)
+  // The newest real release, past the sentinel the publisher never builds.
+  const sentinel = `export const pkg = { domain: 'h.example', versions: ['999.999.999', '15.2.0'] as const }`
+  expect(servedSince(sentinel, metadata({ '15.2.0': { 'darwin-arm64': record } }), ['darwin-arm64'])).toBe(true)
 })
 
 test('a request that gave up is retired once the registry serves everything it still owed', async () => {

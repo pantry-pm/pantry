@@ -153,12 +153,20 @@ export function publishedPublications(cwd: string): Publication[] {
   return published
 }
 
-/** `domain`'s package metadata as of commit `sha`, or null. */
+/**
+ * `domain`'s package metadata as of commit `sha`, or null. Found by the domain
+ * it declares: file names do not follow one rule (craft-native.org.ts,
+ * githubcomdesktop.ts, abseilio.ts).
+ */
 export function packageSourceAt(cwd: string, sha: string, domain: string): string | null {
-  const path = `packages/ts-pantry/src/packages/${domain.includes('/') ? domain : domain.replace(/\./g, '')}.ts`
-  const result = Bun.spawnSync(['git', 'show', `${sha}:${path}`], { cwd, stdout: 'pipe', stderr: 'pipe' })
-  const source = result.exitCode === 0 ? result.stdout.toString() : null
-  return source && packageDomain(source) === domain ? source : null
+  const root = 'packages/ts-pantry/src/packages'
+  const found = Bun.spawnSync(['git', 'grep', '-l', '-F', `domain: '${domain}'`, sha, '--', root], { cwd, stdout: 'pipe', stderr: 'pipe' })
+  for (const hit of found.exitCode === 0 ? found.stdout.toString().trim().split('\n') : []) {
+    const shown = Bun.spawnSync(['git', 'show', hit], { cwd, stdout: 'pipe', stderr: 'pipe' })
+    const source = shown.exitCode === 0 ? shown.stdout.toString() : ''
+    if (packageDomain(source) === domain) return source
+  }
+  return null
 }
 
 /** Whether release `a` is numerically past `b` (a prerelease suffix counts as its release). */
@@ -179,7 +187,8 @@ function releasePast(a: string, b: string): boolean {
  * cannot have learned anything since.
  */
 export function servedSince(source: string | null, metadata: unknown, platforms: string[]): boolean {
-  const newest = source ? packageVersions(source)?.[0] : undefined
+  // Listed newest first, behind the sentinels the publisher never builds.
+  const newest = source ? packageVersions(source)?.find(version => version !== '999.999.999' && version !== '0.0.0') : undefined
   const versions = Object.keys((metadata as { versions?: Record<string, unknown> } | null)?.versions ?? {})
   if (!newest || !versions.length) return false
   return platforms.every(platform => publishedRecordFor(metadata, newest, platform) !== undefined
