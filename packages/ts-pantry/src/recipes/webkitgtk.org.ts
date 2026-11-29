@@ -99,6 +99,16 @@ export const recipe: Recipe = {
 
   build: {
     script: [
+      // WebKit 2.54 needs unifdef at configure time, and no package provides
+      // it. Build the one-file tool from its author's release tag, checked.
+      'UNIFDEF="$PWD/.unifdef"',
+      'mkdir -p "$UNIFDEF"',
+      'curl -fsSL https://github.com/fanf2/unifdef/archive/refs/tags/unifdef-2.12.tar.gz -o "$UNIFDEF/src.tar.gz"',
+      'echo "030369db9ff917acfae7fa4e90bcc1dff8a8dc534d82d1c72c12ef698d2f20e4  $UNIFDEF/src.tar.gz" | sha256sum -c -',
+      'tar -xzf "$UNIFDEF/src.tar.gz" -C "$UNIFDEF" --strip-components=1',
+      `echo '"unifdef-2.12"' > "$UNIFDEF/version.h"`,
+      'cc -O2 -o "$UNIFDEF/unifdef" "$UNIFDEF/unifdef.c"',
+      'export PATH="$UNIFDEF:$PATH"',
       'cmake -S . -B build -G Ninja $CMAKE_ARGS',
       'cmake --build build',
       'cmake --install build',

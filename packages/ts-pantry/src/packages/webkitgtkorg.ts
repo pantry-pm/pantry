@@ -107,6 +107,7 @@ export const webkitgtkorgPackage = {
     'python.org^3',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type WebkitgtkorgPackage = typeof webkitgtkorgPackage

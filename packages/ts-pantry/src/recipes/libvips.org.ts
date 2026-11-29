@@ -45,7 +45,6 @@ export const recipe: Recipe = {
     'zlib.net': '*',
   },
   buildDependencies: {
-    'gnome.org/gobject-introspection': '*',
     'mesonbuild.com': '*',
     'ninja-build.org': '*',
     // 8.18.1 had avx-512 issues with highway on older gcc. Exactly 14 can no
@@ -60,7 +59,10 @@ export const recipe: Recipe = {
       'meson install -C build',
     ],
     env: {
-      'MESON_ARGS': ['--prefix={{prefix}}', '--libdir={{prefix}}/lib', '--buildtype=release', '--wrap-mode=nofallback'],
+      // No introspection data: GObject-2.0.gir ships with glib since 2.80, and
+      // only from a glib built with introspection, which the registry's is not.
+      // g-ir-scanner then fails on Vips-8.0.gir. No package consumes it.
+      'MESON_ARGS': ['--prefix={{prefix}}', '--libdir={{prefix}}/lib', '--buildtype=release', '--wrap-mode=nofallback', '-Dintrospection=disabled'],
       'darwin': {
         CFLAGS: '$CFLAGS -Wno-incompatible-function-pointer-types',
       },
