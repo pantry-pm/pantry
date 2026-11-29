@@ -58,6 +58,13 @@ export const recipe: Recipe = {
         CXXFLAGS: '-fPIC',
         LDFLAGS: '-pie',
       },
+      // gettext 1.0's libintl.h (through glib) includes <xlocale.h> before
+      // <stdlib.h>, and libc++'s <locale> then finds no strtof_l/strtod_l
+      // ("no member named 'strtof_l' in the global namespace"). Ask for the
+      // extended-locale declarations up front, as libvips does.
+      'darwin': {
+        CXXFLAGS: '$CXXFLAGS -D_USE_EXTENDED_LOCALES_',
+      },
     },
   },
   test: {
