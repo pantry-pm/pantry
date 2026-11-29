@@ -29,7 +29,9 @@ export const recipe: Recipe = {
     script: [
       // rustc's configure dropped --enable-optimize (rust.optimize defaults
       // on), and rejects it: no darwin rust built after 1.94.
-      './configure $ARGS',
+      // Bootstrap denies warnings, and a linker deprecation notice is one:
+      // buildkit links darwin with -ld_classic, which Xcode 16 warns about.
+      './configure $ARGS --set rust.deny-warnings=false',
       'make install',
       'rm -rf {{prefix}}/share/doc',
     ],

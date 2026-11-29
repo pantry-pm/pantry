@@ -2,7 +2,7 @@
  * **swift** - The Swift Programming Language
  *
  * @domain `swift.org`
- * @programs `docc`, `dsymutil`, `sourcekit-lsp`, `swift-api-checker.py`, `swift-build-sdk-interfaces`, ... (+21 more)
+ * @programs `docc`, `dsymutil`, `sourcekit-lsp`, `swift-api-checker.py`, `swift-build-sdk-interfaces`, ... (+20 more)
  * @version `6.4.3` (61 versions available)
  * @versions From newest version to oldest.
  *
@@ -67,7 +67,6 @@ export const swiftorgPackage = {
     'swift-stdlib-tool',
     'swift',
     'swift-api-digester',
-    'swift-api-extract',
     'swift-autolink-extract',
     'swift-build',
     'swift-experimental-sdk',

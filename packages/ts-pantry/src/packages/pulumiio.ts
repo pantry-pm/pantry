@@ -2,7 +2,7 @@
  * **pulumi** - Pulumi - Infrastructure as Code in any programming language 🚀
  *
  * @domain `pulumi.io`
- * @programs `pulumi`, `pulumi-language-bun`, `pulumi-language-dotnet`, `pulumi-language-go`, `pulumi-language-nodejs`, ... (+7 more)
+ * @programs `pulumi`, `pulumi-language-bun`, `pulumi-language-dotnet`, `pulumi-language-go`, `pulumi-language-nodejs`, ... (+6 more)
  * @version `3.278.0` (101 versions available)
  * @versions From newest version to oldest.
  *
@@ -62,7 +62,6 @@ export const pulumiioPackage = {
     'pulumi-language-yaml',
     'pulumi-resource-pulumi-nodejs',
     'pulumi-resource-pulumi-python',
-    'pulumi-watch',
   ] as const,
   companions: [] as const,
   /**
