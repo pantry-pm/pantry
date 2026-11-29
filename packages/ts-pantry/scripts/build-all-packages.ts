@@ -44,6 +44,8 @@ import { recipeAllowsMirror, revisionAppliesTo, revisionReason, selectRevisionVe
 import { missingCatalogProgram } from './catalog-programs'
 import { loadRecipe, loadRecipeRevisionReasons, loadRecipeRevisions } from './recipe-loader'
 import { removeTree } from './remove-tree'
+export { hasVersionSpelling, isPublishedArtifactRecord, publishedRecordFor, versionSpellings } from './published-record'
+import { hasVersionSpelling, isPublishedArtifactRecord, publishedRecordFor, versionSpellings } from './published-record'
 // package-overrides.ts removed — all build logic now in src/recipes/*.ts
 const packageOverrides: Record<string, any> = {}
 
@@ -153,55 +155,6 @@ function detectDownloadRecipe(hasDistributable: boolean, hasBuildScript: boolean
  */
 export function isAppRecipePath(prefix: string): boolean {
   return prefix === 'apps' || prefix.startsWith('apps/')
-}
-
-/**
- * Does this metadata record describe an artifact that actually exists?
- *
- * A stub — written when a platform key is registered but the upload never
- * completes — has an empty digest, zero size and no upload timestamp. It is
- * indistinguishable from a real record by key presence alone, which is how
- * both the sweep and any client came to believe in artifacts that serve
- * nothing.
- */
-export function isPublishedArtifactRecord(record: unknown): boolean {
-  if (!record || typeof record !== 'object') return false
-  const { sha256, size, uploadedAt } = record as { sha256?: unknown, size?: unknown, uploadedAt?: unknown }
-  return typeof sha256 === 'string' && sha256.length > 0
-    && typeof size === 'number' && size > 0
-    && typeof uploadedAt === 'string' && uploadedAt.length > 0
-}
-
-/**
- * Every spelling a version may be published under, the given one first.
- *
- * Build metadata is written `+<hash>` upstream and `_<hash>` where a `+` was
- * once inconvenient (S3 URL signing), and both reached the registry for the
- * same build: the update bot records Zig's dev build with `+`, the dev sync
- * adds it with `_`, and an existence check that asked for one spelling never
- * saw the other. Each Zig dev build was built, uploaded and malware-scanned
- * twice (693 s of scanning for one build on 2026-10-21). The registry already
- * treats the spellings as one build (`binaryVersionSpellings`); so does this.
- */
-export function versionSpellings(version: string): string[] {
-  return [...new Set([version, version.replace(/_/g, '+'), version.replace(/\+/g, '_')])]
-}
-
-/** Whether `versions` already holds `version` under any spelling. */
-export function hasVersionSpelling(versions: readonly string[], version: string): boolean {
-  const spellings = versionSpellings(version)
-  return versions.some(existing => spellings.includes(existing))
-}
-
-/** The published record for `version` on `platform` in a metadata.json, under whichever spelling it was published. */
-export function publishedRecordFor(metadata: unknown, version: string, platform: string): unknown {
-  const versions = (metadata as { versions?: Record<string, { platforms?: Record<string, unknown> }> } | null)?.versions
-  for (const spelling of versionSpellings(version)) {
-    const record = versions?.[spelling]?.platforms?.[platform]
-    if (isPublishedArtifactRecord(record))
-      return record
-  }
-  return undefined
 }
 
 function domainToKey(domain: string): string {
@@ -3439,17 +3392,23 @@ else {
   const buildkitRootForGuard = process.env.BUILDKIT_ROOT || '/tmp'
   const minFreeGb = Number(process.env.PANTRY_MIN_FREE_GB) || 0
   let diskGuardStop: string | null = null
+  // Packages the time budget or the disk guard stopped before they (or all
+  // of their versions) were built. Not failures of their own, but not
+  // published either: recovery must not read them as delivered.
+  const notStarted = new Set<string>()
 
-  for (const pkg of packagesToBuild) {
+  for (const [index, pkg] of packagesToBuild.entries()) {
     const elapsed = Date.now() - batchStartTime
     if (elapsed > BATCH_TIME_BUDGET_MS) {
       const remaining = packagesToBuild.length - Object.keys(results).length
       console.log(`\n⏱️  Batch time budget exceeded (${Math.round(elapsed / 60000)} min elapsed). Skipping remaining ${remaining} packages.`)
+      for (const rest of packagesToBuild.slice(index)) notStarted.add(rest.domain)
       break
     }
     diskGuardStop = diskGuardFailure(buildkitRootForGuard, minFreeGb)
     if (diskGuardStop) {
       console.error(`\n💾 Disk guard: ${diskGuardStop}. Not starting ${pkg.domain} or anything after it.`)
+      for (const rest of packagesToBuild.slice(index)) notStarted.add(rest.domain)
       break
     }
 
@@ -3461,7 +3420,10 @@ else {
 
       for (const ver of versions) {
         const elapsed2 = Date.now() - batchStartTime
-        if (elapsed2 > BATCH_TIME_BUDGET_MS) break
+        if (elapsed2 > BATCH_TIME_BUDGET_MS) {
+          notStarted.add(pkg.domain)
+          break
+        }
 
         // Clean artifacts dir between iterations to prevent stale tarballs leaking
         // (must match buildAndUpload's BUILDKIT_ROOT-derived artifactsDir)
@@ -3473,6 +3435,7 @@ else {
         diskGuardStop = diskGuardFailure(buildkitRootForGuard, minFreeGb)
         if (diskGuardStop) {
           console.error(`\n💾 Disk guard: ${diskGuardStop}. Not starting ${pkg.domain}@${ver} or anything after it.`)
+          for (const rest of packagesToBuild.slice(index)) notStarted.add(rest.domain)
           break
         }
         const versionPkg = { ...pkg, latestVersion: ver, versions: [ver] }
@@ -3535,7 +3498,7 @@ else {
   // For catalog publication recovery, which has only this job's conclusion to
   // go by otherwise: which packages are the reason it is red.
   if (process.env.GITHUB_ACTIONS === 'true')
-    console.log(publicationResultAnnotation(failed.map(([key]) => multiVersion ? key.replace(/@[^@]*$/, '') : key)))
+    console.log(publicationResultAnnotation([...failed.map(([key]) => multiVersion ? key.replace(/@[^@]*$/, '') : key), ...notStarted]))
 
   if (values['download-only'])
     console.log(`download-only mode: built ${uploaded.length} download recipes, skipped ${downloadOnlySkipped} source recipes`)

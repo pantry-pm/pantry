@@ -690,6 +690,21 @@ describe('free-space guard for shared build hosts', () => {
     expect(reason).toContain('requires 12 GB')
   })
 
+  // A run the guard stopped reported only what it attempted ("none"), so
+  // catalog recovery read every package it never started as delivered.
+  test('reports the packages it never started as unpublished', () => {
+    const run = Bun.spawnSync([process.execPath, 'scripts/build-all-packages.ts', '--platform', 'linux-x86-64', '-p', 'zlib.net', '-b', 'none', '-r', 'us-east-1'], {
+      cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'pipe',
+      env: { ...process.env, PANTRY_MIN_FREE_GB: '999999', GITHUB_ACTIONS: 'true', BUILDKIT_ROOT: tmpdir() },
+    })
+    const output = `${run.stdout}${run.stderr}`
+    expect(output).toContain('Disk guard stopped this run')
+    const result = output.split('\n').find(line => line.includes('title=pantry-publication-result'))
+    expect(result).toStartWith('::error title=pantry-publication-result::')
+    expect(result!.split('::').at(-1)!.split(',')).toContain('zlib.net')
+    expect(run.exitCode).toBe(1)
+  }, 60_000)
+
   test('measures a root that does not exist yet at its nearest parent', () => {
     const free = freeGiB(join(tmpdir(), 'pantry-guard-missing', 'deeper'))
     expect(Number.isFinite(free)).toBe(true)
