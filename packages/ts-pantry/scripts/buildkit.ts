@@ -679,7 +679,13 @@ export function generateBuildScript(
     // Modern Clang treats these warnings as errors by default, breaking older packages
     // (e.g. pixman 0.40 has incompatible function pointer types)
     sections.push('export CFLAGS="$(__keep_cflags -Wno-error=incompatible-function-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration) ${CFLAGS:-}"')
-    sections.push('export CXXFLAGS="$(__keep_cflags -Wno-error=incompatible-function-pointer-types) ${CXXFLAGS:-}"')
+    // gettext 1.0's libintl.h includes <xlocale.h> early (through glib's
+    // gi18n-lib.h and others); the macOS SDK then leaves the *_l declarations
+    // out of later <stdlib.h>/<stdio.h>/<ctype.h> and libc++'s <locale> fails
+    // with "no member named 'strtof_l'" (libvips on hosted Xcode 26.3, harfbuzz
+    // on the self-hosted Mac). Asking for extended locales up front only
+    // exposes declarations, so header order stops mattering.
+    sections.push('export CXXFLAGS="$(__keep_cflags -Wno-error=incompatible-function-pointer-types) -D_USE_EXTENDED_LOCALES_ ${CXXFLAGS:-}"')
   }
   else if (osName === 'linux') {
     // Modern GCC/Clang treat certain warnings as errors (C23 defaults) — relax them.
