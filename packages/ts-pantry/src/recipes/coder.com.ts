@@ -27,7 +27,10 @@ export const recipe: Recipe = {
       'go build $ARGS -ldflags="$LD_FLAGS" ./cmd/coder',
     ],
     env: {
-      'ARGS': ['-trimpath', '-o={{prefix}}/bin/coder', '-tags slim'],
+      // The version is stamped through LD_FLAGS. Go's own VCS stamping runs
+      // git in the copied clone, which failed on darwin with "error obtaining
+      // VCS status: exit status 128" (coder 2.39.4).
+      'ARGS': ['-trimpath', '-buildvcs=false', '-o={{prefix}}/bin/coder', '-tags slim'],
       'LD_FLAGS': ['-s', '-w', '-X github.com/coder/coder/v2/buildinfo.tag={{version}}', '-X github.com/coder/coder/v2/buildinfo.agpl=true'],
     },
   },
