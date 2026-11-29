@@ -69,7 +69,9 @@ export const recipe: Recipe = {
     ],
     env: {
       // systemd 262 dropped the SysV init options (sysvinit-path, sysvrcnd-path).
-      'ARGS': ['--sysconfdir={{prefix}}/etc', '--localstatedir={{prefix}}/var', '-Dprefix={{prefix}}', '-Dpamconfdir={{prefix}}/etc/pam.d', '-Dcreate-log-dirs=false', '-Dhwdb=false', '-Dlz4=enabled', '-Dgcrypt=disabled', '-Dmode=release'],
+      // No boot loader, ukify or tests: their generated sources need Python's
+      // pefile (src/boot/test-hwids-section.c), and the package ships none of them.
+      'ARGS': ['--sysconfdir={{prefix}}/etc', '--localstatedir={{prefix}}/var', '-Dprefix={{prefix}}', '-Dpamconfdir={{prefix}}/etc/pam.d', '-Dcreate-log-dirs=false', '-Dhwdb=false', '-Dlz4=enabled', '-Dgcrypt=disabled', '-Dmode=release', '-Dbootloader=disabled', '-Dukify=disabled', '-Dtests=false'],
     },
   },
 }
