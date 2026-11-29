@@ -455,9 +455,12 @@ export function bundleRuntimeLibraries(
         // links a library through its link-time name (-lintl → libintl.dylib),
         // which only the owning package ships, so when the linkable candidates
         // agree on one identity that is the library the binary was linked
-        // against. No linkable candidate still conflicts.
+        // against. With no linkable candidate (gcc's libgcc_s.so is a GNU ld
+        // script, not a symlink, in gcc and gcc/libstdcxx alike), every copy is
+        // ordered the same way below; copies that cannot be ordered conflict.
         const owners = candidates.filter(candidate => shipsLinkTimeName(candidate.file))
-        const distinct = owners.filter((owner, i) => owners.findIndex(other => hash(other.file) === hash(owner.file)) === i)
+        const pool = owners.length ? owners : candidates
+        const distinct = pool.filter((owner, i) => pool.findIndex(other => hash(other.file) === hash(owner.file)) === i)
         // Two owning versions of one ABI name can both be declared: gettext
         // 1.0.0 beside a dependency's 0.21.1 (libintl.8.dylib), gcc 15's
         // libstdc++.so.6.0.34 beside gcc/libstdcxx 14's 6.0.33. One soname

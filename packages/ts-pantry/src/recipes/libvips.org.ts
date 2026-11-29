@@ -6,7 +6,8 @@ export const recipe: Recipe = {
   description: 'A fast image processing library with low memory needs.',
   homepage: 'https://libvips.github.io/libvips/',
   github: 'https://github.com/libvips/libvips',
-  programs: ['vips', 'vipsedit', 'vipsheader', 'vipsprofile', 'vipsthumbnail'],
+  // vipsprofile left the default install upstream (ChangeLog: "remove vipsprofile from default install").
+  programs: ['vips', 'vipsedit', 'vipsheader', 'vipsthumbnail'],
   versionSource: {
     type: 'github-releases',
     repo: 'libvips/libvips',
