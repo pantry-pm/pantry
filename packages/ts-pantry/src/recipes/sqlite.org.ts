@@ -35,6 +35,7 @@ export const recipe: Recipe = {
       },
       darwin: {
         SUFFIX: 'dylib',
+        MACOSX_DEPLOYMENT_TARGET: '14.0',
       },
       ARGS: [
         '--prefix={{prefix}}',

@@ -72,7 +72,7 @@ export const recipe: Recipe = {
       'linux/aarch64': { ARCH: 'linux-aarch64' },
       'linux/x86-64': { ARCH: 'linux-x86_64' },
       // supposedly enables important optimizations
-      'darwin': { ARGS: 'enable-ec_nistp_64_gcc_128' },
+      'darwin': { ARGS: 'enable-ec_nistp_64_gcc_128', MACOSX_DEPLOYMENT_TARGET: '14.0' },
     },
   },
 }

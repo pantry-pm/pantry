@@ -253,6 +253,8 @@ export const recipe: Recipe = {
         // decimal hashing code additionally needs its own CONFIG_64 ABI flag;
         // Darwin configure otherwise supplies only the bundled UNIVERSAL flag.
         'LIBMPDEC_CFLAGS': '-DCONFIG_64=1',
+        // LLDB embeds this runtime in llvm.org, which declares macOS 14.
+        'MACOSX_DEPLOYMENT_TARGET': '14.0',
         'PYTHON2PATCHES': ['https://raw.githubusercontent.com/macports/macports-ports/master/lang/python27/files/patch-getpath.diff'],
       },
       'linux': {

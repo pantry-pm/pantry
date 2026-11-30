@@ -19,6 +19,7 @@ export const recipe: Recipe = {
       darwin: {
         LDFLAGS: '-headerpad_max_install_names $LDFLAGS',
         LDXXFLAGS: '-headerpad_max_install_names $LDXXFLAGS',
+        MACOSX_DEPLOYMENT_TARGET: '14.0',
       },
     },
   },

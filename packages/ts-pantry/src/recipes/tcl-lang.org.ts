@@ -23,6 +23,7 @@ export const recipe: Recipe = {
   },
 
   build: {
+    env: { darwin: { MACOSX_DEPLOYMENT_TARGET: '14.0' } },
     script: [
       'cd unix',
       './configure --prefix={{prefix}}',

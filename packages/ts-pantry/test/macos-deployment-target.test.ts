@@ -102,3 +102,21 @@ test('the prefix walk checks real runtime files, skips static files and symlinks
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+// llvm.org declares macOS 14 and bundles an embedded Python with the native
+// libraries Python itself bundles. Each of them has to meet that baseline or
+// the producer refuses its own artifact after a multi-hour build.
+test('the embedded Python runtime closure declares the macOS 14 baseline', async () => {
+  for (const [domain, version] of [
+    ['python.org', '3.11.16'],
+    ['openssl.org', '1.1.1w'],
+    ['bytereef.org/mpdecimal', '2.5.1'],
+    ['sqlite.org', '3.54.1'],
+    ['tcl-lang.org', '8.6.17'],
+  ]) {
+    const { recipe } = await loadRecipe(domain, 'darwin-arm64', version)
+    const env = recipe.build!.env ?? {}
+    expect(platformReduce(env, 'darwin-arm64').MACOSX_DEPLOYMENT_TARGET).toBe('14.0')
+    expect(platformReduce(env, 'linux-x86-64').MACOSX_DEPLOYMENT_TARGET).toBeUndefined()
+  }
+})
