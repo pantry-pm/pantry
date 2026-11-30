@@ -1699,7 +1699,10 @@ else {
       if (!recipeAllowsMirror(candidateVersion, {
         upstream: loaded.upstreamVersion ?? candidateVersion,
         current: loaded.publicationVersion ?? candidateVersion,
-      }, loaded.requiresRecipeBuild, loaded.revisionReason)) break
+      }, loaded.requiresRecipeBuild, loaded.revisionReason)) {
+        console.log(`   ↪︎ ${domain}@${candidateVersion} must run its recipe (Pantry revision); not mirroring pkgx`)
+        break
+      }
       // tryPkgxMirror reports the "mirroring from pkgx" event ITSELF, but only once
       // the download confirms pkgx actually ships this artifact — so packages pkgx
       // doesn't host (our apps/deps, source builds) are never mislabeled as mirrored.
@@ -2768,12 +2771,16 @@ Options:
         const versions = await selectVersionsForBuild(pkg, maxVersions, platform)
         // A mirrorable revision (loader-path or archive repair) is produced
         // from its vendor release, so that is the prebuilt to look for; any
-        // other revision must run its recipe and is never covered.
+        // other revision must run its recipe and is never covered. Neither is
+        // a later release of a recipe that carries such a repair
+        // (requiresRecipeBuild): llvm 23.1.6, after 23.1.5's revision, was
+        // routed as covered to the 60-minute mirror leg while the build itself
+        // (rightly) refused pkgx's prebuilt and compiled from source.
         const covered = versions.length > 0
           && (await Promise.all(versions.map(async (v) => {
             const loaded = await loadRecipe(pkg.domain, platform, v)
             const upstream = loaded.upstreamVersion ?? v
-            if (upstream !== v && !recipeAllowsMirror(v, { upstream, current: loaded.publicationVersion ?? v }, loaded.requiresRecipeBuild, loaded.revisionReason))
+            if (!recipeAllowsMirror(v, { upstream, current: loaded.publicationVersion ?? v }, loaded.requiresRecipeBuild, loaded.revisionReason))
               return false
             return pkgxHasPrebuilt(pkg.domain, upstream, platform)
           }))).every(Boolean)
