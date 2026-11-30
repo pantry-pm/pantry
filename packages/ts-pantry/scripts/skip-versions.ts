@@ -486,6 +486,10 @@ export const SKIP_VERSIONS: Record<string, string[]> = {
   'github.com/licensee/licensed': ['*'],
   // tea-package-builder: broken recipe (copies dir into itself)
   'github.com/ArionThinker/tea-package-builder': ['*'],
+  // tea (the CLI pkgx replaced) compiles only with deno 1.x (>=1.23 <1.25 ||
+  // ^1.25.3), and the registry carries deno 2 alone, on every platform; tea
+  // has never been published. Excluded rather than left failing every request.
+  'tea.xyz': ['*'],
   // gnupg.org base now builds: its GnuPG dep-chain (libgpg-error, libgcrypt,
   // libassuan, libksba, npth, pinentry) is built from source via recipes in
   // recipes/gnupg.org/, so a fresh libgcrypt >= 1.11 is available in the registry.
