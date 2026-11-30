@@ -17166,8 +17166,8 @@ pub const packages = [_]PackageInfo{ .{
     .description = "Solidity, the Smart Contract Programming Language",
     .homepage_url = "https://soliditylang.org",
     .programs = &[_][]const u8{ "solc", "yul-phaser" },
-    .dependencies = &[_][]const u8{ "boost.org~1.84", "linux:gnu.org/gcc/libstdcxx@14" },
-    .build_dependencies = &[_][]const u8{ "linux:gnu.org/gcc@14", "cmake.org@3", "gnu.org/patch" },
+    .dependencies = &[_][]const u8{"boost.org>=1.84"},
+    .build_dependencies = &[_][]const u8{ "cmake.org@3", "gnu.org/patch", "linux:gnu.org/gcc@14" },
     .aliases = &[_][]const u8{},
     .versions = &[_][]const u8{ "0.8.39", "0.8.38", "0.8.37", "0.8.36", "0.8.35", "0.8.34", "0.8.33", "0.8.32", "0.8.31", "0.8.30", "0.8.29", "0.8.28", "0.8.27", "0.8.26", "0.8.25", "0.8.24", "0.8.23", "0.8.22", "0.8.21", "0.8.20", "0.8.19", "0.8.18", "0.8.17", "0.8.16", "0.8.15", "0.8.14", "0.8.13", "0.8.12", "0.8.11", "0.8.10", "0.8.9", "0.8.8", "0.8.7", "0.8.6", "0.8.5", "0.8.4", "0.8.3", "0.8.2", "0.8.1", "0.8.0", "0.7.6", "0.7.5", "0.7.4", "0.7.3", "0.7.2", "0.7.1", "0.7.0", "0.6.12", "0.6.11", "0.6.10", "0.6.9", "0.6.8" },
 }, .{

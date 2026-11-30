@@ -17,7 +17,8 @@ export const recipe: Recipe = {
     stripComponents: 1,
   },
   dependencies: {
-    'boost.org': '~1.84',
+    // darwin carries boost 1.88 to 1.92, never 1.84.
+    'boost.org': '>=1.84',
   },
   buildDependencies: {
     'cmake.org': '3',

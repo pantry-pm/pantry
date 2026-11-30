@@ -40,9 +40,11 @@ export const recipe: Recipe = {
       // darwin-only — otool/install_name_tool don't exist on linux.
       {
         run: [
-          'otool -l railway | grep libiconv',
-          'install_name_tool -change "@rpath/gnu.org/libiconv/v{{deps.gnu.org/libiconv.version}}/lib/libiconv.2.dylib" "/usr/lib/libiconv.2.dylib" railway',
-          'otool -l railway | grep libiconv',
+          // Point whichever libiconv the link recorded (a pkgx root path, or
+          // @rpath/libiconv.2.dylib from 5.77 on) at the system's.
+          'for old in $(otool -L railway | awk \'$1 ~ /libiconv/ && index($1, "/usr/lib/") != 1 {print $1}\'); do install_name_tool -change "$old" /usr/lib/libiconv.2.dylib railway; done',
+          // Fails the build if any libiconv reference outside /usr/lib is left.
+          'otool -L railway | awk \'$1 ~ /libiconv/ && index($1, "/usr/lib/") != 1 {bad=1} END {exit bad}\'',
         ],
         if: 'darwin',
         'working-directory': '{{prefix}}/bin',
