@@ -73,7 +73,8 @@ permissions:
 jobs:
   # Decide which runner builds what. darwin-arm64 SOURCE builds (custom
   # recipes in CUSTOM_BUILD_DOMAINS and anything pkgx has no prebuilt for) go
-  # to the self-hosted Mac labelled pantry-mac-self-hosted; darwin packages
+  # to vars.DARWIN_SOURCE_RUNNER (hosted macos-15 by default, or the shared Mac
+  # labelled pantry-mac-self-hosted); darwin packages
   # pkgx already covers keep mirroring on a hosted macos-15 runner. Only a
   # targeted dispatch (`packages` set) is split: an apps-only or whole-catalog
   # darwin sweep stays on hosted macos-15, because a laptop with a shared disk
@@ -105,6 +106,10 @@ jobs:
           APPS_ONLY: ${{ github.event.inputs.apps-only || 'false' }}
           PACKAGES: ${{ github.event.inputs.packages }}
           MULTI_VERSION: ${{ github.event.inputs.multi_version }}
+          # Where darwin source builds compile. pantry-pm/pantry is public, so
+          # GitHub's hosted macos-15 costs nothing; set the repo variable to
+          # pantry-mac-self-hosted to use the shared Mac instead.
+          DARWIN_SOURCE_RUNNER: ${{ vars.DARWIN_SOURCE_RUNNER || 'macos-15' }}
         run: |
           set -euo pipefail
           PACKAGES=$(echo "$PACKAGES" | tr -cd 'a-zA-Z0-9._@\-/, ' | tr ', ' '\n\n' | sed '/^$/d' | paste -sd' ' -)
@@ -119,9 +124,9 @@ jobs:
           fi
 
           entries=()
-          entry() { # os name label packages self_hosted
-            entries+=("$(jq -cn --arg os "$1" --arg name "$2" --arg label "$3" --arg packages "$4" --argjson self_hosted "$5" \
-              '{os: $os, name: $name, label: $label, packages: $packages, self_hosted: $self_hosted}')")
+          entry() { # os name label packages self_hosted [long]
+            entries+=("$(jq -cn --arg os "$1" --arg name "$2" --arg label "$3" --arg packages "$4" --argjson self_hosted "$5" --argjson long "${6:-false}" \
+              '{os: $os, name: $name, label: $label, packages: $packages, self_hosted: $self_hosted, long: $long}')")
           }
           for platform in $PLATFORMS; do
             case "$platform" in
@@ -143,9 +148,12 @@ jobs:
                 fi
                 cd - >/dev/null
                 MIRROR=$(comm -23 <(tr ' ' '\n' <<<"$SELECTED" | sed '/^$/d' | sort -u) <(tr ' ' '\n' <<<"$SOURCE" | sed '/^$/d' | sort -u) | paste -sd' ' -)
-                echo "darwin-arm64 source builds (pantry-mac-self-hosted): ${SOURCE:-<none>}"
+                SOURCE_RUNNER="${DARWIN_SOURCE_RUNNER:-macos-15}"
+                SELF_HOSTED=false
+                [ "$SOURCE_RUNNER" = "pantry-mac-self-hosted" ] && SELF_HOSTED=true
+                echo "darwin-arm64 source builds ($SOURCE_RUNNER): ${SOURCE:-<none>}"
                 echo "darwin-arm64 pkgx mirrors (macos-15): ${MIRROR:-<none>}"
-                if [ -n "$SOURCE" ]; then entry pantry-mac-self-hosted "$platform" "$platform source" "$SOURCE" true; fi
+                if [ -n "$SOURCE" ]; then entry "$SOURCE_RUNNER" "$platform" "$platform source" "$SOURCE" "$SELF_HOSTED" true; fi
                 if [ -n "$MIRROR" ]; then entry macos-15 "$platform" "$platform mirror" "$MIRROR" false; fi
                 ;;
             esac
@@ -168,11 +176,10 @@ jobs:
     runs-on: ${{ matrix.platform.os }}
     permissions:
       contents: read
-    # macOS runners bill 10x — cap them tighter so a hung mac job can't burn money.
-    # Latest-only builds never need anywhere near this; the cap is a runaway backstop.
-    # The self-hosted Mac costs nothing per minute, and is where long source
-    # builds (qemu, llvm-sized trees) land.
-    timeout-minutes: ${{ matrix.platform.self_hosted && 300 || (contains(matrix.platform.os, 'macos') && 70 || 120) }}
+    # Darwin source legs (qemu, llvm-sized trees, php, ffmpeg) get the long cap
+    # on whichever runner builds them; mirrors and the rest keep the shorter
+    # runaway backstop.
+    timeout-minutes: ${{ (matrix.platform.long || matrix.platform.self_hosted) && 300 || (contains(matrix.platform.os, 'macos') && 70 || 120) }}
 
     steps:
       - name: Checkout repository
@@ -418,7 +425,7 @@ jobs:
           [ -n "$STRIPE" ] && ARGS="$ARGS --stripe $STRIPE"
           echo "Running: bun scripts/build-all-packages.ts $ARGS"
           bun scripts/build-all-packages.ts $ARGS
-        timeout-minutes: ${{ matrix.platform.self_hosted && 290 || (contains(matrix.platform.os, 'macos') && 60 || 110) }}
+        timeout-minutes: ${{ (matrix.platform.long || matrix.platform.self_hosted) && 290 || (contains(matrix.platform.os, 'macos') && 60 || 110) }}
 
   notify:
     name: discord-notification

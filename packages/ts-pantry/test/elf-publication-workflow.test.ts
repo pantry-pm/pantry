@@ -108,7 +108,7 @@ test('scheduled Darwin mirror and download matrices use native macOS runners', (
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('Darwin source builds go to the self-hosted Mac and mirrors stay on hosted macos-15', () => {
+test('Darwin source builds go to DARWIN_SOURCE_RUNNER (hosted macos-15 unless set) and mirrors stay on hosted macos-15', () => {
   const workflow = Bun.YAML.parse(readFileSync(new URL('../../../.github/workflows/publish-changed-packages.yml', import.meta.url), 'utf8')) as {
     jobs: Record<string, { steps: Array<{ name?: string, id?: string, run?: string, if?: string }> }>
   }
@@ -118,14 +118,15 @@ test('Darwin source builds go to the self-hosted Mac and mirrors stay on hosted 
     const output = join(root, 'output')
     // qemu.org is a custom source build: --exclude-pkgx-covered keeps it
     // without consulting pkgx, so this needs no network.
-    for (const [native, legs] of [
-      ['', []],
-      ['qemu.org', [{ leg: 'source', runner: 'pantry-mac-self-hosted', self_hosted: true, domains: 'qemu.org' }]],
+    for (const [native, runner, legs] of [
+      ['', '', []],
+      ['qemu.org', '', [{ leg: 'source', runner: 'macos-15', self_hosted: false, long: true, domains: 'qemu.org' }]],
+      ['qemu.org', 'pantry-mac-self-hosted', [{ leg: 'source', runner: 'pantry-mac-self-hosted', self_hosted: true, long: true, domains: 'qemu.org' }]],
     ] as const) {
       writeFileSync(output, '')
       const result = spawnSync('bash', ['-c', split.run!], {
         cwd: new URL('..', import.meta.url),
-        env: { ...process.env, NATIVE: native, MAXV: '1', POPULAR_MAXV: '1', GITHUB_OUTPUT: output },
+        env: { ...process.env, NATIVE: native, DARWIN_SOURCE_RUNNER: runner, MAXV: '1', POPULAR_MAXV: '1', GITHUB_OUTPUT: output },
         encoding: 'utf8',
       })
       expect(result.status, result.stderr).toBe(0)
@@ -139,7 +140,7 @@ test('Darwin source builds go to the self-hosted Mac and mirrors stay on hosted 
   finally { rmSync(root, { recursive: true, force: true }) }
 })
 
-test('build.yml routes targeted darwin source builds to the self-hosted Mac only', () => {
+test('build.yml routes targeted darwin source builds to DARWIN_SOURCE_RUNNER, the self-hosted Mac only on request', () => {
   const workflow = Bun.YAML.parse(readFileSync(new URL('../../../.github/workflows/build.yml', import.meta.url), 'utf8')) as {
     jobs: Record<string, { 'runs-on'?: string, steps: Array<{ id?: string, name?: string, run?: string, if?: string }> }>
   }
@@ -161,9 +162,14 @@ test('build.yml routes targeted darwin source builds to the self-hosted Mac only
     // A whole-catalog or apps-only sweep never lands on the laptop.
     expect(route({}).map(entry => entry.os)).toEqual(['macos-15', 'ubuntu-24.04', 'ubuntu-24.04-arm', 'windows-latest'])
     expect(route({ APPS_ONLY: 'true' }).some(entry => entry.self_hosted)).toBe(false)
-    // A custom source build is routed to the self-hosted label, alone.
+    // A custom source build goes to hosted macos-15 by default (pantry-pm/pantry
+    // is public, so it costs nothing) with the long timeout...
     expect(route({ PLATFORM: 'darwin-arm64', PACKAGES: 'qemu.org' })).toEqual([
-      { os: 'pantry-mac-self-hosted', name: 'darwin-arm64', label: 'darwin-arm64 source', packages: 'qemu.org', self_hosted: true },
+      { os: 'macos-15', name: 'darwin-arm64', label: 'darwin-arm64 source', packages: 'qemu.org', self_hosted: false, long: true },
+    ])
+    // ...and to the self-hosted label, alone, when the variable asks for it.
+    expect(route({ PLATFORM: 'darwin-arm64', PACKAGES: 'qemu.org', DARWIN_SOURCE_RUNNER: 'pantry-mac-self-hosted' })).toEqual([
+      { os: 'pantry-mac-self-hosted', name: 'darwin-arm64', label: 'darwin-arm64 source', packages: 'qemu.org', self_hosted: true, long: true },
     ])
     const steps = (workflow.jobs.build as unknown as { steps: Array<{ name?: string, if?: string }> }).steps
     expect(steps.find(step => step.name === 'Setup Xcode (macOS)')!.if).toContain('!matrix.platform.self_hosted')

@@ -204,6 +204,9 @@ jobs:
         shell: bash
         env:
           NATIVE: ${{ steps.darwin.outputs.domains }}
+          # pantry-pm/pantry is public, so hosted macos-15 costs nothing; set the
+          # repo variable to pantry-mac-self-hosted to use the shared Mac.
+          DARWIN_SOURCE_RUNNER: ${{ vars.DARWIN_SOURCE_RUNNER || 'macos-15' }}
           MAXV: ${{ github.event.inputs.max-versions || '3' }}
           POPULAR_MAXV: ${{ github.event.inputs.popular-max-versions || '20' }}
         run: |
@@ -221,10 +224,11 @@ jobs:
               --multi-version --max-versions "$MAXV" --popular-max-versions "$POPULAR_MAXV")
           fi
           MIRROR=$(comm -23 <(tr ' ' '\n' <<<"$NATIVE" | sed '/^$/d' | sort -u) <(tr ' ' '\n' <<<"$SOURCE" | sed '/^$/d' | sort -u) | paste -sd' ' -)
-          echo "darwin source builds (pantry-mac-self-hosted): ${SOURCE:-<none>}"
+          SOURCE_RUNNER="${DARWIN_SOURCE_RUNNER:-macos-15}"
+          echo "darwin source builds ($SOURCE_RUNNER): ${SOURCE:-<none>}"
           echo "darwin pkgx mirrors (macos-15): ${MIRROR:-<none>}"
-          LEGS=$(jq -cn --arg source "$SOURCE" --arg mirror "$MIRROR" '[
-            (select($source != "") | {leg: "source", runner: "pantry-mac-self-hosted", self_hosted: true, domains: $source}),
+          LEGS=$(jq -cn --arg source "$SOURCE" --arg mirror "$MIRROR" --arg runner "$SOURCE_RUNNER" '[
+            (select($source != "") | {leg: "source", runner: $runner, self_hosted: ($runner == "pantry-mac-self-hosted"), long: true, domains: $source}),
             (select($mirror != "") | {leg: "mirror", runner: "macos-15", self_hosted: false, domains: $mirror})
           ]')
           echo "legs=$LEGS" >> "$GITHUB_OUTPUT"
@@ -346,7 +350,7 @@ jobs:
     # Current dependency binaries use APIs supplied by macOS 15 (for example
     # gettext's strchrnul). The native host must satisfy their runtime floor.
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.self_hosted && 360 || 180 }}
+    timeout-minutes: ${{ (matrix.long || matrix.self_hosted) && 360 || 180 }}
     steps:
       - uses: actions/checkout@v6
         with:
