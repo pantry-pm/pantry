@@ -1016,7 +1016,15 @@ export function generateBuildScript(
     }
     if (depRuntimeLibPaths.length > 0) {
       sections.push(`export LD_LIBRARY_PATH="${[...new Set(depRuntimeLibPaths)].join(':')}"`)
-      if (osName === 'darwin') sections.push(`export DYLD_FALLBACK_LIBRARY_PATH="${[...new Set(depRuntimeLibPaths)].join(':')}"`)
+      if (osName === 'darwin') {
+        sections.push(`export DYLD_FALLBACK_LIBRARY_PATH="${[...new Set(depRuntimeLibPaths)].join(':')}"`)
+        // As LD_LIBRARY_PATH is replaced above, drop an inherited
+        // DYLD_LIBRARY_PATH: it outranks install names, rpaths and the
+        // fallback path, so the workflow's own toolchain libraries won.
+        // php ran its freshly built CLI against the libxml2 copy inside the
+        // toolchain's gettext ("Symbol not found: _htmlCtxtSetOptions").
+        sections.push('unset DYLD_LIBRARY_PATH')
+      }
     }
     if (depLibPaths.length > 0) {
       sections.push(`export LIBRARY_PATH="${depLibPaths.join(':')}"`)

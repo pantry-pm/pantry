@@ -35,6 +35,23 @@ test('slash-domain build tools use canonical filesystem paths, not URL escapes',
   expect(directories.join(':')).not.toContain('%')
 })
 
+// php on darwin ran its freshly built CLI against the libxml2 copy inside the
+// workflow toolchain's gettext, which an inherited DYLD_LIBRARY_PATH put first.
+test('a darwin build does not inherit DYLD_LIBRARY_PATH; declared dependencies are the fallback', async () => {
+  const script = generateBuildScript({ build: { script: ['true'] } }, 'fixture', '1.0.0', 'darwin-arm64', '/tmp/fixture-prefix', '/tmp/fixture-build', {
+    'deps.example.org/library.prefix': '/tmp/managed-library',
+  })
+  const exports = script.split('\n').filter(line => /^export DYLD_FALLBACK_LIBRARY_PATH=/.test(line) || line === 'unset DYLD_LIBRARY_PATH').join('\n')
+  const child = Bun.spawn(['bash', '-ec', `${exports}\nprintf '%s\\n' "\${DYLD_LIBRARY_PATH:-unset}" "$DYLD_FALLBACK_LIBRARY_PATH"`], {
+    env: { ...process.env, DYLD_LIBRARY_PATH: '/toolchain/gettext/lib' }, stdout: 'pipe', stderr: 'pipe',
+  })
+  const [status, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
+  expect(status, stderr).toBe(0)
+  const [library, fallback] = stdout.trim().split('\n')
+  expect(library).toBe('unset')
+  expect(fallback).toContain('/tmp/managed-library/lib')
+})
+
 // mupdf adds its vendored gumbo and mujs headers through CPATH. Replacing
 // CPATH with the dependencies' headers dropped them from 1.28.6 on.
 test('a recipe\'s own CPATH is kept ahead of the dependency headers, an ambient one is not', async () => {
