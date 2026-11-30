@@ -41,7 +41,11 @@ export function linkTimeLibraryName(name: string): string {
  */
 export function libraryVersion(file: string, linux: boolean): string | null {
   if (!linux) return machoCurrentVersion(file)
-  return /\.so\.(\d+(?:\.\d+)*)$/.exec(basename(realpathSync(file)))?.[1] ?? null
+  const name = basename(realpathSync(file))
+  const at = name.lastIndexOf('.so.')
+  if (at < 0) return null
+  const version = name.slice(at + '.so.'.length)
+  return version.split('.').every(part => /^\d+$/.test(part)) ? version : null
 }
 
 /**
