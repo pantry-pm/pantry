@@ -429,9 +429,23 @@ if (import.meta.main) {
     const pending = await pendingPublications(cwd)
     const published = publishedPublications(cwd)
     const metadata = new Map<string, Promise<unknown>>()
+    // A read that fails leaves the package owed for another hour, so retry a
+    // transient failure (a timeout, a 5xx while the registry is busy) before
+    // giving up; a 404 is an answer.
+    const readMetadata = async (domain: string): Promise<unknown> => {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const response = await fetch(`https://registry.pantry.dev/binaries/${domain}/metadata.json`, { signal: AbortSignal.timeout(30_000) })
+          if (response.ok) return await response.json()
+          if (response.status === 404) return null
+        }
+        catch {}
+        if (attempt < 3) await Bun.sleep(2000 * attempt)
+      }
+      return null
+    }
     const registryMetadata = (domain: string) => {
-      if (!metadata.has(domain)) metadata.set(domain, fetch(`https://registry.pantry.dev/binaries/${domain}/metadata.json`, { signal: AbortSignal.timeout(30_000) })
-        .then(response => response.ok ? response.json() : null).catch(() => null))
+      if (!metadata.has(domain)) metadata.set(domain, readMetadata(domain))
       return metadata.get(domain)!
     }
     for (const publication of pending) {
