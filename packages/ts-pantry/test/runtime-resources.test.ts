@@ -58,6 +58,13 @@ test('resources never overwrite a product file or follow an artifact symlink', (
   expect(() => copyRuntimeResources(artifact, dependency)).toThrow('Unsafe runtime resource destination')
 })
 
+test('an embedded Python brings its standard library for the exact release series', async () => {
+  for (const version of ['3.11.16', '3.15.2']) {
+    const { recipe } = await loadRecipe('python.org', 'darwin-arm64', version)
+    expect(recipe.runtimeResources).toEqual([`lib/python${version.split('.').slice(0, 2).join('.')}`])
+  }
+})
+
 test('Tcl and Tk resources follow the exact recipe release series', async () => {
   for (const version of ['8.6.17', '9.0.3']) {
     const { recipe } = await loadRecipe('tcl-lang.org', 'linux-x86-64', version)

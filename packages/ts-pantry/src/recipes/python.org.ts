@@ -8,6 +8,12 @@ export const recipe: Recipe = {
   homepage: 'https://www.python.org',
   github: 'https://github.com/python/cpython',
   programs: ['python', 'python{{version.major}}', 'python{{version.marketing}}'],
+  // A program that embeds libpython (lldb in llvm.org) bundles the library
+  // but found no standard library beside it: the embedded interpreter looks
+  // for lib/pythonX.Y next to the executable and otherwise falls back to the
+  // build-time prefix, so "script" in lldb died with "Could not find platform
+  // independent libraries". Bundle the standard library with the library.
+  runtimeResources: (version: string): string[] => [`lib/python${version.split('.').slice(0, 2).join('.')}`],
   versionSource: {
     type: 'github-tags',
     repo: 'python/cpython',
