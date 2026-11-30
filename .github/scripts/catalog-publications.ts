@@ -193,10 +193,12 @@ export function servedSince(source: string | null, metadata: unknown, platforms:
   const domain = source ? packageDomain(source) : null
   const listed = source ? packageVersions(source) ?? [] : []
   const versions = Object.keys((metadata as { versions?: Record<string, unknown> } | null)?.versions ?? {})
-  if (!domain || !versions.length) return false
+  if (!domain) return false
   return platforms.every((platform) => {
     // Listed newest first, behind the sentinels the publisher never builds.
     const newest = listed.find(version => version !== '999.999.999' && version !== '0.0.0' && !skippedVersion(domain, version, platform))
+    // Nothing publishable here (excluded outright, like tea.xyz, which has
+    // never published and so has no metadata at all): nothing is owed.
     if (!newest) return true
     return publishedRecordFor(metadata, newest, platform) !== undefined
       || versions.some(version => releasePast(version, newest) && publishedRecordFor(metadata, version, platform) !== undefined)

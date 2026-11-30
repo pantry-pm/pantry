@@ -412,6 +412,8 @@ test('the registry serving the release a request asked for, or a later one, sett
   // A package excluded outright owes nothing anywhere.
   const excluded = `export const pkg = { domain: 'facebook.com/wangle', versions: ['2026.3.2.0'] as const }`
   expect(servedSince(excluded, metadata({ '2025.1.1.0': { 'linux-x86-64': stub } }), ['linux-x86-64'])).toBe(true)
+  // Even one that never published, so the registry has no metadata for it.
+  expect(servedSince(excluded, null, ['linux-x86-64', 'darwin-arm64'])).toBe(true)
 })
 
 test('a request that gave up is retired once the registry serves everything it still owed', async () => {
