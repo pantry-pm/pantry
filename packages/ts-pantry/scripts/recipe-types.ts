@@ -97,7 +97,10 @@ export interface Recipe {
   programVersions?: import('../src/programs').ProgramVersions
   /** Shell libraries that callers source; they must keep source semantics in .bin. */
   sourceablePrograms?: string[]
-  /** Data needed beside this package's libraries when another artifact bundles them. */
+  /**
+   * Data needed beside this package's libraries when another artifact bundles
+   * them. A `!path` entry leaves that path out of a resource directory.
+   */
   runtimeResources?: string[] | ((version: string) => string[])
   /** Literal runtime defaults, including package-relative data directories. */
   runtime?: { env?: import('./runtime-environment').RuntimeEnvironment }

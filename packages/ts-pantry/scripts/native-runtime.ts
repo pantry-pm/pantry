@@ -196,6 +196,8 @@ export function copyRuntimeResources(prefix: string, dependency: RuntimePackage)
     else mkdirSync(directory)
   }
   const copy = (source: string, destination: string, ancestors: Set<string>): void => {
+    const path = relative(root, destination).split(sep).join('/')
+    if (excluded.some(skip => path === skip || path.startsWith(`${skip}/`))) return
     const actual = realpathSync(source)
     if (!inside(owner, actual)) {
       // A link inside the tree that leaves the package is not the package's
@@ -230,11 +232,15 @@ export function copyRuntimeResources(prefix: string, dependency: RuntimePackage)
     }
     else throw new Error(`Unsupported runtime resource: ${source}`)
   }
-  for (const resource of dependency.resources ?? []) {
+  const valid = (resource: string): string => {
     if (!resource || isAbsolute(resource) || resource.includes('\\') || resource.split('/').some(part => !part || part === '.' || part === '..'))
       throw new Error(`Invalid runtime resource path: ${resource}`)
-    copy(join(owner, resource), join(root, resource), new Set())
+    return resource
   }
+  const declared = dependency.resources ?? []
+  const excluded = declared.filter(resource => resource.startsWith('!')).map(resource => valid(resource.slice(1)))
+  for (const resource of declared.filter(resource => !resource.startsWith('!')))
+    copy(join(owner, valid(resource)), join(root, resource), new Set())
   return receipts
 }
 

@@ -55,6 +55,20 @@ test('resource copying refuses traversal, an escaping root and directory cycles'
   expect(() => copyRuntimeResources(artifact, dependency)).toThrow('Cyclic runtime resource')
 })
 
+// python.org's site-packages holds a `dev -> /dev` link; the standard library
+// it bundles must leave that directory out rather than refuse the whole copy.
+test('an excluded path is left out, links that escape the package included', () => {
+  const { root, owner, artifact, dependency } = fixture()
+  mkdirSync(join(owner, 'lib/tcl8.6/site'))
+  writeFileSync(join(owner, 'lib/tcl8.6/site/extra.tcl'), 'third party\n')
+  symlinkSync(join(root, 'foreign'), join(owner, 'lib/tcl8.6/site/dev'))
+  const receipts = copyRuntimeResources(artifact, { ...dependency, resources: ['lib/tcl8.6', '!lib/tcl8.6/site'] })
+  expect(receipts.map(entry => entry.path)).toEqual(['lib/tcl8.6/init.tcl'])
+  expect(existsSync(join(artifact, 'lib/tcl8.6/site'))).toBe(false)
+  for (const path of ['!../owner', '!', '!lib/../x'])
+    expect(() => copyRuntimeResources(artifact, { ...dependency, resources: ['lib/tcl8.6', path] })).toThrow('Invalid runtime resource path')
+})
+
 test('resources never overwrite a product file or follow an artifact symlink', () => {
   const { root, artifact, dependency } = fixture()
   mkdirSync(join(artifact, 'lib/tcl8.6'), { recursive: true })
@@ -71,7 +85,8 @@ test('resources never overwrite a product file or follow an artifact symlink', (
 test('an embedded Python brings its standard library for the exact release series', async () => {
   for (const version of ['3.11.16', '3.15.2']) {
     const { recipe } = await loadRecipe('python.org', 'darwin-arm64', version)
-    expect(recipe.runtimeResources).toEqual([`lib/python${version.split('.').slice(0, 2).join('.')}`])
+    const lib = `lib/python${version.split('.').slice(0, 2).join('.')}`
+    expect(recipe.runtimeResources).toEqual([lib, `!${lib}/site-packages`])
   }
 })
 

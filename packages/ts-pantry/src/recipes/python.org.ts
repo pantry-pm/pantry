@@ -13,7 +13,12 @@ export const recipe: Recipe = {
   // for lib/pythonX.Y next to the executable and otherwise falls back to the
   // build-time prefix, so "script" in lldb died with "Could not find platform
   // independent libraries". Bundle the standard library with the library.
-  runtimeResources: (version: string): string[] => [`lib/python${version.split('.').slice(0, 2).join('.')}`],
+  // site-packages is third-party code, not the standard library, and holds the
+  // `dev -> /dev` link the build leaves for pip's user-install mode.
+  runtimeResources: (version: string): string[] => {
+    const lib = `lib/python${version.split('.').slice(0, 2).join('.')}`
+    return [lib, `!${lib}/site-packages`]
+  },
   versionSource: {
     type: 'github-tags',
     repo: 'python/cpython',
