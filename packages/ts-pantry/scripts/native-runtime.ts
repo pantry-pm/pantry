@@ -197,7 +197,16 @@ export function copyRuntimeResources(prefix: string, dependency: RuntimePackage)
   }
   const copy = (source: string, destination: string, ancestors: Set<string>): void => {
     const actual = realpathSync(source)
-    if (!inside(owner, actual)) throw new Error(`Runtime resource escapes declared package ${dependency.domain}: ${source}`)
+    if (!inside(owner, actual)) {
+      // A link inside the tree that leaves the package is not the package's
+      // data (python.org ships site-packages/dev -> /dev). Leave it behind
+      // rather than follow it; a declared root that escapes is still an error.
+      if (ancestors.size && lstatSync(source).isSymbolicLink()) {
+        console.log(`   Not carrying ${relative(owner, source)} from ${dependency.domain}: it links outside the package`)
+        return
+      }
+      throw new Error(`Runtime resource escapes declared package ${dependency.domain}: ${source}`)
+    }
     const stat = statSync(actual)
     if (stat.isDirectory()) {
       if (ancestors.has(actual)) throw new Error(`Cyclic runtime resource: ${source}`)

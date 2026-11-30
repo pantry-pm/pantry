@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { copyRuntimeResources } from '../scripts/native-runtime'
@@ -32,15 +32,25 @@ test('declared library data survives relocation without its source package or en
   expect(statSync(join(moved, 'lib/tcl8.6/init.tcl')).mode & 0o777).toBe(0o444)
 })
 
-test('resource copying refuses traversal, escaping symlinks and directory cycles', () => {
+test('resource copying refuses traversal, an escaping root and directory cycles', () => {
   const { root, owner, artifact, dependency } = fixture()
   for (const path of ['../owner', '/etc', 'lib\\tcl8.6', 'lib/../owner', ''])
     expect(() => copyRuntimeResources(artifact, { ...dependency, resources: [path] })).toThrow('Invalid runtime resource path')
   const foreign = join(root, 'foreign')
   writeFileSync(foreign, 'foreign data')
+  // A link inside the tree that leaves the package stays behind, unfollowed.
   symlinkSync(foreign, join(owner, 'lib/tcl8.6/escape'))
-  expect(() => copyRuntimeResources(artifact, dependency)).toThrow('escapes declared package')
+  symlinkSync('/dev', join(owner, 'lib/tcl8.6/dev'))
+  const receipts = copyRuntimeResources(artifact, dependency)
+  expect(receipts.map(receipt => receipt.path)).toEqual(['lib/tcl8.6/init.tcl'])
+  expect(existsSync(join(artifact, 'lib/tcl8.6/escape'))).toBe(false)
+  expect(existsSync(join(artifact, 'lib/tcl8.6/dev'))).toBe(false)
   rmSync(join(owner, 'lib/tcl8.6/escape'))
+  rmSync(join(owner, 'lib/tcl8.6/dev'))
+  // A declared resource whose own path leaves the package is refused.
+  mkdirSync(join(root, 'foreign-dir'))
+  symlinkSync(join(root, 'foreign-dir'), join(owner, 'lib/escaped'))
+  expect(() => copyRuntimeResources(artifact, { ...dependency, resources: ['lib/escaped'] })).toThrow('escapes declared package')
   symlinkSync('.', join(owner, 'lib/tcl8.6/loop'))
   expect(() => copyRuntimeResources(artifact, dependency)).toThrow('Cyclic runtime resource')
 })
