@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CUSTOM_BUILD_DOMAINS, hasVersionSpelling, publishedRecordFor, versionSpellings, classifyTargetedFailures as classify, selectedPackageSelectors, applyVersionPins, selectVersionsForBuild, assignStripe, selectRecentVersions, isAppRecipePath, isPublishedArtifactRecord, isSourceUnavailableError, scriptCompiles, matchesRequestedPackage, parseRequestedPackages, pkgxHasPrebuilt, relocateMirroredPaths, normalizeMirroredArtifact, summariseTimings, diskGuardFailure, freeGiB, packageBuildTrees, type PackageTiming } from './build-all-packages'
+import { CUSTOM_BUILD_DOMAINS, hasVersionSpelling, mirrorCandidates, publishedRecordFor, versionSpellings, classifyTargetedFailures as classify, selectedPackageSelectors, applyVersionPins, selectVersionsForBuild, assignStripe, selectRecentVersions, isAppRecipePath, isPublishedArtifactRecord, isSourceUnavailableError, scriptCompiles, matchesRequestedPackage, parseRequestedPackages, pkgxHasPrebuilt, relocateMirroredPaths, normalizeMirroredArtifact, summariseTimings, diskGuardFailure, freeGiB, packageBuildTrees, type PackageTiming } from './build-all-packages'
 
 test('an explicitly requested excluded version fails instead of reporting an empty successful publication', () => {
   const child = Bun.spawnSync(['bun', 'scripts/build-all-packages.ts', '--platform', 'linux-arm64', '-p', 'unicode.org@70.1.0', '--source-only', '--print-selected'], { cwd: import.meta.dir + '/..', stdout: 'pipe', stderr: 'pipe' })
@@ -727,4 +727,12 @@ test('a mirror refused for libraries our dependencies lack falls back to the rec
   expect(mirrorRefusal(new Error('Cannot normalize ELF loader paths: Undeclared or missing runtime library libavif.so.15 required by bin/gdcmpgif'))).toBe(true)
   expect(mirrorRefusal(new Error('Cannot normalize ELF loader paths for bin/x: patchelf failed'))).toBe(false)
   expect(mirrorRefusal('not an error')).toBe(false)
+})
+
+// pkgx had no darwin ansible 2.22.1rc1, so the mirror took 2.22.0, found it
+// published and skipped the package: the newest was never source-built.
+test('the pkgx mirror stands in only for the requested version', () => {
+  expect(mirrorCandidates(['2.22.1rc1', '2.22.0', '2.21.0'], false)).toEqual(['2.22.1rc1'])
+  expect(mirrorCandidates(['2.22.1rc1', '2.22.0', '2.21.0'], true)).toEqual(['2.22.1rc1', '2.22.0', '2.21.0'])
+  expect(mirrorCandidates([], false)).toEqual([])
 })

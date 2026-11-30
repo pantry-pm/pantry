@@ -702,6 +702,19 @@ export async function selectVersionsForBuild(pkg: BuildablePackage, maxVersions:
   return versions
 }
 
+/**
+ * The versions the pkgx mirror may stand in for. Only the requested one: when
+ * pkgx lacks the newest release for a platform (ansible 2.22.1rc1, casdoor
+ * 4.32.0, maven 3.10.2 on darwin), mirroring its older prebuilt instead, or
+ * skipping because that older one is already published, meant the newest was
+ * never source-built although the router sent it to a source runner for
+ * exactly that reason. The source build keeps its own fallback versions.
+ * Mirror-only fanout cannot source-build, so it may still take an older one.
+ */
+export function mirrorCandidates(versionCandidates: string[], mirrorOnly: boolean): string[] {
+  return mirrorOnly ? versionCandidates : versionCandidates.slice(0, 1)
+}
+
 // --- S3 Helpers ---
 
 async function checkExistsInS3(domain: string, version: string, platform: string, bucket: string, region: string): Promise<boolean> {
@@ -1623,7 +1636,7 @@ else {
   if (!force) {
     const exists = await timePhase(phases, 'exists', () => checkExistsInS3(domain, version, platform, bucket, region))
     if (exists) {
-      console.log(`   ✓ Already in S3 for ${platform}, skipping`)
+      console.log(`   ✓ ${domain}@${version} already in S3 for ${platform}, skipping`)
       return { status: 'skipped' }
     }
   }
@@ -1673,11 +1686,11 @@ else {
   // we skip straight to packaging; on miss we fall through to the source build.
   let mirrored = false
   if (PKGX_MIRROR_MODE && !CUSTOM_BUILD_DOMAINS.has(domain)) {
-    for (const candidateVersion of versionCandidates) {
+    for (const candidateVersion of mirrorCandidates(versionCandidates, MIRROR_ONLY)) {
       if (!force) {
         // eslint-disable-next-line no-await-in-loop
         const exists = await timePhase(phases, 'exists', () => checkExistsInS3(domain, candidateVersion, platform, bucket, region))
-        if (exists) { console.log(`   ✓ Already in S3 for ${platform}, skipping`); return { status: 'skipped' } }
+        if (exists) { console.log(`   ✓ ${domain}@${candidateVersion} already in S3 for ${platform}, skipping`); return { status: 'skipped' } }
       }
       // eslint-disable-next-line no-await-in-loop
       const loaded = await loadRecipe(domain, platform, candidateVersion)
