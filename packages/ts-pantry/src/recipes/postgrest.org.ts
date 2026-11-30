@@ -23,6 +23,15 @@ export const recipe: Recipe = {
   },
   distributable: null,
 
+  // Upstream's macOS binary links Homebrew's libpq
+  // (/opt/homebrew/opt/libpq/lib/libpq.5.dylib), which users do not have;
+  // declaring Pantry's libpq lets the runtime normalizer rebind it.
+  dependencies: {
+    darwin: {
+      'postgresql.org/libpq': '*',
+    },
+  },
+
   build: {
     script: [
       'case {{hw.platform}}+{{hw.arch}} in',
