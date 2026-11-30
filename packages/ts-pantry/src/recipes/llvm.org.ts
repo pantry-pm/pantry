@@ -67,7 +67,7 @@ export const recipe: Recipe = {
       '',
     ],
     env: {
-      'ARGS': ['-DCMAKE_INSTALL_PREFIX={{prefix}}', '-DCMAKE_BUILD_TYPE=Release', '-DLLVM_ENABLE_PROJECTS=\'lld;lldb;clang;clang-tools-extra\'', '-DLLVM_INCLUDE_DOCS=OFF', '-DLLVM_INCLUDE_TESTS=OFF', '-DLLVM_ENABLE_RTTI=ON', '-DLLVM_BUILD_LLVM_DYLIB=ON', '-DLibXml2_ROOT={{deps.gnome.org/libxml2.prefix}}', '-DPython3_ROOT_DIR={{deps.python.org.prefix}}', '-DLLVM_ENABLE_LIBXML2=ON', '-DLLDB_ENABLE_PYTHON=ON'],
+      'ARGS': ['-DCMAKE_INSTALL_PREFIX={{prefix}}', '-DCMAKE_BUILD_TYPE=Release', '-DLLVM_ENABLE_PROJECTS=\'lld;lldb;clang;clang-tools-extra\'', '-DLLVM_INCLUDE_DOCS=OFF', '-DLLVM_INCLUDE_TESTS=OFF', '-DLLVM_ENABLE_RTTI=ON', '-DLLVM_BUILD_LLVM_DYLIB=ON', '-DLibXml2_ROOT={{deps.gnome.org/libxml2.prefix}}', '-DPython3_ROOT_DIR={{deps.python.org.prefix}}', '-DLLVM_ENABLE_LIBXML2=ON', '-DLLDB_ENABLE_PYTHON=ON', '-DLLDB_ENABLE_DYNAMIC_SCRIPTINTERPRETERS=OFF'],
       darwin: {
         MACOSX_DEPLOYMENT_TARGET: '14.0',
       },

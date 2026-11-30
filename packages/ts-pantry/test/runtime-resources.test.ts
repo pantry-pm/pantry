@@ -65,6 +65,19 @@ test('an embedded Python brings its standard library for the exact release serie
   }
 })
 
+// LLDB 22+ builds its script interpreter as a dlopen'd plugin on Darwin and
+// loads libpython from the build-time path, which no load command names. The
+// bundler then never carries libpython or its stdlib and the debugger dies in
+// init_fs_encoding. Linking it keeps the edge visible on every platform.
+test('LLDB links Python so the bundler carries libpython and its stdlib', async () => {
+  for (const platform of ['darwin-arm64', 'linux-x86-64']) {
+    const { recipe } = await loadRecipe('llvm.org', platform, '23.1.6')
+    const args = (recipe.build as { env?: { ARGS?: string[] } }).env?.ARGS ?? []
+    expect(args).toContain('-DLLDB_ENABLE_PYTHON=ON')
+    expect(args).toContain('-DLLDB_ENABLE_DYNAMIC_SCRIPTINTERPRETERS=OFF')
+  }
+})
+
 test('Tcl and Tk resources follow the exact recipe release series', async () => {
   for (const version of ['8.6.17', '9.0.3']) {
     const { recipe } = await loadRecipe('tcl-lang.org', 'linux-x86-64', version)
