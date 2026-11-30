@@ -49,8 +49,10 @@ export const recipe: Recipe = {
       'linux': {
         'ARGS': ['--with-tlib=tinfow'],
       },
+      // Pantry's ncurses splits terminfo out: tgetent is in libtinfow, not
+      // libncurses, so --with-tlib=ncurses found no tgetent on darwin.
       'darwin': {
-        'ARGS': ['--with-tlib=ncurses'],
+        'ARGS': ['--with-tlib=tinfow'],
       },
     },
   },
