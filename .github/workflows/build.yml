@@ -334,6 +334,10 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A darwin source leg (llvm: ~8000 steps, ~3 h on hosted macos-15)
+          # gets a per-package cap inside its 290-minute step limit; everything
+          # else keeps build-all-packages' 60-minute default (empty = unset).
+          BUILD_SCRIPT_TIMEOUT_MS: ${{ (matrix.platform.long || matrix.platform.self_hosted) && '16800000' || '' }}
         run: |
           set -euo pipefail
           cd packages/ts-pantry

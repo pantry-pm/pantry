@@ -351,6 +351,10 @@ jobs:
     # gettext's strchrnul). The native host must satisfy their runtime floor.
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ (matrix.long || matrix.self_hosted) && 360 || 180 }}
+    env:
+      # Source legs (llvm-sized builds) get a per-package cap inside the
+      # 360-minute job; mirrors keep the workflow's 180 minutes.
+      BUILD_SCRIPT_TIMEOUT_MS: ${{ (matrix.long || matrix.self_hosted) && '20400000' || '10800000' }}
     steps:
       - uses: actions/checkout@v6
         with:
