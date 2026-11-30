@@ -41,6 +41,11 @@ export const recipe: Recipe = {
       },
       "sed -i 's|{{prefix}}|${pcfiledir}/../..|g' {{prefix}}/lib/pkgconfig/*.pc",
       "sed -i 's|{{prefix}}|$(dirname \"$0\")/..|g' {{prefix}}/bin/ncurses{{version.major}}-config {{prefix}}/bin/ncursesw{{version.major}}-config",
+      // configure copies LDFLAGS into what it installs for consumers. Ours
+      // (the build-only binutils, -fuse-ld=bfd, -Wl,--no-undefined, build-tool
+      // library dirs) then reached every client: python's _curses linked with
+      // --no-undefined and failed on the interpreter's own symbols.
+      "sed -i -E 's# -[LB][^ ]*[.]build-tools[^ ]*##g; s# -fuse-ld=bfd##g; s# -Wl,--no-undefined##g' {{prefix}}/lib/pkgconfig/*.pc {{prefix}}/bin/ncurses{{version.major}}-config {{prefix}}/bin/ncursesw{{version.major}}-config",
     ],
     env: {
       darwin: { MACOSX_DEPLOYMENT_TARGET: '14.0' },
@@ -70,6 +75,7 @@ export const recipe: Recipe = {
     script: [
       'ncurses6-config --version | grep -E \'^{{version.major}}[.]{{version.minor}}([.][0-9]+)?$\'',
       'ncursesw6-config --version | grep -E \'^{{version.major}}[.]{{version.minor}}([.][0-9]+)?$\'',
+      '! grep -E -- \'--no-undefined|-fuse-ld|[.]build-tools\' {{prefix}}/lib/pkgconfig/ncursesw.pc {{prefix}}/bin/ncursesw{{version.major}}-config',
       'pkg-config --exists ncurses ncursesw tinfo tinfow',
       'test "$(cd "$(pkg-config --variable=includedir ncurses)" && pwd -P)" = "$(cd "{{prefix}}/include" && pwd -P)"',
       'test "$(cd "$(pkg-config --variable=includedir ncursesw)" && pwd -P)" = "$(cd "{{prefix}}/include/ncursesw" && pwd -P)"',
