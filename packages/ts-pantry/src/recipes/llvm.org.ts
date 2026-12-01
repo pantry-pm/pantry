@@ -46,6 +46,16 @@ export const recipe: Recipe = {
       '  ARGS="$ARGS $RUNTIMES"',
       'fi',
       '',
+      // Upstream clang finds the macOS SDK only through -isysroot, SDKROOT or a
+      // built-in default, so without one `clang++ hello.cpp` cannot find
+      // <cstdio>. The unversioned Command Line Tools SDK is the lowest-priority
+      // default; -isysroot and SDKROOT still win.
+      'if test {{hw.platform}} = "darwin"; then',
+      '  MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk',
+      '  test -d "$MACOS_SDK/usr/include/c++/v1" || { echo "llvm.org needs the Command Line Tools SDK at $MACOS_SDK" >&2; exit 1; }',
+      '  ARGS="$ARGS -DDEFAULT_SYSROOT=$MACOS_SDK"',
+      'fi',
+      '',
       'cmake ../llvm -G Ninja $ARGS',
       'ninja',
       'ninja install',

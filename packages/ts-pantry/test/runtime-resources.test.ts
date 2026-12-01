@@ -103,6 +103,14 @@ test('LLDB links Python so the bundler carries libpython and its stdlib', async 
   }
 })
 
+test('LLVM on Darwin defaults to the Command Line Tools SDK so clang++ finds the C++ headers', async () => {
+  const { recipe } = await loadRecipe('llvm.org', 'darwin-arm64', '23.1.6')
+  const script = (recipe.build as { script: string[] }).script.join('\n')
+  expect(script).toContain('-DDEFAULT_SYSROOT=$MACOS_SDK')
+  expect(script).toContain('MACOS_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk')
+  expect(script.indexOf('DEFAULT_SYSROOT')).toBeLessThan(script.indexOf('cmake ../llvm'))
+})
+
 test('Tcl and Tk resources follow the exact recipe release series', async () => {
   for (const version of ['8.6.17', '9.0.3']) {
     const { recipe } = await loadRecipe('tcl-lang.org', 'linux-x86-64', version)
