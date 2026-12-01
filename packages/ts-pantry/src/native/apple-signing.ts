@@ -7,10 +7,10 @@ import { runNativeCommand } from './command'
 /**
  * Apple code signing on a CI runner.
  *
- * `codesign` and `productbuild` read identities from a keychain, but a runner
- * starts with none — so certificates arrive as base64 `.p12` secrets and have
- * to be imported before anything can be signed. This module owns that setup and
- * reports the identity names the packaging step needs.
+ * `codesign`, `xcodebuild`, and `productbuild` read identities from a keychain,
+ * but a runner starts with none — so certificates arrive as base64 `.p12`
+ * secrets and have to be imported before anything can be signed. This module
+ * owns that setup and reports the identity names the packaging step needs.
  */
 
 export interface AppleSigningOptions {
@@ -20,8 +20,10 @@ export interface AppleSigningOptions {
   installerCertificate?: string
   /** Password protecting both `.p12` files */
   certificatePassword: string
-  /** Base64-encoded `.provisionprofile` written to disk for the app bundle */
+  /** Base64-encoded `.provisionprofile` (macOS) or `.mobileprovision` (iOS) */
   provisioningProfile?: string
+  /** Install the decoded profile into `~/Library/MobileDevice/Provisioning Profiles/<UUID>.mobileprovision` for Xcode/iOS archive exports */
+  installProvisioningProfile?: boolean
   /** Directory the profile is written to. Defaults to the runner temp directory. */
   outputDirectory?: string
 }
@@ -38,6 +40,8 @@ export interface AppleSigningResult {
   installerFingerprint?: string
   /** Path to the written provisioning profile, when one was supplied */
   provisioningProfilePath?: string
+  /** Extracted UUID of the provisioning profile, when present in the profile plist */
+  provisioningProfileUuid?: string
 }
 
 export interface CommandResult {
@@ -51,6 +55,8 @@ interface SigningDependencies {
   runCommand?: (command: string, args: string[]) => Promise<CommandResult>
   /** Directory temporary files are created under. Defaults to the OS temp dir. */
   tempDirectory?: string
+  /** Directory Xcode reads installed provisioning profiles from. Defaults to `~/Library/MobileDevice/Provisioning Profiles`. */
+  provisioningProfilesDirectory?: string
 }
 
 /**
@@ -77,7 +83,7 @@ function identityFingerprint(output: string, identity: string): string {
  */
 export function selectSigningIdentity(identities: string[], kind: 'application' | 'installer'): string | undefined {
   const prefixes = kind === 'application'
-    ? ['3rd Party Mac Developer Application', 'Apple Distribution', 'Developer ID Application']
+    ? ['3rd Party Mac Developer Application', 'Apple Distribution', 'Developer ID Application', 'iPhone Distribution']
     : ['3rd Party Mac Developer Installer', 'Developer ID Installer']
 
   for (const prefix of prefixes) {
@@ -86,6 +92,14 @@ export function selectSigningIdentity(identities: string[], kind: 'application' 
       return match
   }
   return undefined
+}
+
+export function extractProvisioningProfileMetadata(buffer: Buffer): { uuid?: string, isIos: boolean } {
+  const text = buffer.toString('latin1')
+  const uuid = text.match(/<key>UUID<\/key>\s*<string>([0-9A-Fa-f-]+)<\/string>/)?.[1]
+  const platformBlock = text.match(/<key>Platform<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] || ''
+  const isIos = /<string>iOS<\/string>/i.test(platformBlock) && !/<string>OSX<\/string>/i.test(platformBlock)
+  return { uuid, isIos }
 }
 
 async function runCommand(command: string, args: string[]): Promise<CommandResult> {
@@ -184,9 +198,24 @@ export async function setupAppleSigning(
     if (options.installerCertificate && !installerIdentity)
       throw new Error(`No installer signing identity found in the imported certificates (found: ${identities.join(', ')})`)
 
-    const provisioningProfilePath = options.provisioningProfile
-      ? decodeToFile(options.outputDirectory || workDirectory, 'embedded.provisionprofile', options.provisioningProfile)
-      : undefined
+    let provisioningProfilePath: string | undefined
+    let provisioningProfileUuid: string | undefined
+    if (options.provisioningProfile) {
+      const decodedProfile = Buffer.from(options.provisioningProfile.trim(), 'base64')
+      const meta = extractProvisioningProfileMetadata(decodedProfile)
+      provisioningProfileUuid = meta.uuid
+      const profileFileName = meta.isIos ? 'embedded.mobileprovision' : 'embedded.provisionprofile'
+      provisioningProfilePath = path.join(options.outputDirectory || workDirectory, profileFileName)
+      fs.writeFileSync(provisioningProfilePath, decodedProfile, { mode: 0o600 })
+
+      if (options.installProvisioningProfile || (meta.isIos && meta.uuid)) {
+        const profilesDir = dependencies.provisioningProfilesDirectory
+          || path.join(os.homedir(), 'Library', 'MobileDevice', 'Provisioning Profiles')
+        fs.mkdirSync(profilesDir, { recursive: true })
+        const installedName = `${meta.uuid || crypto.randomUUID()}.${meta.isIos ? 'mobileprovision' : 'provisionprofile'}`
+        fs.writeFileSync(path.join(profilesDir, installedName), decodedProfile, { mode: 0o600 })
+      }
+    }
 
     return {
       keychainPath,
@@ -194,6 +223,7 @@ export async function setupAppleSigning(
       applicationFingerprint: identityFingerprint(found.stdout, applicationIdentity),
       ...(installerIdentity ? { installerIdentity, installerFingerprint: identityFingerprint(found.stdout, installerIdentity) } : {}),
       ...(provisioningProfilePath ? { provisioningProfilePath } : {}),
+      ...(provisioningProfileUuid ? { provisioningProfileUuid } : {}),
     }
   }
   catch (error) {

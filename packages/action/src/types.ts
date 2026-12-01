@@ -26,6 +26,7 @@ export interface ActionInputs {
   releaseToken: string
   releaseDryRun: boolean
   releaseAppStore: boolean
+  releaseAppStorePlatform: 'auto' | 'macos' | 'ios'
   releaseAppStorePackage: string
   releaseAppStoreBundleId: string
   releaseAppStoreVersion: string
@@ -35,6 +36,13 @@ export interface ActionInputs {
   releaseAppStorePrivateKey: string
   releaseAppStoreValidateOnly: boolean
   releaseAppStoreRetryExisting: boolean
+  releaseGooglePlay: boolean
+  releaseGooglePlayBundle: string
+  releaseGooglePlayPackageName: string
+  releaseGooglePlayTrack: string
+  releaseGooglePlayStatus: 'draft' | 'completed' | 'inProgress'
+  releaseGooglePlayUserFraction?: number
+  releaseGooglePlayServiceAccount: string
   releaseS3: boolean
   releaseS3Provider: 'aws' | 'backblaze' | 'hetzner'
   releaseS3Bucket: string
@@ -52,6 +60,7 @@ export interface ActionInputs {
   appleSigningInstallerCertificate: string
   appleSigningCertificatePassword: string
   appleSigningProvisioningProfile: string
+  appleSigningInstallProfile: boolean
 }
 
 export interface Platform {

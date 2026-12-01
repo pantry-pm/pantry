@@ -9,10 +9,10 @@ export * from './android'
 export * from './environment'
 export * from './keychain-export'
 export * from './pipeline'
-export { setupAppleSigning, removeAppleSigningKeychain, parseSigningIdentities, selectSigningIdentity } from './apple-signing'
+export { setupAppleSigning, removeAppleSigningKeychain, parseSigningIdentities, selectSigningIdentity, extractProvisioningProfileMetadata } from './apple-signing'
 export type { AppleSigningOptions, AppleSigningResult } from './apple-signing'
-export { deliverReleaseToAppStore, parseAppStoreDeliveryId, isExistingAppStoreUpload } from './release-app-store'
-export type { AppStoreReleaseOptions, AppStoreReleaseReceipt } from './release-app-store'
+export { deliverReleaseToAppStore, parseAppStoreDeliveryId, isExistingAppStoreUpload, resolveAppStorePlatform } from './release-app-store'
+export type { AppStorePlatform, AppStoreReleaseOptions, AppStoreReleaseReceipt } from './release-app-store'
 
 export * from './store-publish'
 

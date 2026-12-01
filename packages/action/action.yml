@@ -130,15 +130,23 @@ inputs:
     required: false
     default: ''
   apple-signing-provisioning-profile:
-    description: Base64-encoded .provisionprofile written to disk for embedding in the app bundle. Defaults to APPLE_PROVISIONING_PROFILE.
+    description: Base64-encoded .provisionprofile (macOS) or .mobileprovision (iOS) written to disk for signing. Defaults to APPLE_PROVISIONING_PROFILE.
     required: false
     default: ''
-  release-app-store:
-    description: Validate and upload a signed macOS .pkg to App Store Connect before publishing the GitHub release
+  apple-signing-install-profile:
+    description: Install the provisioning profile into ~/Library/MobileDevice/Provisioning Profiles for Xcode iOS archive exports (auto-enabled for iOS profiles)
     required: false
     default: 'false'
+  release-app-store:
+    description: Validate and upload a signed macOS .pkg or iOS .ipa to App Store Connect before publishing the GitHub release
+    required: false
+    default: 'false'
+  release-app-store-platform:
+    description: 'Target App Store platform: auto (infer from .pkg/.ipa), macos, or ios'
+    required: false
+    default: auto
   release-app-store-package:
-    description: Path to the signed .pkg. Defaults to the only .pkg in release-files.
+    description: Path to the signed .pkg or .ipa. Defaults to the only .pkg or .ipa in release-files.
     required: false
     default: ''
   release-app-store-bundle-id:
@@ -173,6 +181,34 @@ inputs:
     description: Treat an already-uploaded bundle version as a successful repeat run
     required: false
     default: 'true'
+  release-google-play:
+    description: Upload a signed Android .aab bundle to Google Play before publishing the GitHub release
+    required: false
+    default: 'false'
+  release-google-play-bundle:
+    description: Path to the signed .aab bundle. Defaults to the only .aab in release-files.
+    required: false
+    default: ''
+  release-google-play-package-name:
+    description: Android application package name (e.g. org.stacksjs.vpn)
+    required: false
+    default: ''
+  release-google-play-track:
+    description: Google Play release track (internal, alpha, beta, or production)
+    required: false
+    default: internal
+  release-google-play-status:
+    description: Google Play release status (draft, completed, or inProgress)
+    required: false
+    default: draft
+  release-google-play-user-fraction:
+    description: Staged rollout fraction between 0 and 1 when release-google-play-status is inProgress
+    required: false
+    default: ''
+  release-google-play-service-account:
+    description: Google Play service account JSON. Defaults to GOOGLE_PLAY_SERVICE_ACCOUNT_JSON.
+    required: false
+    default: ''
   release-s3:
     description: Mirror release artifacts, changelog, manifest, and latest pointer to S3-compatible storage
     required: false
@@ -239,6 +275,8 @@ outputs:
     description: Path to the written provisioning profile. Also exported as APPLE_PROVISIONING_PROFILE_PATH.
   release-app-store-receipt:
     description: Path to the generated App Store delivery receipt
+  release-google-play-receipt:
+    description: Path to the generated Google Play delivery receipt
   release-s3-receipt:
     description: Path to the generated S3 mirror receipt
   redis-url:

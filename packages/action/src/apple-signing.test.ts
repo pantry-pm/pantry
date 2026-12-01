@@ -164,4 +164,33 @@ describe('keychain setup', () => {
       certificatePassword: 'hunter2',
     }, { platform: 'linux' })).rejects.toThrow('macOS runner')
   })
+
+  test('detects iOS mobileprovision profiles and installs them by UUID for Xcode', async () => {
+    const outputDirectory = tempDirectory()
+    const profilesDirectory = tempDirectory()
+    const iosProfile = Buffer.from(`
+      <plist><dict>
+        <key>UUID</key><string>11112222-3333-4444-5555-666677778888</string>
+        <key>Platform</key><array><string>iOS</string></array>
+      </dict></plist>
+    `, 'utf8')
+
+    const result = await setupAppleSigning({
+      applicationCertificate: Buffer.from('app-cert').toString('base64'),
+      certificatePassword: 'hunter2',
+      provisioningProfile: iosProfile.toString('base64'),
+      outputDirectory,
+    }, {
+      platform: 'darwin',
+      runCommand: recordingRunner([]),
+      tempDirectory: outputDirectory,
+      provisioningProfilesDirectory: profilesDirectory,
+    })
+
+    expect(result.provisioningProfilePath).toBe(path.join(outputDirectory, 'embedded.mobileprovision'))
+    expect(result.provisioningProfileUuid).toBe('11112222-3333-4444-5555-666677778888')
+    const installedPath = path.join(profilesDirectory, '11112222-3333-4444-5555-666677778888.mobileprovision')
+    expect(fs.existsSync(installedPath)).toBe(true)
+    expect(fs.readFileSync(installedPath, 'utf8')).toContain('11112222-3333-4444-5555-666677778888')
+  })
 })

@@ -746,6 +746,7 @@ export async function run(): Promise<void> {
       releaseToken: core.getInput('release-token') || process.env.GITHUB_TOKEN || '',
       releaseDryRun: boolInput('release-dry-run', false),
       releaseAppStore: boolInput('release-app-store', false),
+      releaseAppStorePlatform: (core.getInput('release-app-store-platform') || 'auto') as ActionInputs['releaseAppStorePlatform'],
       releaseAppStorePackage: core.getInput('release-app-store-package') || '',
       releaseAppStoreBundleId: core.getInput('release-app-store-bundle-id') || '',
       releaseAppStoreVersion: core.getInput('release-app-store-version') || '',
@@ -755,6 +756,13 @@ export async function run(): Promise<void> {
       releaseAppStorePrivateKey: core.getInput('release-app-store-private-key') || process.env.APP_STORE_CONNECT_PRIVATE_KEY || '',
       releaseAppStoreValidateOnly: boolInput('release-app-store-validate-only', false),
       releaseAppStoreRetryExisting: boolInput('release-app-store-retry-existing', true),
+      releaseGooglePlay: boolInput('release-google-play', false),
+      releaseGooglePlayBundle: core.getInput('release-google-play-bundle') || '',
+      releaseGooglePlayPackageName: core.getInput('release-google-play-package-name') || '',
+      releaseGooglePlayTrack: core.getInput('release-google-play-track') || 'internal',
+      releaseGooglePlayStatus: (core.getInput('release-google-play-status') || 'draft') as ActionInputs['releaseGooglePlayStatus'],
+      releaseGooglePlayUserFraction: core.getInput('release-google-play-user-fraction') ? Number(core.getInput('release-google-play-user-fraction')) : undefined,
+      releaseGooglePlayServiceAccount: core.getInput('release-google-play-service-account') || process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '',
       releaseS3: boolInput('release-s3', false),
       releaseS3Provider: (core.getInput('release-s3-provider') || 'aws') as ActionInputs['releaseS3Provider'],
       releaseS3Bucket: core.getInput('release-s3-bucket') || '',
@@ -772,6 +780,7 @@ export async function run(): Promise<void> {
       appleSigningInstallerCertificate: core.getInput('apple-signing-installer-certificate') || process.env.APPLE_INSTALLER_CERTIFICATE || '',
       appleSigningCertificatePassword: core.getInput('apple-signing-certificate-password') || process.env.APPLE_CERTIFICATE_PASSWORD || '',
       appleSigningProvisioningProfile: core.getInput('apple-signing-provisioning-profile') || process.env.APPLE_PROVISIONING_PROFILE || '',
+      appleSigningInstallProfile: boolInput('apple-signing-install-profile', false),
     }
 
     // Mask secrets so they never appear in logs
@@ -785,6 +794,7 @@ export async function run(): Promise<void> {
       inputs.releaseAppStoreApiKeyId,
       inputs.releaseAppStoreIssuerId,
       inputs.releaseAppStorePrivateKey,
+      inputs.releaseGooglePlayServiceAccount,
       inputs.releaseS3AccessKeyId,
       inputs.releaseS3SecretAccessKey,
       inputs.releaseS3SessionToken,
@@ -1472,6 +1482,7 @@ async function configureAppleSigning(inputs: ActionInputs): Promise<void> {
       installerCertificate: inputs.appleSigningInstallerCertificate || undefined,
       certificatePassword: inputs.appleSigningCertificatePassword,
       provisioningProfile: inputs.appleSigningProvisioningProfile || undefined,
+      installProvisioningProfile: inputs.appleSigningInstallProfile,
       outputDirectory: process.env.RUNNER_TEMP || undefined,
     })
 
@@ -1529,7 +1540,8 @@ async function configureNativeRelease(inputs: ActionInputs): Promise<void> {
     const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
     const explicitTag = core.getInput('release-tag')
     inputs.releaseTag = explicitTag || `v${version}`
-    if (inputs.releaseTag !== `v${version}`) throw new Error('Native release tag must match package.json version')
+    const pairedMatch = /^v(\d+\.\d+\.\d+)(?:-build\.\d+)?$/.exec(inputs.releaseTag)
+    if (!pairedMatch || pairedMatch[1] !== version) throw new Error('Native release tag must match package.json version')
     inputs.releaseChangelog = core.getInput('release-changelog') || 'auto'
     inputs.releaseChecksums = core.getInput('release-checksums') || 'sha256'
     const { owner, repo } = github.context.repo
@@ -1594,29 +1606,70 @@ async function runReleaseTargets(options: {
   const { inputs, releaseFiles, releaseDirectory, manifest, manifestPath, releaseNotes, owner, repo } = options
   const receiptFiles: string[] = []
 
-  if (inputs.nativeGooglePlay) {
-    const receipt = await deliverReleaseToGooglePlay({ ...inputs.nativeGooglePlay, serviceAccount: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '' })
-    const receiptPath = path.join(releaseDirectory, 'google-play-receipt.json')
-    fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 })
-    receiptFiles.push(receiptPath)
-    core.setOutput('release-google-play-receipt', receiptPath)
+  const googlePlayTarget = inputs.nativeGooglePlay || (inputs.releaseGooglePlay
+    ? (() => {
+        const configuredBundle = inputs.releaseGooglePlayBundle ? path.resolve(inputs.releaseGooglePlayBundle) : ''
+        const bundles = releaseFiles.filter(file => path.extname(file).toLowerCase() === '.aab')
+        const bundlePath = configuredBundle || (bundles.length === 1 ? bundles[0] : '')
+        if (!bundlePath)
+          throw new Error(`Google Play delivery needs exactly one .aab release artifact; found ${bundles.length}`)
+        if (!releaseFiles.some(file => path.resolve(file) === path.resolve(bundlePath)))
+          throw new Error('Google Play bundle must also be included in release-files')
+        return {
+          bundle: bundlePath,
+          packageName: inputs.releaseGooglePlayPackageName,
+          track: inputs.releaseGooglePlayTrack,
+          status: inputs.releaseGooglePlayStatus,
+          ...(inputs.releaseGooglePlayUserFraction !== undefined ? { userFraction: inputs.releaseGooglePlayUserFraction } : {}),
+        }
+      })()
+    : undefined)
+
+  if (googlePlayTarget) {
+    core.startGroup(inputs.releaseDryRun ? 'Plan Google Play delivery' : 'Google Play delivery')
+    try {
+      const receipt = inputs.releaseDryRun
+        ? {
+            schemaVersion: 1,
+            packageName: googlePlayTarget.packageName,
+            track: googlePlayTarget.track,
+            status: googlePlayTarget.status,
+            bundle: path.basename(googlePlayTarget.bundle),
+            dryRun: true,
+          }
+        : await deliverReleaseToGooglePlay({
+            ...googlePlayTarget,
+            serviceAccount: inputs.releaseGooglePlayServiceAccount || process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '',
+          })
+      const receiptPath = path.join(releaseDirectory, 'google-play-receipt.json')
+      fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 })
+      receiptFiles.push(receiptPath)
+      core.setOutput('release-google-play-receipt', receiptPath)
+      core.info(inputs.releaseDryRun
+        ? `Planned Google Play delivery: ${path.basename(googlePlayTarget.bundle)}`
+        : `Google Play delivery complete: ${path.basename(googlePlayTarget.bundle)}`)
+    }
+    finally {
+      core.endGroup()
+    }
   }
 
   if (inputs.releaseAppStore) {
-    core.startGroup(inputs.releaseDryRun ? 'Plan Mac App Store delivery' : 'Mac App Store delivery')
+    core.startGroup(inputs.releaseDryRun ? 'Plan App Store delivery' : 'App Store delivery')
     try {
       const configuredPackage = inputs.releaseAppStorePackage
         ? path.resolve(inputs.releaseAppStorePackage)
         : ''
-      const packages = releaseFiles.filter(file => path.extname(file).toLowerCase() === '.pkg')
+      const packages = releaseFiles.filter(file => ['.pkg', '.ipa'].includes(path.extname(file).toLowerCase()))
       const packagePath = configuredPackage || (packages.length === 1 ? packages[0] : '')
       if (!packagePath)
-        throw new Error(`Mac App Store delivery needs exactly one .pkg release artifact; found ${packages.length}`)
+        throw new Error(`App Store delivery needs exactly one .pkg or .ipa release artifact; found ${packages.length}`)
       if (!releaseFiles.some(file => path.resolve(file) === path.resolve(packagePath)))
-        throw new Error('Mac App Store package must also be included in release-files')
+        throw new Error('App Store package must also be included in release-files')
 
       const receipt = await deliverReleaseToAppStore({
         package: packagePath,
+        platform: inputs.releaseAppStorePlatform,
         bundleId: inputs.releaseAppStoreBundleId || undefined,
         version: inputs.releaseAppStoreVersion || undefined,
         buildNumber: inputs.releaseAppStoreBuildNumber || undefined,
