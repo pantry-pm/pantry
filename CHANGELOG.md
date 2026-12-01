@@ -1,3 +1,17 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.232...v0.11.233)
+
+## 🐛 Bug Fixes
+
+- **update**: persist selected versions to declaring manifest before install ([826c9d7](https://github.com/pantry-pm/pantry/commit/826c9d7)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#335](https://github.com/pantry-pm/pantry/issues/335), [stacksjs/stacks#3279](https://github.com/stacksjs/stacks/issues/3279))
+
+## 🔧 Chores
+
+- release v0.11.233 ([f14031c](https://github.com/pantry-pm/pantry/commit/f14031c)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.231...v0.11.232)
 
 ## ✨ Features
