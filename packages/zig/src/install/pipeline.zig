@@ -18,6 +18,7 @@ const style = @import("../cli/style.zig");
 const offline = @import("offline.zig");
 const patches_mod = @import("patches.zig");
 const downloader = @import("downloader.zig");
+const platform_core = @import("../core/platform.zig");
 const scopes = @import("../registry/scopes.zig");
 
 const Installer = installer_mod.Installer;
@@ -219,6 +220,39 @@ test "platformDependentClosure answers the same on either side of a guard" {
     try std.testing.expect(parseOsGuardedDepSpec("gnu.org/gettext") == null);
     try std.testing.expect(parseOsGuardedDepSpec("openssl.org^3") == null);
 }
+test "collectForeignPlatformDeps discovers foreign Linux-only closure for git from macOS (#287)" {
+    const allocator = std.testing.allocator;
+    var already = std.StringHashMap(void).init(allocator);
+    defer already.deinit();
+    try already.put("git-scm.org", {});
+    try already.put("gnu.org/libiconv", {});
+    try already.put("gnu.org/gettext", {});
+
+    const seeds = [_][]const u8{ "git-scm.org", "gnu.org/libiconv" };
+    var foreign = try collectForeignPlatformDeps(allocator, &seeds, "darwin-arm64", &already);
+    defer foreign.deinit(allocator);
+
+    var found_libstdcxx = false;
+    var found_gmp = false;
+    var found_mpfr = false;
+    var found_mpc = false;
+    var found_libiconv = false;
+    for (foreign.items) |dep| {
+        if (std.mem.eql(u8, dep.domain, "gnu.org/gcc/libstdcxx")) found_libstdcxx = true;
+        if (std.mem.eql(u8, dep.domain, "gnu.org/gmp")) found_gmp = true;
+        if (std.mem.eql(u8, dep.domain, "gnu.org/mpfr")) found_mpfr = true;
+        if (std.mem.eql(u8, dep.domain, "gnu.org/mpc")) found_mpc = true;
+        if (std.mem.eql(u8, dep.domain, "gnu.org/libiconv")) found_libiconv = true;
+    }
+
+    try std.testing.expect(found_libstdcxx);
+    try std.testing.expect(found_gmp);
+    try std.testing.expect(found_mpfr);
+    try std.testing.expect(found_mpc);
+    // Already-present host packages must not be re-emitted as foreign lock-only entries.
+    try std.testing.expect(!found_libiconv);
+}
+
 test "parseForeignOsDepSpec rejects what nobody can use" {
     // Malformed is not the same as foreign. A caller asking "which pins does
     // this host legitimately not know about" must not be handed junk.
@@ -623,16 +657,97 @@ fn enqueuePantryDeps(allocator: std.mem.Allocator, domain: []const u8, wave: *st
     }
 }
 
-fn resolvePantryRegistryTarball(
+const LockTargetPlatform = struct {
+    os: []const u8,
+    arch: []const u8,
+    key: []const u8,
+    peer_key: []const u8,
+};
+
+const lock_target_platforms = [_]LockTargetPlatform{
+    .{ .os = "darwin", .arch = "aarch64", .key = "darwin-arm64", .peer_key = "darwin-x86-64" },
+    .{ .os = "darwin", .arch = "x86-64", .key = "darwin-x86-64", .peer_key = "darwin-arm64" },
+    .{ .os = "linux", .arch = "aarch64", .key = "linux-arm64", .peer_key = "linux-x86-64" },
+    .{ .os = "linux", .arch = "x86-64", .key = "linux-x86-64", .peer_key = "linux-arm64" },
+};
+
+pub const ForeignPlatformDep = struct {
+    domain: []const u8,
+    version: []const u8,
+    platform_key: []const u8,
+    peer_platform_key: []const u8,
+};
+
+/// Collect transitive Pantry dependencies that apply to supported platforms
+/// other than `host_platform_key` and are not yet in `already_present`.
+///
+/// Walking through `already_present` seeds ensures a foreign-OS guard hanging
+/// off a shared package (for example `gnu.org/libiconv` ->
+/// `linux:gnu.org/gcc/libstdcxx@14` -> `gmp`/`mpfr`/`mpc`/`binutils`) is
+/// discovered and recorded in `pantry.lock` on macOS so `pantry install
+/// --frozen-lockfile` succeeds on Linux (pantry-pm/pantry#287).
+pub fn collectForeignPlatformDeps(
+    allocator: std.mem.Allocator,
+    seeds: []const []const u8,
+    host_platform_key: []const u8,
+    already_present: *const std.StringHashMap(void),
+) !std.ArrayList(ForeignPlatformDep) {
+    var out = std.ArrayList(ForeignPlatformDep).empty;
+    errdefer out.deinit(allocator);
+
+    var seen_foreign = std.StringHashMap(void).init(allocator);
+    defer seen_foreign.deinit();
+
+    for (lock_target_platforms) |target| {
+        if (std.mem.eql(u8, target.key, host_platform_key)) continue;
+
+        var visited = std.StringHashMap(void).init(allocator);
+        defer visited.deinit();
+
+        var queue = std.ArrayList([]const u8).empty;
+        defer queue.deinit(allocator);
+
+        for (seeds) |seed| {
+            if ((try visited.getOrPut(seed)).found_existing) continue;
+            try queue.append(allocator, seed);
+        }
+
+        var qi: usize = 0;
+        while (qi < queue.items.len) : (qi += 1) {
+            const info = generated.getPackageByDomain(queue.items[qi]) orelse continue;
+            for (info.dependencies) |spec| {
+                const parsed = parseDepSpecForPlatform(spec, target.os, target.arch) orelse continue;
+                if (parsed.foreign) continue;
+                if (!(try visited.getOrPut(parsed.domain)).found_existing) {
+                    try queue.append(allocator, parsed.domain);
+                }
+                if (already_present.contains(parsed.domain)) continue;
+                if (seen_foreign.contains(parsed.domain)) continue;
+                try seen_foreign.put(parsed.domain, {});
+                try out.append(allocator, .{
+                    .domain = parsed.domain,
+                    .version = parsed.version,
+                    .platform_key = target.key,
+                    .peer_platform_key = target.peer_key,
+                });
+            }
+        }
+    }
+
+    return out;
+}
+
+fn resolvePantryRegistryTarballForPlatform(
     allocator: std.mem.Allocator,
     inst: *const Installer,
     name: []const u8,
     constraint: []const u8,
+    platform: []const u8,
 ) !?ResolvedPackage {
     const version = inst.preferredNativePin(name, constraint) orelse constraint;
     const domain = if (generated.getPackageByName(name)) |info| info.domain else name;
-    if (inst.verbose) std.debug.print("[verbose:pipeline:native] {s} @ {s} (declared {s})\n", .{ name, version, constraint });
-    if (try downloader.lookupS3Registry(allocator, domain, version)) |s3_result| {
+    if (inst.verbose) std.debug.print("[verbose:pipeline:native] {s} @ {s} (declared {s}, platform {s})\n", .{ name, version, constraint, platform });
+    if (try downloader.lookupS3RegistryForPlatform(allocator, domain, version, platform)) |s3_result| {
         return .{
             .name = allocator.dupe(u8, name) catch {
                 allocator.free(s3_result.version);
@@ -663,6 +778,16 @@ fn resolvePantryRegistryTarball(
     return null;
 }
 
+fn resolvePantryRegistryTarball(
+    allocator: std.mem.Allocator,
+    inst: *const Installer,
+    name: []const u8,
+    constraint: []const u8,
+) !?ResolvedPackage {
+    const platform = platform_core.binaryRegistryKey(platform_core.Platform.current(), platform_core.Architecture.current());
+    return resolvePantryRegistryTarballForPlatform(allocator, inst, name, constraint, platform);
+}
+
 /// Post-resolution pass: walk the resolved set and pull in the transitive
 /// system (pantry) dependencies of every pantry package, reading the dep specs
 /// from the embedded catalog and resolving each from the registry. Runs after
@@ -670,6 +795,11 @@ fn resolvePantryRegistryTarball(
 /// `resolveViaRegistry` OR the client-side BFS), so a package's shared-library
 /// deps (php → libpq/libonig/libxml2/icu/libsodium, nginx → libpcre) are always
 /// installed alongside it. BFS via index walk — appended deps get expanded too.
+///
+/// When writing a lockfile (i.e. not `--frozen-lockfile`), also resolves
+/// foreign-platform transitive dependencies as `lock_only = true` so a lock
+/// written on macOS includes Linux-only closures (like `git`'s GCC closure)
+/// and passes `--frozen-lockfile` on Linux without modification (#287).
 /// Best-effort: a dep missing from the registry is logged (verbose) and skipped.
 fn expandTransitivePantryDeps(
     allocator: std.mem.Allocator,
@@ -700,6 +830,42 @@ fn expandTransitivePantryDeps(
                 if (pkg.integrity) |x| allocator.free(x);
             };
         }
+    }
+
+    if (inst.frozen_native_lockfile) return;
+
+    var seeds = std.ArrayList([]const u8).empty;
+    defer seeds.deinit(allocator);
+    for (resolved.items) |p| {
+        if (p.source != .pantry) continue;
+        try seeds.append(allocator, p.name);
+    }
+    if (seeds.items.len == 0) return;
+
+    const host_platform = platform_core.binaryRegistryKey(platform_core.Platform.current(), platform_core.Architecture.current());
+    var foreign_deps = try collectForeignPlatformDeps(allocator, seeds.items, host_platform, &present);
+    defer foreign_deps.deinit(allocator);
+
+    for (foreign_deps.items) |fdep| {
+        if (present.contains(fdep.domain)) continue;
+        var resolved_pkg = (resolvePantryRegistryTarballForPlatform(allocator, inst, fdep.domain, fdep.version, fdep.platform_key) catch |err| blk: {
+            if (verbose) std.debug.print("[verbose:pipeline] foreign dep {s} ({s}) lookup error: {}\n", .{ fdep.domain, fdep.platform_key, err });
+            break :blk null;
+        }) orelse (resolvePantryRegistryTarballForPlatform(allocator, inst, fdep.domain, fdep.version, fdep.peer_platform_key) catch |err| blk: {
+            if (verbose) std.debug.print("[verbose:pipeline] foreign dep {s} ({s}) lookup error: {}\n", .{ fdep.domain, fdep.peer_platform_key, err });
+            break :blk null;
+        }) orelse {
+            if (verbose) std.debug.print("[verbose:pipeline] foreign transitive dep {s} not in registry — skipped\n", .{fdep.domain});
+            continue;
+        };
+        resolved_pkg.lock_only = true;
+        present.put(resolved_pkg.name, {}) catch {};
+        resolved.append(allocator, resolved_pkg) catch {
+            allocator.free(resolved_pkg.name);
+            allocator.free(resolved_pkg.version);
+            allocator.free(resolved_pkg.tarball_url);
+            if (resolved_pkg.integrity) |x| allocator.free(x);
+        };
     }
 }
 

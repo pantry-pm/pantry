@@ -540,10 +540,23 @@ pub fn lookupS3Registry(
     domain: []const u8,
     version_constraint: []const u8,
 ) !?S3PackageResult {
+    const platform = platform_core.binaryRegistryKey(platform_core.Platform.current(), platform_core.Architecture.current());
+    return lookupS3RegistryForPlatform(allocator, domain, version_constraint, platform);
+}
+
+/// Look up a package tarball in the pantry S3 registry for an explicit
+/// `platform` key (e.g. `"linux-arm64"`, `"darwin-arm64"`). Shares the
+/// per-domain metadata cache with `lookupS3Registry`.
+pub fn lookupS3RegistryForPlatform(
+    allocator: std.mem.Allocator,
+    domain: []const u8,
+    version_constraint: []const u8,
+    platform: []const u8,
+) !?S3PackageResult {
     if (metadata_cache.get(allocator, domain)) |cached| {
         defer if (cached) |body| allocator.free(body);
         const body = cached orelse return null;
-        return selectS3RegistryMetadata(allocator, version_constraint, body);
+        return selectS3RegistryMetadataForPlatform(allocator, version_constraint, body, platform);
     }
     const metadata_url = try std.fmt.allocPrint(allocator, "https://registry.pantry.dev/binaries/{s}/metadata.json", .{domain});
     defer allocator.free(metadata_url);
@@ -558,7 +571,7 @@ pub fn lookupS3Registry(
         return if (response.status == 401 or response.status == 403) error.RegistryAuthenticationRequired else error.RegistryUnavailable;
     }
     metadata_cache.put(domain, response.body);
-    return selectS3RegistryMetadata(allocator, version_constraint, response.body);
+    return selectS3RegistryMetadataForPlatform(allocator, version_constraint, response.body, platform);
 }
 
 /// One `metadata.json` per package per run.
@@ -617,6 +630,36 @@ const metadata_cache = struct {
     }
 };
 
+test "selectS3RegistryMetadataForPlatform resolves foreign platform versions" {
+    const allocator = std.testing.allocator;
+    const metadata =
+        \\{
+        \\  "versions": {
+        \\    "14.3.0": {
+        \\      "platforms": {
+        \\        "linux-arm64": {
+        \\          "tarball": "binaries/gnu.org/gcc/libstdcxx/14.3.0/linux-arm64/libstdcxx-14.3.0.tar.gz",
+        \\          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        \\          "size": 12345
+        \\        }
+        \\      }
+        \\    }
+        \\  }
+        \\}
+    ;
+    const darwin_res = try selectS3RegistryMetadataForPlatform(allocator, "14", metadata, "darwin-arm64");
+    try std.testing.expect(darwin_res == null);
+
+    const linux_res = (try selectS3RegistryMetadataForPlatform(allocator, "14", metadata, "linux-arm64")) orelse return error.TestExpectedLinuxMatch;
+    defer allocator.free(linux_res.tarball_url);
+    defer allocator.free(linux_res.version);
+    try std.testing.expectEqualStrings("14.3.0", linux_res.version);
+    try std.testing.expectEqualStrings(
+        "https://registry.pantry.dev/binaries/gnu.org/gcc/libstdcxx/14.3.0/linux-arm64/libstdcxx-14.3.0.tar.gz",
+        linux_res.tarball_url,
+    );
+}
+
 test "registry metadata is kept per package for the run" {
     const allocator = std.testing.allocator;
     try std.testing.expect(metadata_cache.get(allocator, "fixture.test/cache-miss") == null);
@@ -631,6 +674,11 @@ test "registry metadata is kept per package for the run" {
 }
 
 fn selectS3RegistryMetadata(allocator: std.mem.Allocator, version_constraint: []const u8, metadata: []const u8) !?S3PackageResult {
+    const platform = platform_core.binaryRegistryKey(platform_core.Platform.current(), platform_core.Architecture.current());
+    return selectS3RegistryMetadataForPlatform(allocator, version_constraint, metadata, platform);
+}
+
+fn selectS3RegistryMetadataForPlatform(allocator: std.mem.Allocator, version_constraint: []const u8, metadata: []const u8, platform: []const u8) !?S3PackageResult {
     const parsed = std.json.parseFromSlice(std.json.Value, allocator, metadata, .{}) catch return error.InvalidRegistryMetadata;
     defer parsed.deinit();
     const root = parsed.value;
@@ -644,8 +692,8 @@ fn selectS3RegistryMetadata(allocator: std.mem.Allocator, version_constraint: []
         const platforms = version.object.get("platforms") orelse return error.InvalidRegistryMetadata;
         if (platforms != .object) return error.InvalidRegistryMetadata;
         var entries = platforms.object.iterator();
-        while (entries.next()) |platform| {
-            const info = platform.value_ptr.*;
+        while (entries.next()) |p| {
+            const info = p.value_ptr.*;
             if (info != .object) return error.InvalidRegistryMetadata;
             const tarball = info.object.get("tarball") orelse return error.InvalidRegistryMetadata;
             if (tarball != .string or std.mem.trim(u8, tarball.string, " \t\r\n").len == 0) return error.InvalidRegistryMetadata;
@@ -655,9 +703,7 @@ fn selectS3RegistryMetadata(allocator: std.mem.Allocator, version_constraint: []
         }
     }
 
-    const platform = platform_core.binaryRegistryKey(platform_core.Platform.current(), platform_core.Architecture.current());
-
-    // Only versions with a tarball for this platform are candidates, and
+    // Only versions with a tarball for the requested platform are candidates, and
     // `latest` skips placeholders and prereleases — see registry_versions.zig.
     const selection = registry_versions.select(versions_obj.object, version_constraint, platform) orelse return null;
     const matched_version = selection.version;
