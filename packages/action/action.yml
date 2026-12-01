@@ -257,6 +257,26 @@ inputs:
     description: Optional object storage session token. Defaults to AWS_SESSION_TOKEN.
     required: false
     default: ''
+  release-pantry:
+    description: Publish a signed macOS .dmg, .app, or .tar.gz release artifact to the Pantry binary registry before publishing the GitHub release
+    required: false
+    default: 'false'
+  release-pantry-domain:
+    description: Pantry registry binary domain (e.g. github.com/stacksjs/postline)
+    required: false
+    default: ''
+  release-pantry-artifact:
+    description: Path to the .dmg, .app, or .tar.gz artifact. Defaults to the single .dmg (or .tar.gz) in release-files.
+    required: false
+    default: ''
+  release-pantry-version:
+    description: Version to publish to the Pantry registry. Defaults to release-tag without a leading v.
+    required: false
+    default: ''
+  release-pantry-platform:
+    description: Optional comma-separated target platform(s) (e.g. darwin-arm64). Auto-detected from .app architectures for .dmg/.app artifacts.
+    required: false
+    default: ''
 
 outputs:
   pantry-path:
@@ -279,6 +299,10 @@ outputs:
     description: Path to the generated Google Play delivery receipt
   release-s3-receipt:
     description: Path to the generated S3 mirror receipt
+  release-pantry-receipt:
+    description: Path to the generated Pantry registry publication receipt
+  release-pantry-archive:
+    description: Path to the Pantry registry .tar.gz archive prepared from a .dmg or .app artifact
   redis-url:
     description: Loopback Redis URL when the redis service is requested
   redis-version:

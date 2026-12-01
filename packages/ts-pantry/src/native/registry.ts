@@ -1,5 +1,8 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import process from 'node:process'
 import { publishBinaryArtifact } from '../binary-publish'
 import type { PublishedBinaryArtifact } from '../binary-publish'
 import { assessNativeMacArtifact, runStapler } from './apple'
@@ -16,10 +19,62 @@ export interface NativeRegistryPublication {
   publication: PublishedBinaryArtifact
 }
 
+export interface PublishDesktopArtifactOptions {
+  artifactPath: string
+  domain: string
+  version: string
+  platforms?: string[]
+  registryUrl?: string
+  token?: string
+  outputDirectory?: string
+  sourceRevision?: string
+  dryRun?: boolean
+}
+
+export interface DesktopRegistryPublication {
+  schemaVersion: 1
+  registryUrl: string
+  domain: string
+  version: string
+  platforms: string[]
+  sourceArtifact: {
+    filename: string
+    size?: number
+    sha256?: string
+  }
+  bundleId?: string
+  buildNumber?: string
+  sourceRevision?: string
+  archive: string
+  receipt: string
+  generatedArchive: boolean
+  publication?: PublishedBinaryArtifact
+  dryRun?: boolean
+}
+
 interface RegistryDependencies {
   command?: NativeCommand
   env?: NodeJS.ProcessEnv
   publish?: typeof publishBinaryArtifact
+  platform?: NodeJS.Platform
+}
+
+const DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9._-]|\/(?=[a-z0-9])){0,213}$/i
+const VERSION_PATTERN = /^[a-z0-9._+-]{1,64}$/i
+const PLATFORM_PATTERN = /^(?:darwin|linux|windows|freebsd)-(?:arm64|x86-64|x86|riscv64)$/
+
+function validateRegistryTarget(domain: string, registryUrl: string): { domain: string, registryUrl: string } {
+  const trimmedDomain = domain.trim()
+  if (!DOMAIN_PATTERN.test(trimmedDomain) || trimmedDomain.includes('..') || trimmedDomain.endsWith('/'))
+    throw new Error('Pantry registry publishing requires an exact package domain (e.g. github.com/owner/repo)')
+  const url = new URL(registryUrl)
+  if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))))
+    throw new Error('Pantry registry URL must use HTTPS, or HTTP on loopback for testing')
+  return { domain: trimmedDomain, registryUrl: registryUrl.replace(/\/+$/, '') }
+}
+
+function sha256FileSync(filePath: string): string {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex')
 }
 
 async function registryCredential(root: string, url: string, env: NodeJS.ProcessEnv, command: NativeCommand): Promise<string> {
@@ -82,4 +137,206 @@ export async function publishNativeRegistry(root: string, options: { buildNumber
   env.PANTRY_TOKEN = await registryCredential(root, config.registry.url ?? 'https://registry.pantry.dev', env, dependencies.command ?? runNativeCommand)
   const prepared = await prepareNativeRelease(root, 'release', { command: dependencies.command, env })
   return await publishPreparedNativeRegistry(root, prepared, { ...dependencies, env })
+}
+
+async function qualifyAndArchiveMacApp(
+  appPath: string,
+  version: string,
+  outputDirectory: string,
+  explicitPlatforms: string[] | undefined,
+  command: NativeCommand,
+  env: NodeJS.ProcessEnv,
+): Promise<{ archive: string, platforms: string[], bundleId?: string, buildNumber?: string }> {
+  const plistPath = join(appPath, 'Contents/Info.plist')
+  if (!existsSync(plistPath)) throw new Error(`macOS application bundle is missing Contents/Info.plist: ${appPath}`)
+  const metadata = JSON.parse(succeeded('Read app metadata', await command('plutil', ['-convert', 'json', '-o', '-', plistPath])).stdout) as {
+    CFBundleExecutable?: string
+    CFBundleIdentifier?: string
+    CFBundleVersion?: string | number
+  }
+  const executableName = typeof metadata.CFBundleExecutable === 'string' && metadata.CFBundleExecutable.trim()
+    ? metadata.CFBundleExecutable.trim()
+    : basename(appPath, '.app')
+  const executablePath = join(appPath, 'Contents/MacOS', executableName)
+  if (!existsSync(executablePath)) throw new Error(`macOS application executable not found: ${executablePath}`)
+
+  succeeded('Registry app signature', await command('codesign', ['--verify', '--deep', '--strict', appPath]))
+  const identity = succeeded('Registry app identity', await command('codesign', ['-dv', '--verbose=4', appPath]))
+  if (!`${identity.stdout}${identity.stderr}`.includes('Authority=Developer ID Application:'))
+    throw new Error('Pantry app publication requires a Developer ID signature')
+  await assessNativeMacArtifact(appPath, command)
+  // DMG tickets do not travel with a tarball. Staple the app itself before archiving it.
+  await runStapler('staple', appPath, command)
+  await runStapler('validate', appPath, command)
+
+  const architectures = succeeded('Read app architectures', await command('lipo', ['-archs', executablePath])).stdout.trim().split(/\s+/).filter(Boolean)
+  const detectedPlatforms = [...new Set(architectures.map(arch => arch === 'arm64' ? 'darwin-arm64' : arch === 'x86_64' ? 'darwin-x86-64' : ''))]
+  const platforms = explicitPlatforms?.length ? explicitPlatforms : detectedPlatforms
+  if (!platforms.length || platforms.some(item => !PLATFORM_PATTERN.test(item)))
+    throw new Error('Unsupported or invalid Pantry registry platform')
+
+  const appName = basename(appPath, '.app')
+  const slug = appName.replace(/[^a-z0-9-]/gi, '-').replace(/-+/g, '-').slice(0, 70)
+  const filename = `${slug}-${version}-${platforms.join('_')}.tar.gz`
+  const archive = join(outputDirectory, filename)
+  if (existsSync(archive)) throw new Error(`Refusing to overwrite an existing Pantry registry archive: ${archive}`)
+  mkdirSync(dirname(archive), { recursive: true })
+  succeeded('Archive notarized app', await command('tar', ['-czf', archive, '-C', dirname(appPath), basename(appPath)], { cwd: outputDirectory, env }))
+
+  return {
+    archive,
+    platforms,
+    bundleId: metadata.CFBundleIdentifier,
+    buildNumber: metadata.CFBundleVersion !== undefined ? String(metadata.CFBundleVersion) : undefined,
+  }
+}
+
+/**
+ * Publish a pre-built signed & notarized macOS desktop artifact (.dmg, .app, or .tar.gz)
+ * directly to the Pantry binary registry via scan-before-promote.
+ */
+export async function publishDesktopArtifactToPantryRegistry(
+  options: PublishDesktopArtifactOptions,
+  dependencies: RegistryDependencies = {},
+): Promise<DesktopRegistryPublication> {
+  const command = dependencies.command ?? runNativeCommand
+  const env = dependencies.env ?? process.env
+  const hostPlatform = dependencies.platform ?? process.platform
+  const { domain, registryUrl } = validateRegistryTarget(
+    options.domain,
+    options.registryUrl || env.PANTRY_REGISTRY_URL || 'https://registry.pantry.dev',
+  )
+  const version = options.version.trim().replace(/^v/, '')
+  if (!VERSION_PATTERN.test(version))
+    throw new Error(`Invalid Pantry registry version: ${options.version}`)
+
+  const artifactPath = resolve(options.artifactPath)
+  if (!existsSync(artifactPath))
+    throw new Error(`Pantry registry artifact does not exist: ${artifactPath}`)
+
+  const lower = artifactPath.toLowerCase()
+  const isDmg = lower.endsWith('.dmg')
+  const isApp = lower.endsWith('.app')
+  const isTarball = lower.endsWith('.tar.gz') || lower.endsWith('.tgz')
+  if (!isDmg && !isApp && !isTarball)
+    throw new Error(`Unsupported Pantry registry artifact format (expected .dmg, .app, or .tar.gz): ${basename(artifactPath)}`)
+
+  const explicitPlatforms = options.platforms?.map(item => item.trim()).filter(Boolean)
+  if (explicitPlatforms?.some(item => !PLATFORM_PATTERN.test(item)))
+    throw new Error('One or more Pantry registry platforms are invalid')
+
+  const outputDirectory = resolve(options.outputDirectory || dirname(artifactPath))
+  mkdirSync(outputDirectory, { recursive: true })
+  const sourceStat = statSync(artifactPath)
+  const sourceArtifact = sourceStat.isFile()
+    ? { filename: basename(artifactPath), size: sourceStat.size, sha256: sha256FileSync(artifactPath) }
+    : { filename: basename(artifactPath) }
+
+  let archive = artifactPath
+  let generatedArchive = false
+  let platforms: string[] = explicitPlatforms ?? []
+  let bundleId: string | undefined
+  let buildNumber: string | undefined
+  const scratchDir = (isDmg || isApp) ? mkdtempSync(join(tmpdir(), 'pantry-desktop-registry-')) : undefined
+
+  try {
+    if (isDmg) {
+      if (hostPlatform !== 'darwin')
+        throw new Error('Publishing a macOS .dmg to the Pantry registry requires a macOS runner')
+      succeeded('Verify disk image', await command('hdiutil', ['verify', artifactPath]))
+      await runStapler('validate', artifactPath, command)
+      await assessNativeMacArtifact(artifactPath, command)
+
+      const mountDir = join(scratchDir!, 'mount')
+      mkdirSync(mountDir, { recursive: true })
+      let mounted = false
+      try {
+        succeeded('Mount disk image', await command('hdiutil', ['attach', artifactPath, '-nobrowse', '-readonly', '-mountpoint', mountDir]))
+        mounted = true
+        const apps = readdirSync(mountDir).filter(name => name.toLowerCase().endsWith('.app'))
+        if (apps.length !== 1)
+          throw new Error(`Expected exactly one .app bundle inside ${basename(artifactPath)}; found ${apps.length}`)
+        const stagedApp = join(scratchDir!, apps[0]!)
+        succeeded('Copy app from disk image', await command('ditto', [join(mountDir, apps[0]!), stagedApp]))
+        const archived = await qualifyAndArchiveMacApp(stagedApp, version, outputDirectory, explicitPlatforms, command, env)
+        archive = archived.archive
+        generatedArchive = true
+        platforms = archived.platforms
+        bundleId = archived.bundleId
+        buildNumber = archived.buildNumber
+      }
+      finally {
+        if (mounted) {
+          const detached = await command('hdiutil', ['detach', mountDir])
+          if (detached.exitCode !== 0)
+            await command('hdiutil', ['detach', '-force', mountDir])
+        }
+      }
+    }
+    else if (isApp) {
+      if (hostPlatform !== 'darwin')
+        throw new Error('Publishing a macOS .app bundle to the Pantry registry requires a macOS runner')
+      const stagedApp = join(scratchDir!, basename(artifactPath))
+      succeeded('Copy app bundle', await command('ditto', [artifactPath, stagedApp]))
+      const archived = await qualifyAndArchiveMacApp(stagedApp, version, outputDirectory, explicitPlatforms, command, env)
+      archive = archived.archive
+      generatedArchive = true
+      platforms = archived.platforms
+      bundleId = archived.bundleId
+      buildNumber = archived.buildNumber
+    }
+    else if (!platforms.length) {
+      throw new Error('Publishing a .tar.gz artifact to the Pantry registry requires release-pantry-platform (e.g. darwin-arm64)')
+    }
+
+    const receiptPath = join(outputDirectory, 'pantry-registry-receipt.json')
+    const baseReceipt = {
+      schemaVersion: 1 as const,
+      registryUrl,
+      domain,
+      version,
+      platforms,
+      sourceArtifact,
+      ...(bundleId ? { bundleId } : {}),
+      ...(buildNumber ? { buildNumber } : {}),
+      ...(options.sourceRevision ? { sourceRevision: options.sourceRevision } : {}),
+      archive: basename(archive),
+    }
+
+    if (options.dryRun) {
+      writeFileSync(receiptPath, `${JSON.stringify({ ...baseReceipt, dryRun: true }, null, 2)}\n`, { mode: 0o600 })
+      return {
+        ...baseReceipt,
+        archive,
+        receipt: receiptPath,
+        generatedArchive,
+        dryRun: true,
+      }
+    }
+
+    const effectiveEnv = options.token ? { ...env, PANTRY_TOKEN: options.token } : env
+    const token = await registryCredential(outputDirectory, registryUrl, effectiveEnv, command)
+    const publication = await (dependencies.publish ?? publishBinaryArtifact)({
+      domain,
+      version,
+      platforms,
+      filePath: archive,
+      filename: basename(archive),
+      size: statSync(archive).size,
+      registryUrl,
+      token,
+    })
+
+    writeFileSync(receiptPath, `${JSON.stringify({ ...baseReceipt, publication }, null, 2)}\n`, { mode: 0o600 })
+    return {
+      ...baseReceipt,
+      archive,
+      receipt: receiptPath,
+      generatedArchive,
+      publication,
+    }
+  }
+  finally {
+    if (scratchDir) rmSync(scratchDir, { recursive: true, force: true })
+  }
 }

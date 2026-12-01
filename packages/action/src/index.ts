@@ -6,7 +6,7 @@ import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
 import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
 import { deliverReleaseToAppStore } from './release-app-store'
-import { deliverReleaseToGooglePlay, prepareNativeRelease, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
+import { deliverReleaseToGooglePlay, prepareNativeRelease, publishDesktopArtifactToPantryRegistry, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
 import { setupAppleSigning } from './apple-signing'
 import { createReleaseManifest, writeReleaseManifest } from './release-manifest'
 import type { ReleaseClient } from './release-draft'
@@ -775,6 +775,11 @@ export async function run(): Promise<void> {
       releaseS3AccessKeyId: core.getInput('release-s3-access-key-id') || process.env.AWS_ACCESS_KEY_ID || '',
       releaseS3SecretAccessKey: core.getInput('release-s3-secret-access-key') || process.env.AWS_SECRET_ACCESS_KEY || '',
       releaseS3SessionToken: core.getInput('release-s3-session-token') || process.env.AWS_SESSION_TOKEN || '',
+      releasePantry: boolInput('release-pantry', false),
+      releasePantryDomain: core.getInput('release-pantry-domain') || '',
+      releasePantryArtifact: core.getInput('release-pantry-artifact') || '',
+      releasePantryVersion: core.getInput('release-pantry-version') || '',
+      releasePantryPlatform: core.getInput('release-pantry-platform') || '',
       appleSigning: boolInput('apple-signing', false),
       appleSigningApplicationCertificate: core.getInput('apple-signing-application-certificate') || process.env.APPLE_APPLICATION_CERTIFICATE || '',
       appleSigningInstallerCertificate: core.getInput('apple-signing-installer-certificate') || process.env.APPLE_INSTALLER_CERTIFICATE || '',
@@ -1730,6 +1735,51 @@ async function runReleaseTargets(options: {
     }
   }
 
+  if (inputs.releasePantry) {
+    core.startGroup(inputs.releaseDryRun ? 'Plan Pantry registry publication' : 'Pantry registry publication')
+    try {
+      const configuredArtifact = inputs.releasePantryArtifact
+        ? path.resolve(inputs.releasePantryArtifact)
+        : ''
+      const dmgArtifacts = releaseFiles.filter(file => path.extname(file).toLowerCase() === '.dmg')
+      const tarArtifacts = releaseFiles.filter(file => /\.(?:tar\.gz|tgz)$/i.test(file))
+      const artifactPath = configuredArtifact
+        || (dmgArtifacts.length === 1 ? dmgArtifacts[0] : '')
+        || (!dmgArtifacts.length && tarArtifacts.length === 1 ? tarArtifacts[0] : '')
+      if (!artifactPath)
+        throw new Error(`Pantry registry publication needs release-pantry-artifact or a single .dmg/.tar.gz in release-files; found ${dmgArtifacts.length} .dmg and ${tarArtifacts.length} .tar.gz`)
+      if (!inputs.releasePantryDomain.trim())
+        throw new Error('Pantry registry publication requires release-pantry-domain (e.g. github.com/owner/repo)')
+      const version = (inputs.releasePantryVersion || manifest.tag).trim().replace(/^v/, '')
+      const platforms = inputs.releasePantryPlatform
+        ? inputs.releasePantryPlatform.split(',').map(item => item.trim()).filter(Boolean)
+        : undefined
+      const result = await publishDesktopArtifactToPantryRegistry({
+        artifactPath,
+        domain: inputs.releasePantryDomain,
+        version,
+        ...(platforms?.length ? { platforms } : {}),
+        registryUrl: inputs.registryUrl,
+        token: inputs.token || process.env.PANTRY_TOKEN || undefined,
+        outputDirectory: releaseDirectory,
+        sourceRevision: process.env.GITHUB_SHA || undefined,
+        dryRun: inputs.releaseDryRun,
+      })
+      receiptFiles.push(result.receipt)
+      core.setOutput('release-pantry-receipt', result.receipt)
+      if (result.generatedArchive && !inputs.releaseDryRun) {
+        receiptFiles.push(result.archive)
+        core.setOutput('release-pantry-archive', result.archive)
+      }
+      core.info(inputs.releaseDryRun
+        ? `Planned Pantry registry publication: ${result.domain}@${result.version} (${result.platforms.join(', ')})`
+        : `Published ${result.domain}@${result.version} (${result.platforms.join(', ')}) to ${result.registryUrl}`)
+    }
+    finally {
+      core.endGroup()
+    }
+  }
+
   return receiptFiles
 }
 
@@ -1797,7 +1847,8 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     files: releaseFiles,
   })
   writeReleaseManifest(manifestPath, manifest)
-  files.push(manifestPath)
+  if (!files.some(file => path.basename(file) === 'release-manifest.json'))
+    files.push(manifestPath)
   core.setOutput('release-manifest', manifestPath)
   core.info(`Generated release-manifest.json for ${manifest.assets.length} artifact(s)`)
 

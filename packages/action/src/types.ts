@@ -55,6 +55,11 @@ export interface ActionInputs {
   releaseS3AccessKeyId: string
   releaseS3SecretAccessKey: string
   releaseS3SessionToken: string
+  releasePantry: boolean
+  releasePantryDomain: string
+  releasePantryArtifact: string
+  releasePantryVersion: string
+  releasePantryPlatform: string
   appleSigning: boolean
   appleSigningApplicationCertificate: string
   appleSigningInstallerCertificate: string
