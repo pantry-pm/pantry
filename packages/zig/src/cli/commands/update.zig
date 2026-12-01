@@ -195,6 +195,18 @@ fn classifyDep(name: []const u8, version: []const u8) DepKind {
     return .npm;
 }
 
+/// Strip internal resolver prefixes (`auto:`, `npm:`) to recover the declared manifest key.
+fn declaredPackageName(name: []const u8) []const u8 {
+    if (std.mem.startsWith(u8, name, "auto:")) return name[5..];
+    if (std.mem.startsWith(u8, name, "npm:")) return name[4..];
+    return name;
+}
+
+fn matchesPackageSelector(dep_name: []const u8, requested: []const u8) bool {
+    if (std.mem.eql(u8, dep_name, requested)) return true;
+    return std.mem.eql(u8, declaredPackageName(dep_name), declaredPackageName(requested));
+}
+
 /// Resolve the domain name for a system dependency (alias resolution)
 fn resolveSystemDomain(name: []const u8) []const u8 {
     // Strip auto: prefix if present
@@ -297,7 +309,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) !CommandR
         const kind = classifyDep(dep.name, dep.version);
         if (kind == .skip) continue;
         if (update_specific) |name| {
-            if (!std.mem.eql(u8, dep.name, name)) continue;
+            if (!matchesPackageSelector(dep.name, name)) continue;
         }
         const url = switch (kind) {
             .skip => continue,
@@ -344,7 +356,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) !CommandR
         // Find the package in deps
         var found_dep: ?parser.PackageDependency = null;
         for (deps) |dep| {
-            if (std.mem.eql(u8, dep.name, pkg_name)) {
+            if (matchesPackageSelector(dep.name, pkg_name)) {
                 found_dep = dep;
                 break;
             }
@@ -357,7 +369,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) !CommandR
                 return CommandResult.success(allocator, null);
             }
 
-            var result = updatePackage(allocator, dep.name, dep.version, dry_run, latest, kind) catch |err| {
+            var result = updatePackage(allocator, cwd, dep.name, dep.version, dry_run, latest, kind) catch |err| {
                 style.print("Failed to check {s}: {}\n", .{ pkg_name, err });
                 errors_encountered += 1;
                 return CommandResult.err(allocator, "Failed to check package for updates");
@@ -385,7 +397,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) !CommandR
 
             style.print("Checking {s}... ", .{dep.name});
 
-            var result = updatePackage(allocator, dep.name, dep.version, dry_run, latest, kind) catch |err| {
+            var result = updatePackage(allocator, cwd, dep.name, dep.version, dry_run, latest, kind) catch |err| {
                 style.print("Error: {}\n", .{err});
                 errors_encountered += 1;
                 continue;
@@ -473,6 +485,7 @@ const no_update = UpdateResult{ .has_update = false, .new_version = null, .curre
 /// Update a single package by querying the appropriate registry
 fn updatePackage(
     allocator: std.mem.Allocator,
+    cwd: []const u8,
     package_name: []const u8,
     current_version: []const u8,
     dry_run: bool,
@@ -485,15 +498,10 @@ fn updatePackage(
 
     switch (kind) {
         .skip => return no_update,
-        .system => return updateSystemPackage(allocator, package_name, installed_version, constraint, dry_run, use_latest),
+        .system => return updateSystemPackage(allocator, cwd, package_name, installed_version, constraint, dry_run, use_latest),
         .npm => {
             // Strip auto: prefix for npm lookup
-            const clean_name = if (std.mem.startsWith(u8, package_name, "auto:"))
-                package_name[5..]
-            else if (std.mem.startsWith(u8, package_name, "npm:"))
-                package_name[4..]
-            else
-                package_name;
+            const clean_name = declaredPackageName(package_name);
 
             const url = try std.fmt.allocPrint(allocator, "https://registry.npmjs.org/{s}", .{clean_name});
             defer allocator.free(url);
@@ -542,10 +550,9 @@ fn updatePackage(
             }
 
             const new_version = try allocator.dupe(u8, target_version);
+            errdefer allocator.free(new_version);
             if (!dry_run) {
-                updateConfigFile(allocator, package_name, new_version) catch |err| {
-                    style.print("Warning: Failed to update config for {s}: {}\n", .{ package_name, err });
-                };
+                try updateConfigFile(allocator, cwd, package_name, new_version);
             }
             return UpdateResult{ .has_update = true, .new_version = new_version, .current_version = installed_version };
         },
@@ -555,6 +562,7 @@ fn updatePackage(
 /// Update a system/pantry package by querying the S3 metadata registry
 fn updateSystemPackage(
     allocator: std.mem.Allocator,
+    cwd: []const u8,
     package_name: []const u8,
     installed_version: []const u8,
     constraint: []const u8,
@@ -605,35 +613,153 @@ fn updateSystemPackage(
     }
 
     const new_version = try allocator.dupe(u8, target_version);
+    errdefer allocator.free(new_version);
     if (!dry_run) {
-        updateConfigFile(allocator, package_name, new_version) catch |err| {
-            style.print("Warning: Failed to update config for {s}: {}\n", .{ package_name, err });
-        };
+        try updateConfigFile(allocator, cwd, package_name, new_version);
     }
     return UpdateResult{ .has_update = true, .new_version = new_version, .current_version = installed_version };
 }
 
-/// Update pantry.json/pantry.jsonc/package.json with new version
+fn collectWorkspaceManifestPaths(
+    allocator: std.mem.Allocator,
+    cwd: []const u8,
+    out: *std.ArrayList([]u8),
+) !void {
+    const pkg_json_path = try std.fmt.allocPrint(allocator, "{s}/package.json", .{cwd});
+    defer allocator.free(pkg_json_path);
+
+    const content = io_helper.readFileAlloc(allocator, pkg_json_path, 10 * 1024 * 1024) catch return;
+    defer allocator.free(content);
+
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, content, .{}) catch return;
+    defer parsed.deinit();
+    if (parsed.value != .object) return;
+    const ws_val = parsed.value.object.get("workspaces") orelse return;
+    if (ws_val != .array) return;
+
+    for (ws_val.array.items) |item| {
+        if (item != .string) continue;
+        const pattern = item.string;
+        if (pattern.len > 0 and pattern[0] == '!') continue;
+
+        const star_pos = std.mem.indexOf(u8, pattern, "*");
+        const base_rel = if (star_pos) |pos| blk: {
+            var last_slash: usize = 0;
+            for (pattern[0..pos], 0..) |c, idx| {
+                if (c == '/') last_slash = idx + 1;
+            }
+            break :blk if (last_slash > 0) pattern[0 .. last_slash - 1] else ".";
+        } else pattern;
+
+        const is_recursive = star_pos != null and
+            star_pos.? + 1 < pattern.len and pattern[star_pos.? + 1] == '*';
+
+        const base_dir = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ cwd, base_rel });
+        defer allocator.free(base_dir);
+
+        if (is_recursive) {
+            try collectRecursiveManifests(allocator, base_dir, 0, out);
+        } else if (star_pos == null) {
+            const member_pkg = try std.fmt.allocPrint(allocator, "{s}/package.json", .{base_dir});
+            if (io_helper.accessAbsolute(member_pkg, .{})) |_| {
+                try out.append(allocator, member_pkg);
+            } else |_| {
+                allocator.free(member_pkg);
+            }
+        } else {
+            var dir = io_helper.cwd().openDir(io_helper.io, base_dir, .{ .iterate = true }) catch continue;
+            defer dir.close(io_helper.io);
+
+            var iter = dir.iterate();
+            while (try iter.next(io_helper.io)) |entry| {
+                if (entry.kind != .directory) continue;
+                if (skipWorkspaceDir(entry.name)) continue;
+                const member_pkg = try std.fmt.allocPrint(allocator, "{s}/{s}/package.json", .{ base_dir, entry.name });
+                if (io_helper.accessAbsolute(member_pkg, .{})) |_| {
+                    try out.append(allocator, member_pkg);
+                } else |_| {
+                    allocator.free(member_pkg);
+                }
+            }
+        }
+    }
+}
+
+fn collectRecursiveManifests(
+    allocator: std.mem.Allocator,
+    dir_path: []const u8,
+    depth: u8,
+    out: *std.ArrayList([]u8),
+) !void {
+    if (depth > max_recursion_depth) return;
+
+    const pkg_json = try std.fmt.allocPrint(allocator, "{s}/package.json", .{dir_path});
+    if (io_helper.accessAbsolute(pkg_json, .{})) |_| {
+        try out.append(allocator, pkg_json);
+    } else |_| {
+        allocator.free(pkg_json);
+    }
+
+    var dir = io_helper.cwd().openDir(io_helper.io, dir_path, .{ .iterate = true }) catch return;
+    defer dir.close(io_helper.io);
+
+    var iter = dir.iterate();
+    while (try iter.next(io_helper.io)) |entry| {
+        if (entry.kind != .directory) continue;
+        if (skipWorkspaceDir(entry.name)) continue;
+        const child = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ dir_path, entry.name });
+        defer allocator.free(child);
+        try collectRecursiveManifests(allocator, child, depth + 1, out);
+    }
+}
+
+/// Update declaring manifest(s) (`pantry.jsonc`, `pantry.json`, root `package.json`,
+/// and workspace member `package.json` files) with `new_version`.
+///
+/// Fails explicitly (`error.DeclarationNotFound` or I/O error) if no declaring
+/// manifest entry is found and persisted, so `pantry update` never installs a
+/// stale version while reporting success (pantry-pm/pantry#335).
 fn updateConfigFile(
     allocator: std.mem.Allocator,
+    cwd: []const u8,
     package_name: []const u8,
     new_version: []const u8,
 ) !void {
-    const config_files = [_][]const u8{ "pantry.jsonc", "pantry.json", "package.json" };
-    for (config_files) |config_path| {
+    var manifest_paths = std.ArrayList([]u8).empty;
+    defer {
+        for (manifest_paths.items) |p| allocator.free(p);
+        manifest_paths.deinit(allocator);
+    }
+
+    const root_files = [_][]const u8{ "pantry.jsonc", "pantry.json", "package.json" };
+    for (root_files) |rel| {
+        const full = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ cwd, rel });
+        if (io_helper.accessAbsolute(full, .{})) |_| {
+            try manifest_paths.append(allocator, full);
+        } else |_| {
+            allocator.free(full);
+        }
+    }
+    try collectWorkspaceManifestPaths(allocator, cwd, &manifest_paths);
+
+    if (manifest_paths.items.len == 0) return error.ConfigNotFound;
+
+    var updated_files: usize = 0;
+    for (manifest_paths.items) |config_path| {
         const content = io_helper.readFileAlloc(allocator, config_path, 10 * 1024 * 1024) catch continue;
         defer allocator.free(content);
 
-        const updated = try updateJsonContent(allocator, content, package_name, new_version);
-        defer allocator.free(updated);
+        const res = try updateJsonContent(allocator, content, package_name, new_version);
+        defer allocator.free(res.content);
+        if (res.matched == 0) continue;
 
-        // Write back by creating/overwriting the file
-        const file = io_helper.createFile(config_path, .{}) catch continue;
+        const file = try io_helper.createFile(config_path, .{});
         defer file.close(io_helper.io);
-        io_helper.writeAllToFile(file, updated) catch continue;
-        return;
+        try io_helper.writeAllToFile(file, res.content);
+        updated_files += 1;
     }
-    return error.ConfigNotFound;
+
+    if (updated_files == 0) return error.DeclarationNotFound;
 }
 
 /// Collect all dependencies from root config and all workspace member package.json files.
@@ -862,20 +988,71 @@ fn scanMemberDir(
     }
 }
 
+const UpdateJsonResult = struct {
+    content: []u8,
+    matched: usize,
+};
+
+fn writeReplacedVersionString(
+    allocator: std.mem.Allocator,
+    result: *std.ArrayList(u8),
+    content: []const u8,
+    pos: *usize,
+    new_version: []const u8,
+) !bool {
+    var i = pos.*;
+    if (i >= content.len or content[i] != '"') return false;
+    const version_start = i + 1;
+    i += 1;
+    while (i < content.len and content[i] != '"') {
+        if (content[i] == '\\' and i + 1 < content.len) i += 1;
+        i += 1;
+    }
+    if (i >= content.len) return false;
+    const old_version = content[version_start..i];
+    i += 1;
+
+    var prefix: []const u8 = "";
+    if (old_version.len > 0) {
+        if (old_version[0] == '^' or old_version[0] == '~') {
+            prefix = old_version[0..1];
+        } else if (std.mem.startsWith(u8, old_version, ">=") or std.mem.startsWith(u8, old_version, "<=")) {
+            prefix = old_version[0..2];
+        } else if (old_version[0] == '>' or old_version[0] == '<') {
+            prefix = old_version[0..1];
+        }
+    }
+
+    try result.append(allocator, '"');
+    try result.appendSlice(allocator, prefix);
+    try result.appendSlice(allocator, new_version);
+    try result.append(allocator, '"');
+    pos.* = i;
+    return true;
+}
+
 /// Update version in JSON content string.
 /// Searches dependencies, devDependencies, peerDependencies, optionalDependencies,
-/// AND the system section (for pantry system deps).
+/// AND the system section (for pantry system deps). Matches both the exact key
+/// and the unprefixed declared key (e.g. `auto:<name>` -> `<name>`), and
+/// handles both plain string and `{ "version": "..." }` declarations.
 fn updateJsonContent(
     allocator: std.mem.Allocator,
     content: []const u8,
     package_name: []const u8,
     new_version: []const u8,
-) ![]u8 {
+) !UpdateJsonResult {
     var result = std.ArrayList(u8).empty;
     defer result.deinit(allocator);
 
-    const pattern = try std.fmt.allocPrint(allocator, "\"{s}\"", .{package_name});
-    defer allocator.free(pattern);
+    const declared_name = declaredPackageName(package_name);
+    const exact_pattern = try std.fmt.allocPrint(allocator, "\"{s}\"", .{package_name});
+    defer allocator.free(exact_pattern);
+    const declared_pattern = if (!std.mem.eql(u8, declared_name, package_name))
+        try std.fmt.allocPrint(allocator, "\"{s}\"", .{declared_name})
+    else
+        null;
+    defer if (declared_pattern) |p| allocator.free(p);
 
     // All JSON sections where a version string can appear
     const dep_sections = [_][]const u8{
@@ -889,6 +1066,7 @@ fn updateJsonContent(
     var i: usize = 0;
     var in_section = false;
     var brace_depth: usize = 0;
+    var matched: usize = 0;
 
     while (i < content.len) {
         if (!in_section or brace_depth == 0) {
@@ -914,46 +1092,91 @@ fn updateJsonContent(
             }
         }
 
-        if (in_section and brace_depth > 0 and
-            i + pattern.len <= content.len and
-            std.mem.startsWith(u8, content[i..], pattern))
-        {
-            try result.appendSlice(allocator, content[i .. i + pattern.len]);
-            i += pattern.len;
-
-            while (i < content.len and (content[i] == ' ' or content[i] == '\t' or
-                content[i] == '\n' or content[i] == '\r' or content[i] == ':'))
-            {
-                try result.append(allocator, content[i]);
-                i += 1;
+        // Only match direct keys inside a dependency section (brace_depth == 1)
+        const matched_pattern: ?[]const u8 = if (in_section and brace_depth == 1) blk: {
+            if (i + exact_pattern.len <= content.len and std.mem.startsWith(u8, content[i..], exact_pattern))
+                break :blk exact_pattern;
+            if (declared_pattern) |dp| {
+                if (i + dp.len <= content.len and std.mem.startsWith(u8, content[i..], dp))
+                    break :blk dp;
             }
+            break :blk null;
+        } else null;
 
-            if (i < content.len and content[i] == '"') {
-                const version_start = i + 1;
-                i += 1;
-                while (i < content.len and content[i] != '"') {
-                    if (content[i] == '\\' and i + 1 < content.len) i += 1;
-                    i += 1;
+        if (matched_pattern) |pattern| {
+            // Confirm this quoted string is an object key followed by ':'
+            var probe = i + pattern.len;
+            while (probe < content.len and (content[probe] == ' ' or content[probe] == '\t' or
+                content[probe] == '\n' or content[probe] == '\r'))
+            {
+                probe += 1;
+            }
+            if (probe < content.len and content[probe] == ':') {
+                probe += 1;
+                while (probe < content.len and (content[probe] == ' ' or content[probe] == '\t' or
+                    content[probe] == '\n' or content[probe] == '\r'))
+                {
+                    probe += 1;
                 }
-                if (i < content.len) i += 1;
 
-                const old_version = content[version_start .. i - 1];
-                var prefix: []const u8 = "";
-                if (old_version.len > 0) {
-                    if (old_version[0] == '^' or old_version[0] == '~') {
-                        prefix = old_version[0..1];
-                    } else if (std.mem.startsWith(u8, old_version, ">=") or std.mem.startsWith(u8, old_version, "<=")) {
-                        prefix = old_version[0..2];
-                    } else if (old_version[0] == '>' or old_version[0] == '<') {
-                        prefix = old_version[0..1];
+                if (probe < content.len and content[probe] == '"') {
+                    try result.appendSlice(allocator, content[i..probe]);
+                    var next_pos = probe;
+                    if (try writeReplacedVersionString(allocator, &result, content, &next_pos, new_version)) {
+                        matched += 1;
+                        i = next_pos;
+                        continue;
                     }
+                } else if (probe < content.len and content[probe] == '{') {
+                    // Object-valued dependency declaration: e.g. "pkg": { "version": "1.0.0" }
+                    try result.appendSlice(allocator, content[i .. probe + 1]);
+                    i = probe + 1;
+                    var obj_depth: usize = 1;
+                    while (i < content.len and obj_depth > 0) {
+                        if (content[i] == '{') {
+                            obj_depth += 1;
+                            try result.append(allocator, content[i]);
+                            i += 1;
+                            continue;
+                        }
+                        if (content[i] == '}') {
+                            obj_depth -= 1;
+                            try result.append(allocator, content[i]);
+                            i += 1;
+                            continue;
+                        }
+                        if (obj_depth == 1 and i + "\"version\"".len <= content.len and
+                            std.mem.startsWith(u8, content[i..], "\"version\""))
+                        {
+                            var vprobe = i + "\"version\"".len;
+                            while (vprobe < content.len and (content[vprobe] == ' ' or content[vprobe] == '\t' or
+                                content[vprobe] == '\n' or content[vprobe] == '\r'))
+                            {
+                                vprobe += 1;
+                            }
+                            if (vprobe < content.len and content[vprobe] == ':') {
+                                vprobe += 1;
+                                while (vprobe < content.len and (content[vprobe] == ' ' or content[vprobe] == '\t' or
+                                    content[vprobe] == '\n' or content[vprobe] == '\r'))
+                                {
+                                    vprobe += 1;
+                                }
+                                if (vprobe < content.len and content[vprobe] == '"') {
+                                    try result.appendSlice(allocator, content[i..vprobe]);
+                                    var next_pos = vprobe;
+                                    if (try writeReplacedVersionString(allocator, &result, content, &next_pos, new_version)) {
+                                        matched += 1;
+                                        i = next_pos;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        try result.append(allocator, content[i]);
+                        i += 1;
+                    }
+                    continue;
                 }
-
-                try result.append(allocator, '"');
-                try result.appendSlice(allocator, prefix);
-                try result.appendSlice(allocator, new_version);
-                try result.append(allocator, '"');
-                continue;
             }
         }
 
@@ -961,5 +1184,59 @@ fn updateJsonContent(
         i += 1;
     }
 
-    return try allocator.dupe(u8, result.items);
+    return .{
+        .content = try allocator.dupe(u8, result.items),
+        .matched = matched,
+    };
+}
+
+test "updateJsonContent maps auto: internal name to unprefixed declared key and preserves siblings" {
+    const allocator = std.testing.allocator;
+    const input =
+        \\{
+        \\  "name": "fixture",
+        \\  "dependencies": {
+        \\    "pkg-a.invalid": "1.0.0",
+        \\    "other.invalid": "^3.1.0"
+        \\  }
+        \\}
+    ;
+    const res = try updateJsonContent(allocator, input, "auto:pkg-a.invalid", "2.0.0");
+    defer allocator.free(res.content);
+
+    try std.testing.expectEqual(@as(usize, 1), res.matched);
+    try std.testing.expect(std.mem.indexOf(u8, res.content, "\"pkg-a.invalid\": \"2.0.0\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, res.content, "\"other.invalid\": \"^3.1.0\"") != null);
+}
+
+test "updateJsonContent updates object-valued declarations and preserves range prefixes" {
+    const allocator = std.testing.allocator;
+    const input =
+        \\{
+        \\  "dependencies": {
+        \\    "pkg-obj.invalid": { "version": "^1.0.0", "global": false }
+        \\  }
+        \\}
+    ;
+    const res = try updateJsonContent(allocator, input, "auto:pkg-obj.invalid", "2.4.0");
+    defer allocator.free(res.content);
+
+    try std.testing.expectEqual(@as(usize, 1), res.matched);
+    try std.testing.expect(std.mem.indexOf(u8, res.content, "\"version\": \"^2.4.0\"") != null);
+}
+
+test "updateJsonContent reports zero matches when key is absent" {
+    const allocator = std.testing.allocator;
+    const input =
+        \\{
+        \\  "dependencies": {
+        \\    "unrelated.invalid": "1.0.0"
+        \\  }
+        \\}
+    ;
+    const res = try updateJsonContent(allocator, input, "auto:missing.invalid", "2.0.0");
+    defer allocator.free(res.content);
+
+    try std.testing.expectEqual(@as(usize, 0), res.matched);
+    try std.testing.expectEqualStrings(input, res.content);
 }
