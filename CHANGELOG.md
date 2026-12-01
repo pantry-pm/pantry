@@ -1,3 +1,107 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.231...v0.11.232)
+
+## ✨ Features
+
+- **action**: support publishing macOS DMG and app artifacts to the Pantry registry ([a15ef4f](https://github.com/pantry-pm/pantry/commit/a15ef4f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: support iOS IPA delivery, mobileprovision install, Android APK signing, and Google Play action inputs ([cc31afa](https://github.com/pantry-pm/pantry/commit/cc31afa)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **llvm**: default clang to the Command Line Tools SDK on Darwin ([b27719a](https://github.com/pantry-pm/pantry/commit/b27719a)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **python**: bundle the standard library without site-packages ([7977732](https://github.com/pantry-pm/pantry/commit/7977732)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: build the embedded Python closure for the macOS 14 baseline ([d65175f](https://github.com/pantry-pm/pantry/commit/d65175f)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **runtime**: leave package-escaping links behind when carrying resources ([dcc4b52](https://github.com/pantry-pm/pantry/commit/dcc4b52)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **llvm**: link Python into LLDB on Darwin so its stdlib is bundled ([e67aa75](https://github.com/pantry-pm/pantry/commit/e67aa75)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recovery**: retry a failed registry read before counting a package owed ([70efefb](https://github.com/pantry-pm/pantry/commit/70efefb)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **ncurses**: keep build-only linker flags out of ncursesw.pc and -config ([04e265e](https://github.com/pantry-pm/pantry/commit/04e265e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **python**: bundle the standard library with an embedded libpython ([362a0f4](https://github.com/pantry-pm/pantry/commit/362a0f4)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: route recipes that must build as source, not pkgx-covered ([e45fcb4](https://github.com/pantry-pm/pantry/commit/e45fcb4)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: read an ELF soname version without a backtracking regex ([bbcd7c9](https://github.com/pantry-pm/pantry/commit/bbcd7c9)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recovery**: a package excluded outright is not owed even without metadata ([5f4ab46](https://github.com/pantry-pm/pantry/commit/5f4ab46)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **buildkit**: a darwin build does not inherit DYLD_LIBRARY_PATH ([e2a5160](https://github.com/pantry-pm/pantry/commit/e2a5160)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **vim**: link tinfow on darwin, where pantry's ncurses keeps tgetent ([06961e5](https://github.com/pantry-pm/pantry/commit/06961e5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: railway relinks whichever libiconv it got; solidity on current boost ([dae7617](https://github.com/pantry-pm/pantry/commit/dae7617)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: php 8.6 without --with-pic; postgrest's libpq on darwin ([4b36530](https://github.com/pantry-pm/pantry/commit/4b36530)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **memcached**: build on darwin without the deprecated sandbox_init privilege drop ([69e6784](https://github.com/pantry-pm/pantry/commit/69e6784)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **bitwarden**: fetch 2026.11's prefixed release asset ([bbf787b](https://github.com/pantry-pm/pantry/commit/bbf787b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: never let the pkgx mirror stand in for an older version ([f155811](https://github.com/pantry-pm/pantry/commit/f155811)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **webkitgtk**: take GBM from Mesa, which it already declares ([ae20f2e](https://github.com/pantry-pm/pantry/commit/ae20f2e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: expose extended-locale declarations for every darwin C++ build ([af6c69e](https://github.com/pantry-pm/pantry/commit/af6c69e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **harfbuzz**: declare the extended locales on darwin before libc++ <locale> needs them ([72b669d](https://github.com/pantry-pm/pantry/commit/72b669d)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: order runtime library copies when none owns the link-time name ([18146f6](https://github.com/pantry-pm/pantry/commit/18146f6)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **webkitgtk**: build with libdrm and GBM, which 2.54's GTK3 path requires ([be0555e](https://github.com/pantry-pm/pantry/commit/be0555e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: order equal runtime library copies by ownership, then package ([6717159](https://github.com/pantry-pm/pantry/commit/6717159)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **systemd**: 262 no longer installs runlevel or telinit ([be1c7fb](https://github.com/pantry-pm/pantry/commit/be1c7fb)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **systemd**: link lib/systemd's libraries only where no file of that name exists ([8cd2b33](https://github.com/pantry-pm/pantry/commit/8cd2b33)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: settle same-name runtime libraries by symbol versions and at copy time ([db75d8e](https://github.com/pantry-pm/pantry/commit/db75d8e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: bundle the newest owner when two versions of one soname are declared ([5535165](https://github.com/pantry-pm/pantry/commit/5535165)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **libvips**: expose extended-locale declarations on the macOS 26.2 SDK ([86ca4e3](https://github.com/pantry-pm/pantry/commit/86ca4e3)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **zrok**: build with cgo again; it uses go-sqlite3 ([58b31f5](https://github.com/pantry-pm/pantry/commit/58b31f5)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **systemd**: build without the boot loader, ukify and tests ([a777f59](https://github.com/pantry-pm/pantry/commit/a777f59)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **zrok**: build with go 1.26 and node 22, as zrok 2 does ([3240317](https://github.com/pantry-pm/pantry/commit/3240317)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: build zrok from its recipe; xpra needs libatspi on linux ([385bd44](https://github.com/pantry-pm/pantry/commit/385bd44)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **webkitgtk**: guard 2.54.3's buffer-format row on libdrm, as its definition is ([7234e4e](https://github.com/pantry-pm/pantry/commit/7234e4e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: xpra's real release tags, and a static zrok ([7d1d1df](https://github.com/pantry-pm/pantry/commit/7d1d1df)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recovery**: a release excluded from publication is never owed ([d768eb9](https://github.com/pantry-pm/pantry/commit/d768eb9)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: grpc builds protobuf in-tree on linux; mupdf docs and systemd 262 ([f879e32](https://github.com/pantry-pm/pantry/commit/f879e32)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **libvips**: accept gcc 15 again; the =15.2.0 pin is in the runtime closure ([5a1e132](https://github.com/pantry-pm/pantry/commit/5a1e132)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: libvips back on gcc 14, webkitgtk with its bundled sysprof-capture ([2cc1467](https://github.com/pantry-pm/pantry/commit/2cc1467)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **rust**: restore the environment, build tools and extra tools the port lost ([a38527b](https://github.com/pantry-pm/pantry/commit/a38527b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: match swift's and pulumi's programs to their releases, and let rust build on darwin ([2a73788](https://github.com/pantry-pm/pantry/commit/2a73788)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: build webkitgtk with unifdef, and libvips without introspection ([bc9c96c](https://github.com/pantry-pm/pantry/commit/bc9c96c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: repair ten packages the stuck catalog requests still owe ([5b9e711](https://github.com/pantry-pm/pantry/commit/5b9e711)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recipes**: repair pnpm 12.24, casdoor, lxml, libvips and foundry ([4556d0b](https://github.com/pantry-pm/pantry/commit/4556d0b)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **buildkit**: keep a recipe's own CPATH when dependency headers replace it ([41c9dee](https://github.com/pantry-pm/pantry/commit/41c9dee)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **projen**: install with npm and node 22.13, as upstream now requires ([e99e4b7](https://github.com/pantry-pm/pantry/commit/e99e4b7)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **coder**: build without Go's VCS stamping, which failed on darwin ([fc9d063](https://github.com/pantry-pm/pantry/commit/fc9d063)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recovery**: find a package's metadata by its domain, past version sentinels ([c5d29d8](https://github.com/pantry-pm/pantry/commit/c5d29d8)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **recovery**: owe what a stopped job was given, and stop owing what the registry serves ([f15e46e](https://github.com/pantry-pm/pantry/commit/f15e46e)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **build**: report packages a stopped run never started as unpublished ([ca69320](https://github.com/pantry-pm/pantry/commit/ca69320)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 📝 Documentation
+
+- cite stacks 0.75.683, 90 packages to Pantry in 16 seconds ([4f3070d](https://github.com/pantry-pm/pantry/commit/4f3070d)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## ✅ Tests
+
+- type the routing matrix's long field ([8fd50e3](https://github.com/pantry-pm/pantry/commit/8fd50e3)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **ts-pantry**: check revised versions are published, not that they are newest ([07bed52](https://github.com/pantry-pm/pantry/commit/07bed52)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 💚 Continuous Integration
+
+- give darwin source legs a per-package build cap that fits their job ([8c0b5bf](https://github.com/pantry-pm/pantry/commit/8c0b5bf)) _(by Chris <chrisbreuer93@gmail.com>)_
+- build darwin source legs on hosted macos-15 by default ([f0bb2cd](https://github.com/pantry-pm/pantry/commit/f0bb2cd)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **update-packages**: hand an update to a fresh run when main moves ([8f1189c](https://github.com/pantry-pm/pantry/commit/8f1189c)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **update-packages**: schedule the fallback sweep at :23, not on the hour ([a6bc921](https://github.com/pantry-pm/pantry/commit/a6bc921)) _(by Chris <chrisbreuer93@gmail.com>)_
+
+## 🔧 Chores
+
+- release v0.11.232 ([759259d](https://github.com/pantry-pm/pantry/commit/759259d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **tea**: exclude tea.xyz from publication; it needs deno 1.x ([40a8fc8](https://github.com/pantry-pm/pantry/commit/40a8fc8)) _(by Chris <chrisbreuer93@gmail.com>)_
+- update IINA, LLaMA.cpp, Stats, vim, zig ([2e86f04](https://github.com/pantry-pm/pantry/commit/2e86f04)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.552 ([65e2b06](https://github.com/pantry-pm/pantry/commit/65e2b06)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.551 ([f249c5d](https://github.com/pantry-pm/pantry/commit/f249c5d)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LocalAI, memcached ([b5dbe9b](https://github.com/pantry-pm/pantry/commit/b5dbe9b)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update aux4, craft, LLaMA.cpp, Telegram, vim ([33d5477](https://github.com/pantry-pm/pantry/commit/33d5477)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp, projen, vim, zig ([0ffb935](https://github.com/pantry-pm/pantry/commit/0ffb935)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp, mupdf, railway, sing-box, tox ([97f6e12](https://github.com/pantry-pm/pantry/commit/97f6e12)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, Cursor, LLaMA.cpp, ollama, Ollama, rust, virtualenv, zig ([4bc702e](https://github.com/pantry-pm/pantry/commit/4bc702e)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.548 ([fd7d9b7](https://github.com/pantry-pm/pantry/commit/fd7d9b7)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update appium, Brave Browser, casdoor, CLIProxyAPI, d2, LLaMA.cpp, mole, projen, railway, rucio-client, vips, zig ([1aa0bde](https://github.com/pantry-pm/pantry/commit/1aa0bde)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update package metadata ([139c0e9](https://github.com/pantry-pm/pantry/commit/139c0e9)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.547 ([21bb370](https://github.com/pantry-pm/pantry/commit/21bb370)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp, sing-box ([c9df492](https://github.com/pantry-pm/pantry/commit/c9df492)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, browser-use, circleci, CLIProxyAPI, fly, GitHub Desktop, huggingface/cli, Karabiner-Elements, koyeb, LLaMA.cpp, opa, openapi-generator, pnp, projen, railway, Raycast, tesseract, vale, zig ([257a233](https://github.com/pantry-pm/pantry/commit/257a233)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, buddy, CLIProxyAPI, doctl, LLaMA.cpp, mz, oc, oh-my-posh, opencode.ai, projen, upx, valkey, zig ([e087c28](https://github.com/pantry-pm/pantry/commit/e087c28)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.545 ([f74f601](https://github.com/pantry-pm/pantry/commit/f74f601)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update package metadata ([48bca57](https://github.com/pantry-pm/pantry/commit/48bca57)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update 1Password, ansible, apko, appium, Arc, argo-cd, argo-workflows, atlantis, atlas, babashka, biome, Bitwarden, Brave Browser, browser-use, Bruno, buddy, bun, bun-profile, bw, bytebase, carapace, casdoor, cfssl, chezmoi, chrome-for-testing, circleci, Claude Desktop, claude-code, CleanShot X, CLIProxyAPI, cmake, cnquery, code-server, coder, codex, Codex, composer, craft, cue, Cursor, cython, dagger, dart, DBeaver, depot, Dia, doctl, dozzle, dtsx-native, duckdb, eksctl, Element, encore, eol, erlang, etcd, exr, ffmpeg, Figma, Firefox, flipt, fluentci, flutter, flux, fly, freetds, fx, geos-config, gh, git-town, GitHub Desktop, goreleaser, grpc, harlequin.sh, hasura, Hidden Bar, hugo, infracost, Insomnia, ipfs, iroh, iTerm2, Jenkins X, jumppad, kubectl-cnpg, lavinmq, libcxx.llvm, libffi, libomp, LLaMA.cpp, llm, llvm, LocalAI, mailpit, meilisearch, mise, mole, mongosh, moon, mvn, mz, nginx, Notion, npmjs, oh-my-posh, ollama, Ollama, openbao, opencode.ai, openjdk, openresty, opensearch, oras, packer, pcap-config, perf, php, pixi, pkgx, pkl-lang, pnp, podman, poetry, postgresql, projen, pscale, pulumi, pyyaml, railway, Raycast, Rectangle, redis, rubocop, ruby-lang, rubygems, rucio-client, sbt, scw, SeaweedFS, Signal, soliditylang, squawk, Stats, steampipe, stripe, swift, symfony, talosctl, tart, tea/cli, terragrunt, tofu, tox, traefik, vale, valhalla, valkey, vcluster, velero, vim, virtualenv, Visual Studio Code, Warp, webkitgtk, werf, xcodegen, xmlwf, yarn, yt-dlp, Zed, zig, zookeeper, zrok ([4c59e0c](https://github.com/pantry-pm/pantry/commit/4c59e0c)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.230...v0.11.231)
 
 ## 🐛 Bug Fixes
