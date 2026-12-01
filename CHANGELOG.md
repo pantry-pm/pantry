@@ -1,3 +1,17 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.233...v0.11.234)
+
+## 🐛 Bug Fixes
+
+- **lockfile**: record foreign-platform transitive closures when writing pantry.lock ([6e9fb99](https://github.com/pantry-pm/pantry/commit/6e9fb99)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#287](https://github.com/pantry-pm/pantry/issues/287), [stacksjs/stacks#3062](https://github.com/stacksjs/stacks/issues/3062))
+
+## 🔧 Chores
+
+- release v0.11.234 ([dc3ab81](https://github.com/pantry-pm/pantry/commit/dc3ab81)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.232...v0.11.233)
 
 ## 🐛 Bug Fixes

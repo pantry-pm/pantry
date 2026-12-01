@@ -1,6 +1,6 @@
 {
   "name": "pantry-zig",
-  "version": "0.11.233",
+  "version": "0.11.234",
   "description": "Pantry package manager - Zig implementation",
   "dependencies": {
     "zig-config": {
