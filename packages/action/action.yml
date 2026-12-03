@@ -277,6 +277,10 @@ inputs:
     description: Optional comma-separated target platform(s) (e.g. darwin-arm64). Auto-detected from .app architectures for .dmg/.app artifacts.
     required: false
     default: ''
+  release-source-revision:
+    description: Full commit SHA the release artifacts were built from, recorded in the release manifest and the Pantry and App Store receipts. Defaults to the commit the workflow run started on; set it when publishing artifacts built by an earlier run.
+    required: false
+    default: ''
 
 outputs:
   pantry-path:

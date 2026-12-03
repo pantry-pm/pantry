@@ -60,6 +60,7 @@ export interface ActionInputs {
   releasePantryArtifact: string
   releasePantryVersion: string
   releasePantryPlatform: string
+  releaseSourceRevision: string
   appleSigning: boolean
   appleSigningApplicationCertificate: string
   appleSigningInstallerCertificate: string

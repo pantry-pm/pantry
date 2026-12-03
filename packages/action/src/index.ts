@@ -1,5 +1,6 @@
 import type { ActionInputs, Platform } from './types'
 import { boolInput } from './bool-input'
+import { resolveReleaseSourceRevision } from './release-source-revision'
 import { preferArchivedReleaseAssets, rawAssetNamesForArchives, resolveReleaseFilePatterns } from './release-assets'
 import { normalizeReleaseMakeLatest, resolveSemanticMakeLatest } from './release-latest'
 import { installBootstrap } from './bootstrap'
@@ -780,6 +781,7 @@ export async function run(): Promise<void> {
       releasePantryArtifact: core.getInput('release-pantry-artifact') || '',
       releasePantryVersion: core.getInput('release-pantry-version') || '',
       releasePantryPlatform: core.getInput('release-pantry-platform') || '',
+      releaseSourceRevision: resolveReleaseSourceRevision(core.getInput('release-source-revision') || ''),
       appleSigning: boolInput('apple-signing', false),
       appleSigningApplicationCertificate: core.getInput('apple-signing-application-certificate') || process.env.APPLE_APPLICATION_CERTIFICATE || '',
       appleSigningInstallerCertificate: core.getInput('apple-signing-installer-certificate') || process.env.APPLE_INSTALLER_CERTIFICATE || '',
@@ -1678,7 +1680,7 @@ async function runReleaseTargets(options: {
         bundleId: inputs.releaseAppStoreBundleId || undefined,
         version: inputs.releaseAppStoreVersion || undefined,
         buildNumber: inputs.releaseAppStoreBuildNumber || undefined,
-        sourceRevision: process.env.GITHUB_SHA || undefined,
+        sourceRevision: inputs.releaseSourceRevision || undefined,
         apiKeyId: inputs.releaseAppStoreApiKeyId,
         issuerId: inputs.releaseAppStoreIssuerId,
         privateKey: inputs.releaseAppStorePrivateKey,
@@ -1762,7 +1764,7 @@ async function runReleaseTargets(options: {
         registryUrl: inputs.registryUrl,
         token: inputs.token || process.env.PANTRY_TOKEN || undefined,
         outputDirectory: releaseDirectory,
-        sourceRevision: process.env.GITHUB_SHA || undefined,
+        sourceRevision: inputs.releaseSourceRevision || undefined,
         dryRun: inputs.releaseDryRun,
       })
       receiptFiles.push(result.receipt)
@@ -1843,7 +1845,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   const manifest = createReleaseManifest({
     repository: `${owner}/${repo}`,
     tag,
-    commit: process.env.GITHUB_SHA || '',
+    commit: inputs.releaseSourceRevision,
     files: releaseFiles,
   })
   writeReleaseManifest(manifestPath, manifest)
