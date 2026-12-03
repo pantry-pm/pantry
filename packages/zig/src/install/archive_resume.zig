@@ -216,7 +216,8 @@ fn verify(file: std.Io.File, identity: Identity, data_offset: u64) !void {
 }
 
 fn publish(file: std.Io.File, identity: Identity, destination: []const u8) !void {
-    try verify(file, identity, header_size);
+    const stat = try file.stat(io.io);
+    if (stat.size != header_size + identity.size) return error.IncompleteDownload;
     const output = try io.cwd().createFile(io.io, destination, .{});
     errdefer {
         const previous = io.getIo().swapCancelProtection(.blocked);
@@ -224,14 +225,21 @@ fn publish(file: std.Io.File, identity: Identity, destination: []const u8) !void
         io.deleteFile(destination) catch {};
     }
     defer output.close(io.io);
+    // Stream-copy and hash in a single pass instead of reading the full archive
+    // twice from disk; errdefer deletes `destination` on checksum mismatch.
+    var hash = std.crypto.hash.sha2.Sha256.init(.{});
     var buffer: [65536]u8 = undefined;
     var offset: u64 = 0;
     while (offset < identity.size) {
         const length = try file.readPositionalAll(io.io, buffer[0..@intCast(@min(buffer.len, identity.size - offset))], header_size + offset);
         if (length == 0) return error.IncompleteDownload;
+        hash.update(buffer[0..length]);
         try output.writePositionalAll(io.io, buffer[0..length], offset);
         offset += length;
     }
+    var digest: [32]u8 = undefined;
+    hash.final(&digest);
+    if (!std.mem.eql(u8, &digest, &identity.sha256)) return error.ChecksumMismatch;
 }
 
 const Entry = struct { directory: std.Io.Dir, file: std.Io.File, key: []const u8 };

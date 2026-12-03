@@ -25,6 +25,29 @@ pub fn fixMacOSLibraryPaths(
     return fixMacOSLibraryPathsInTree(allocator, binary_path, lib_dir, null);
 }
 
+/// Fast 4-byte Mach-O / Fat binary magic check. Avoids spawning `otool` or
+/// `codesign` on shell/python/perl/ruby scripts and text files in bin/ & sbin/.
+fn isMachOFile(path: []const u8) bool {
+    const file = io_helper.openFileAbsolute(path, .{}) catch return false;
+    defer io_helper.closeFile(file);
+    var magic: [4]u8 = undefined;
+    const n = file.readPositionalAll(io_helper.io, &magic, 0) catch return false;
+    if (n < 4) return false;
+    const be = std.mem.readInt(u32, &magic, .big);
+    return switch (be) {
+        0xFEEDFACE, // MH_MAGIC
+        0xFEEDFACF, // MH_MAGIC_64
+        0xCEFAEDFE, // MH_CIGAM
+        0xCFFAEDFE, // MH_CIGAM_64
+        0xCAFEBABE, // FAT_MAGIC
+        0xBEBAFECA, // FAT_CIGAM
+        0xCAFEBABF, // FAT_MAGIC_64
+        0xBFBAFECA, // FAT_CIGAM_64
+        => true,
+        else => false,
+    };
+}
+
 /// `fixMacOSLibraryPaths`, writing a reference to a library inside
 /// `tree_root` as `@loader_path/<relative path>` rather than the absolute path
 /// the tree was installed through. An absolute reference breaks the moment
@@ -37,12 +60,23 @@ pub fn fixMacOSLibraryPathsInTree(
     lib_dir: []const u8,
     tree_root: ?[]const u8,
 ) !void {
+    _ = try fixMacOSLibraryPathsInTreeEx(allocator, binary_path, lib_dir, tree_root, null);
+}
+
+fn fixMacOSLibraryPathsInTreeEx(
+    allocator: std.mem.Allocator,
+    binary_path: []const u8,
+    lib_dir: []const u8,
+    tree_root: ?[]const u8,
+    dylib_index: ?*DylibIndex,
+) !bool {
     const builtin = @import("builtin");
 
     // Only run on macOS
     if (builtin.os.tag != .macos) {
-        return;
+        return false;
     }
+    if (!isMachOFile(binary_path)) return false;
 
     // Use otool to get current library dependencies
     const otool_result = io_helper.childRun(allocator, &[_][]const u8{
@@ -51,14 +85,14 @@ pub fn fixMacOSLibraryPathsInTree(
         binary_path,
     }) catch {
         // Not a Mach-O binary or otool failed - just return
-        return;
+        return false;
     };
     defer allocator.free(otool_result.stdout);
     defer allocator.free(otool_result.stderr);
 
     if (otool_result.term.exited != 0) {
         // Not a Mach-O binary or otool failed
-        return;
+        return false;
     }
 
     // Collect dependencies that need fixing: both @rpath/ and hardcoded absolute paths
@@ -127,81 +161,69 @@ pub fn fixMacOSLibraryPathsInTree(
         }
     }
 
-    // Fix each dependency
+    // Collect all (-change old new) rewrites and apply them in ONE
+    // install_name_tool invocation per binary instead of N separate spawns.
+    var argv = std.ArrayList([]const u8).empty;
+    defer argv.deinit(allocator);
+    var owned_new_refs = std.ArrayList([]const u8).empty;
+    defer {
+        for (owned_new_refs.items) |s| allocator.free(s);
+        owned_new_refs.deinit(allocator);
+    }
+
     for (deps_to_fix.items) |dep| {
         // Build absolute path using stack buffer: lib_dir/libfoo.dylib
         var abs_buf: [std.fs.max_path_bytes]u8 = undefined;
         const absolute_lib_path = std.fmt.bufPrint(&abs_buf, "{s}/{s}", .{ lib_dir, dep.lib_name }) catch continue;
 
-        // Resolve the rewrite target. Prefer a copy in our own lib dir; if it's
-        // not there (e.g. a binary built on a Homebrew box that hardcodes
-        // /opt/homebrew/opt/openssl@3/lib/libssl.3.dylib, which lives in a
-        // SEPARATE pantry package), search the other installed packages for a
-        // dylib of the same name. Without this, eza's bundled libssh2 keeps the
-        // Homebrew path and dyld can't load it.
         var xpkg_buf: [std.fs.max_path_bytes]u8 = undefined;
         const target = blk: {
             if (io_helper.accessAbsolute(absolute_lib_path, .{})) |_| {
                 break :blk @as([]const u8, absolute_lib_path);
             } else |_| {}
-            // pkgx-layout artifacts name their dependencies by registry path,
-            // `@rpath/sourceware.org/bzip2/v1.0.8/lib/libbz2.1.0.8.dylib`, which
-            // resolves against the root the packages are installed under. A
-            // project install (`<proj>/pantry/<domain>/v<ver>`) has no
-            // `/packages/` segment for the search below to anchor on, so
-            // xorriso's darwin build installed and then could not load libbz2.
             if (std.mem.startsWith(u8, dep.original_ref, "@rpath/")) {
                 const rel = dep.original_ref["@rpath/".len..];
                 if (findRpathRefInAncestors(lib_dir, rel, &xpkg_buf)) |p| break :blk p;
-                // The reference pins the exact version the artifact was built
-                // against, and the dependency's constraint is usually a range:
-                // php.net 8.5.8 links `sourceware.org/libffi/v3.6.0/lib/
-                // libffi.8.dylib`, declares `libffi>=3.4.7`, and gets 3.8.0, so
-                // php could not start. The same soname under the same major is
-                // the same ABI, and `v<major>` is the link pantry keeps to the
-                // installed release of that major.
                 var major_buf: [std.fs.max_path_bytes]u8 = undefined;
                 if (majorVersionRef(rel, &major_buf)) |major_rel| {
                     if (findRpathRefInAncestors(lib_dir, major_rel, &xpkg_buf)) |p| break :blk p;
                 }
             }
-            if (findDylibInPackages(allocator, lib_dir, dep.lib_name, &xpkg_buf)) |p| break :blk p;
+            if (dylib_index) |idx| {
+                if (idx.lookup(dep.lib_name)) |p| break :blk p;
+            } else {
+                if (findDylibInPackages(allocator, lib_dir, dep.lib_name, &xpkg_buf)) |p| break :blk p;
+            }
             // Nowhere to point it — leave the reference as-is.
             continue;
         };
 
-        // An `@rpath/` reference stays one when the target is another installed
-        // package: `@rpath/<domain>/v<major>/lib/<name>`, through the major link
-        // pantry keeps, resolved by the artifact's own `@loader_path/../../..`
-        // rpath. The `@loader_path/../../../harfbuzz.org/v14.6.0/...` it used
-        // to become is longer than the reference it replaces, and a dylib
-        // linked without header padding has no room for it: install_name_tool
-        // refused, the error was ignored, and ffmpeg's libavfilter kept looking
-        // for `harfbuzz.org/v8`, which the registry no longer has.
         var rpath_buf: [std.fs.max_path_bytes]u8 = undefined;
         var ref_buf: [std.fs.max_path_bytes]u8 = undefined;
-        // A package's own libraries move with its binaries. A registry rpath
-        // assumes a shared root that a mirrored artifact may not name: Java's
-        // rpath reaches global/, while Pantry installs into global/packages/.
-        // Keep those references local before considering cross-package rpaths.
         const own_root = std.fs.path.dirname(lib_dir) orelse lib_dir;
         const own_ref = loaderRelativeRef(allocator, own_root, target, binary_path, &ref_buf);
         const rpath_ref: ?[]const u8 = if (own_ref == null and std.mem.startsWith(u8, dep.original_ref, "@rpath/")) packagesRpathRef(target, &rpath_buf) else null;
         const new_ref = own_ref orelse rpath_ref orelse (loaderRelativeRef(allocator, tree_root, target, binary_path, &ref_buf) orelse target);
         if (std.mem.eql(u8, new_ref, dep.original_ref)) continue;
 
-        // Fix the library path using install_name_tool
-        const fix_result = try io_helper.childRun(allocator, &[_][]const u8{
-            "install_name_tool",
-            "-change",
-            dep.original_ref,
-            new_ref,
-            binary_path,
-        });
-        defer allocator.free(fix_result.stdout);
-        defer allocator.free(fix_result.stderr);
-        if (fix_result.term != .exited or fix_result.term.exited != 0) return error.MacOSLibraryDependencyFixFailed;
+        if (argv.items.len == 0) {
+            try argv.append(allocator, "install_name_tool");
+        }
+        const owned_new = try allocator.dupe(u8, new_ref);
+        try owned_new_refs.append(allocator, owned_new);
+        try argv.append(allocator, "-change");
+        try argv.append(allocator, dep.original_ref);
+        try argv.append(allocator, owned_new);
     }
+
+    if (argv.items.len == 0) return false;
+    try argv.append(allocator, binary_path);
+
+    const fix_result = try io_helper.childRun(allocator, argv.items);
+    defer allocator.free(fix_result.stdout);
+    defer allocator.free(fix_result.stderr);
+    if (fix_result.term != .exited or fix_result.term.exited != 0) return error.MacOSLibraryDependencyFixFailed;
+    return true;
 }
 
 /// `@rpath/<domain>/v<major>/<rest>` for a library under a `/packages/` root,
@@ -424,6 +446,77 @@ pub fn majorVersionRef(rel: []const u8, out: []u8) ?[]const u8 {
     return null;
 }
 
+/// Lazy basename -> absolute path index for `<packages-root>/**/lib/*.dylib`.
+/// Built once on first cross-package lookup per `fixDirectoryLibraryPathsInTree`
+/// call, avoiding O(N^2) recursive filesystem walks across every binary & dylib.
+const DylibIndex = struct {
+    allocator: std.mem.Allocator,
+    lib_dir: []const u8,
+    populated: bool = false,
+    entries: std.StringHashMap([]const u8),
+
+    fn init(allocator: std.mem.Allocator, lib_dir: []const u8) DylibIndex {
+        return .{
+            .allocator = allocator,
+            .lib_dir = lib_dir,
+            .entries = std.StringHashMap([]const u8).init(allocator),
+        };
+    }
+
+    fn deinit(self: *DylibIndex) void {
+        var it = self.entries.iterator();
+        while (it.next()) |e| {
+            self.allocator.free(e.key_ptr.*);
+            self.allocator.free(e.value_ptr.*);
+        }
+        self.entries.deinit();
+    }
+
+    fn lookup(self: *DylibIndex, basename: []const u8) ?[]const u8 {
+        if (!self.populated) {
+            self.populated = true;
+            const marker = "/packages/";
+            if (std.mem.lastIndexOf(u8, self.lib_dir, marker)) |idx| {
+                const packages_root = self.lib_dir[0 .. idx + marker.len - 1];
+                self.scan(packages_root, 0);
+            }
+        }
+        return self.entries.get(basename);
+    }
+
+    fn scan(self: *DylibIndex, dir_path: []const u8, depth: usize) void {
+        if (depth > 4) return;
+        var dir = io_helper.openDirAbsoluteForIteration(dir_path) catch return;
+        defer dir.close();
+        var it = dir.iterate();
+        while (it.next() catch null) |entry| {
+            if (entry.name.len > 0 and entry.name[0] == '.') continue;
+            if (entry.kind != .directory) continue;
+            const child = std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ dir_path, entry.name }) catch continue;
+            defer self.allocator.free(child);
+            if (std.mem.eql(u8, entry.name, "lib")) {
+                var libd = io_helper.openDirAbsoluteForIteration(child) catch continue;
+                defer libd.close();
+                var lit = libd.iterate();
+                while (lit.next() catch null) |le| {
+                    if (!std.mem.endsWith(u8, le.name, ".dylib")) continue;
+                    if (self.entries.contains(le.name)) continue;
+                    const key = self.allocator.dupe(u8, le.name) catch continue;
+                    const val = std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ child, le.name }) catch {
+                        self.allocator.free(key);
+                        continue;
+                    };
+                    self.entries.put(key, val) catch {
+                        self.allocator.free(key);
+                        self.allocator.free(val);
+                    };
+                }
+            }
+            self.scan(child, depth + 1);
+        }
+    }
+};
+
 /// Given a package's lib dir (`<...>/packages/<domain>/v<ver>/lib`), locate a
 /// dylib named `basename` provided by ANY other installed package, returning its
 /// absolute path written into `out`. Used to repoint hardcoded Homebrew/abs
@@ -473,37 +566,47 @@ fn addRpathEntries(
     const builtin = @import("builtin");
     if (builtin.os.tag != .macos) return;
 
-    // Resolve the canonical user-level global dir so dynamic libs in
-    // `<global>/packages/<dep>/v<ver>/lib` (openssl.org, nodejs.org, etc.)
-    // remain reachable from a freshly installed binary's rpath.
     const global = try Paths.globalDir(allocator);
     defer allocator.free(global);
-    try addRpathEntriesWithGlobal(allocator, binary_path, package_dir, global);
+    _ = try addRpathEntriesWithGlobal(allocator, binary_path, package_dir, global);
 }
 
-fn addRpathEntriesWithGlobal(allocator: std.mem.Allocator, binary_path: []const u8, package_dir: []const u8, global: []const u8) !void {
+fn addRpathEntriesWithGlobal(allocator: std.mem.Allocator, binary_path: []const u8, package_dir: []const u8, global: []const u8) !bool {
+    if (!isMachOFile(binary_path)) return false;
     var rp_buf1: [std.fs.max_path_bytes]u8 = undefined;
-    const pkg_lib = std.fmt.bufPrint(&rp_buf1, "{s}/lib", .{package_dir}) catch return;
-    const rp1 = originRelativeDir(allocator, "@loader_path", binary_path, pkg_lib) orelse return;
+    const pkg_lib = std.fmt.bufPrint(&rp_buf1, "{s}/lib", .{package_dir}) catch return false;
+    const rp1 = originRelativeDir(allocator, "@loader_path", binary_path, pkg_lib) orelse return false;
     defer allocator.free(rp1);
     var rp_buf2: [std.fs.max_path_bytes]u8 = undefined;
-    const rp2 = std.fmt.bufPrint(&rp_buf2, "{s}", .{global}) catch return;
+    const rp2 = std.fmt.bufPrint(&rp_buf2, "{s}", .{global}) catch return false;
     const rpath_entries = [_][]const u8{ rp1, rp2 };
 
+    var modified = false;
+    var cached_otool_stdout: ?[]u8 = null;
+    defer if (cached_otool_stdout) |buf| allocator.free(buf);
+
     for (rpath_entries) |rpath| {
-        // Re-read after each actual edit: a required package-local path can
-        // make a second, global path unnecessary. Never consume header space
-        // for paths that cannot resolve an outstanding dependency.
-        const commands = try io_helper.childRun(allocator, &.{ "otool", "-l", binary_path });
-        defer allocator.free(commands.stdout);
-        defer allocator.free(commands.stderr);
-        if (commands.term != .exited or commands.term.exited != 0) return;
-        if (!hasRpathDependencies(commands.stdout)) return;
-        if (!try rpathNeeded(allocator, commands.stdout, binary_path, rpath)) continue;
-        const coverage = rpathArchitectureCoverage(commands.stdout, rpath);
+        // Reuse the previous `otool -l` output when the prior candidate made
+        // no edit; only re-run `otool -l` after an actual mutation.
+        if (cached_otool_stdout == null) {
+            const commands = try io_helper.childRun(allocator, &.{ "otool", "-l", binary_path });
+            defer allocator.free(commands.stderr);
+            if (commands.term != .exited or commands.term.exited != 0) {
+                allocator.free(commands.stdout);
+                return modified;
+            }
+            cached_otool_stdout = commands.stdout;
+        }
+        const otool_out = cached_otool_stdout.?;
+        if (!hasRpathDependencies(otool_out)) return modified;
+        if (!try rpathNeeded(allocator, otool_out, binary_path, rpath)) continue;
+        const coverage = rpathArchitectureCoverage(otool_out, rpath);
         if (coverage.architectures > 0 and coverage.matching == coverage.architectures) continue;
         if (coverage.matching > 0) {
             try addRpathToMissingArchitectures(allocator, binary_path, rpath);
+            modified = true;
+            allocator.free(otool_out);
+            cached_otool_stdout = null;
             continue;
         }
         const result = try io_helper.childRun(allocator, &.{ "install_name_tool", "-add_rpath", rpath, binary_path });
@@ -514,7 +617,11 @@ fn addRpathEntriesWithGlobal(allocator: std.mem.Allocator, binary_path: []const 
             if (@import("builtin").is_test) std.debug.print("RPATH {s}: {s}\n", .{ rpath, result.stderr });
             return error.MacOSLibraryRpathFixFailed;
         }
+        modified = true;
+        allocator.free(otool_out);
+        cached_otool_stdout = null;
     }
+    return modified;
 }
 
 fn rpathLibraryExists(allocator: std.mem.Allocator, binary_path: []const u8, rpath: []const u8, reference: []const u8, executable: bool) !bool {
@@ -833,27 +940,30 @@ test "library normalization RPATH inspection requires each universal slice" {
     try std.testing.expect(hasRpathDependencies("cmd LC_LOAD_WEAK_DYLIB\nname @rpath/libprobe.dylib (offset 24)\n"));
 }
 
-/// Normalize a proven package-store identity or a hardcoded build path.
+const DylibIdStatus = enum { not_macho, unchanged, modified };
+
 fn fixDylibInstallName(
     allocator: std.mem.Allocator,
     dylib_path: []const u8,
     lib_dir: []const u8,
 ) !bool {
-    const builtin = @import("builtin");
-    if (builtin.os.tag != .macos) return false;
+    return (try fixDylibInstallNameStatus(allocator, dylib_path, lib_dir)) != .not_macho;
+}
 
-    // Use otool -D to get the install name
-    const otool_result = try io_helper.childRun(allocator, &[_][]const u8{
-        "otool", "-D", dylib_path,
-    });
+/// Normalize a proven package-store identity or a hardcoded build path.
+fn fixDylibInstallNameStatus(
+    allocator: std.mem.Allocator,
+    dylib_path: []const u8,
+    lib_dir: []const u8,
+) !DylibIdStatus {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .macos) return .not_macho;
+    if (!isMachOFile(dylib_path)) return .not_macho;
+    const otool_result = io_helper.childRun(allocator, &.{ "otool", "-D", dylib_path }) catch return .not_macho;
     defer allocator.free(otool_result.stdout);
     defer allocator.free(otool_result.stderr);
+    if (otool_result.term != .exited or otool_result.term.exited != 0) return .not_macho;
 
-    if (otool_result.term != .exited or otool_result.term.exited != 0) return false;
-
-    // Universal images report one header and ID per architecture. Only rewrite
-    // when every slice agrees on the same proven identity; -id changes all of
-    // them, so checking just the first could overwrite a different slice's ID.
     const Identity = enum { rpath, absolute };
     var identity: ?Identity = null;
     var needs_change = false;
@@ -868,44 +978,41 @@ fn fixDylibInstallName(
         found_id = true;
         const proposed: Identity = if (std.mem.startsWith(u8, install_name, "@rpath/")) blk: {
             if (std.mem.eql(u8, install_name, rpath_id)) break :blk .rpath;
-            // A compiler supplies its runtime's directory to the linker. An ID
-            // rooted at the package store repeats that store beneath it.
             var resolved_buf: [std.fs.max_path_bytes]u8 = undefined;
-            const resolved = findRpathRefInAncestors(lib_dir, install_name["@rpath/".len..], &resolved_buf) orelse return true;
+            const resolved = findRpathRefInAncestors(lib_dir, install_name["@rpath/".len..], &resolved_buf) orelse return .unchanged;
             const actual = try io_helper.realpathAlloc(allocator, dylib_path);
             defer allocator.free(actual);
             const target = try io_helper.realpathAlloc(allocator, resolved);
             defer allocator.free(target);
-            if (!std.mem.eql(u8, actual, target)) return true;
+            if (!std.mem.eql(u8, actual, target)) return .unchanged;
             break :blk .rpath;
         } else blk: {
-            if (install_name.len == 0 or install_name[0] != '/') return true;
+            if (install_name.len == 0 or install_name[0] != '/') return .unchanged;
             for ([_][]const u8{ "/usr/lib/", "/System/Library/", "/Library/Apple/" }) |prefix| {
-                if (std.mem.startsWith(u8, install_name, prefix)) return true;
+                if (std.mem.startsWith(u8, install_name, prefix)) return .unchanged;
             }
             if (absolute_id) |previous| {
-                if (!std.mem.eql(u8, previous, install_name)) return true;
+                if (!std.mem.eql(u8, previous, install_name)) return .unchanged;
             } else absolute_id = install_name;
             break :blk .absolute;
         };
         if (identity) |previous| {
-            if (previous != proposed) return true;
+            if (previous != proposed) return .unchanged;
         } else identity = proposed;
         const desired = if (proposed == .rpath) rpath_id else dylib_path;
         needs_change = needs_change or !std.mem.eql(u8, install_name, desired);
     }
-    if (!found_id) return false;
-    if (!needs_change) return true;
+    if (!found_id) return .not_macho;
+    if (!needs_change) return .unchanged;
     const new_id = if (identity.? == .rpath) rpath_id else dylib_path;
 
-    // Fix the install name
     const result = try io_helper.childRun(allocator, &[_][]const u8{
         "install_name_tool", "-id", new_id, dylib_path,
     });
     defer allocator.free(result.stdout);
     defer allocator.free(result.stderr);
     if (result.term != .exited or result.term.exited != 0) return error.MacOSLibraryIdentityFixFailed;
-    return true;
+    return .modified;
 }
 
 fn fixMacOSLibraryDirectory(
@@ -914,6 +1021,8 @@ fn fixMacOSLibraryDirectory(
     lib_dir: []const u8,
     package_dir: []const u8,
     tree_root: []const u8,
+    global: []const u8,
+    dylib_index: *DylibIndex,
 ) !void {
     const metadata = try io_helper.cwd().statFile(io_helper.io, directory, .{ .follow_symlinks = false });
     if (metadata.kind != .directory) return;
@@ -924,12 +1033,16 @@ fn fixMacOSLibraryDirectory(
         const path = try std.fs.path.join(allocator, &.{ directory, entry.name });
         defer allocator.free(path);
         if (entry.kind == .directory and !std.mem.endsWith(u8, entry.name, ".app")) {
-            try fixMacOSLibraryDirectory(allocator, path, lib_dir, package_dir, tree_root);
+            try fixMacOSLibraryDirectory(allocator, path, lib_dir, package_dir, tree_root, global, dylib_index);
         } else if (entry.kind == .file and std.mem.endsWith(u8, entry.name, ".dylib")) {
-            if (!try fixDylibInstallName(allocator, path, lib_dir)) continue;
-            try fixMacOSLibraryPathsInTree(allocator, path, lib_dir, tree_root);
-            try addRpathEntries(allocator, path, package_dir);
-            try resignAdHoc(allocator, path);
+            const id_status = try fixDylibInstallNameStatus(allocator, path, lib_dir);
+            if (id_status == .not_macho) continue;
+            const deps_modified = try fixMacOSLibraryPathsInTreeEx(allocator, path, lib_dir, tree_root, dylib_index);
+            const rpath_modified = try addRpathEntriesWithGlobal(allocator, path, package_dir, global);
+            // Only ad-hoc re-sign when install_name_tool actually modified load commands.
+            if (id_status == .modified or deps_modified or rpath_modified) {
+                try resignAdHoc(allocator, path);
+            }
         }
     }
 }
@@ -1057,21 +1170,15 @@ pub fn fixDirectoryLibraryPathsInTree(
     };
     if (lib_metadata.kind != .directory) return;
 
-    // Compiler runtimes and other libraries can live below lib/. Each real
-    // image is normalized and signed before a successful install is recorded.
-    try fixMacOSLibraryDirectory(allocator, lib_dir, lib_dir, package_dir, tree_root orelse package_dir);
+    const global = try Paths.globalDir(allocator);
+    defer allocator.free(global);
+    var dylib_index = DylibIndex.init(allocator, lib_dir);
+    defer dylib_index.deinit();
 
-    // Fix binaries in bin/ directory. A missing bin/ (library-only packages like
-    // zlib.net, openssl.org, libexpat) must NOT abort: the rpath rewrites above
-    // already invalidated the dylib signatures, so we have to fall through to the
-    // re-sign step below. Using `catch return` here meant those dylibs were left
-    // with broken ad-hoc signatures, and on Apple Silicon dyld then SIGKILLs any
-    // binary that loads them (git, codex, …).
-    //
-    // sbin/ holds daemons (php-fpm, mysqld in some layouts) whose references
-    // need the same rewrite: php.net's sbin/php-fpm kept its dangling
-    // `@rpath/sourceware.org/libffi/v3.6.0/...` after bin/php was fixed, and
-    // dyld refused to start it.
+    // Compiler runtimes and other libraries can live below lib/. Each real
+    // image is normalized and signed (when modified) before a successful install is recorded.
+    try fixMacOSLibraryDirectory(allocator, lib_dir, lib_dir, package_dir, tree_root orelse package_dir, global, &dylib_index);
+
     var sbin_buf: [std.fs.max_path_bytes]u8 = undefined;
     const sbin_dir = std.fmt.bufPrint(&sbin_buf, "{s}/sbin", .{package_dir}) catch return;
     for ([_][]const u8{ bin_dir, sbin_dir }) |exec_dir| {
@@ -1090,17 +1197,16 @@ pub fn fixDirectoryLibraryPathsInTree(
 
                 var bp_buf: [std.fs.max_path_bytes]u8 = undefined;
                 const binary_path = std.fmt.bufPrint(&bp_buf, "{s}/{s}", .{ exec_dir, entry.name }) catch continue;
+                if (!isMachOFile(binary_path)) continue;
 
-                try fixMacOSLibraryPathsInTree(allocator, binary_path, lib_dir, tree_root orelse package_dir);
-                try addRpathEntries(allocator, binary_path, package_dir);
+                const deps_modified = try fixMacOSLibraryPathsInTreeEx(allocator, binary_path, lib_dir, tree_root orelse package_dir, &dylib_index);
+                const rpath_modified = try addRpathEntriesWithGlobal(allocator, binary_path, package_dir, global);
+                if (deps_modified or rpath_modified) {
+                    try resignAdHoc(allocator, binary_path);
+                }
             }
         } else |err| return err;
     }
-
-    // Re-sign all modified binaries and dylibs. This MUST run even when bin/ is
-    // absent — see the note above.
-    try codesignDirectory(allocator, bin_dir);
-    try codesignDirectory(allocator, sbin_dir);
 }
 
 /// Re-sign all Mach-O files in a directory after modifications
@@ -1119,11 +1225,7 @@ fn codesignDirectory(allocator: std.mem.Allocator, dir_path: []const u8) !void {
 
         var path_buf: [std.fs.max_path_bytes]u8 = undefined;
         const file_path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ dir_path, entry.name }) catch continue;
-
-        const image = try io_helper.childRun(allocator, &.{ "otool", "-h", file_path });
-        defer allocator.free(image.stdout);
-        defer allocator.free(image.stderr);
-        if (image.term != .exited or image.term.exited != 0) continue;
+        if (!isMachOFile(file_path)) continue;
         try resignAdHoc(allocator, file_path);
     }
 }

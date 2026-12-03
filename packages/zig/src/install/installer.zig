@@ -3046,28 +3046,52 @@ pub const Installer = struct {
                     break :blk_cache null;
                 };
                 if (cached_meta) |meta| cached: {
-                    if (io_helper.readFileAlloc(self.allocator, meta.cache_path, 512 * 1024 * 1024)) |cached_bytes| {
-                        defer self.allocator.free(cached_bytes);
-                        // The cache is keyed by domain@version, and the
-                        // registry can replace the artifact under the same
-                        // version. Only the archive it serves now is used.
-                        if (options.native_archive) |identity| {
-                            if (!artifact_refresh.archiveMatches(cached_bytes, identity.sha256, identity.size)) {
+                    // Stream-verify & copy cached archive in a 64 KB stack buffer
+                    // (no 512 MB heap spike, works for >1 GiB archives like LLVM).
+                    const src_file = io_helper.openFileAbsolute(meta.cache_path, .{}) catch break :cached;
+                    defer io_helper.closeFile(src_file);
+                    const src_stat = src_file.stat(io_helper.io) catch break :cached;
+                    if (options.native_archive) |identity| {
+                        if (identity.size) |expected_size| {
+                            if (src_stat.size != expected_size) {
                                 io_helper.deleteFile(meta.cache_path) catch {};
-                                if (self.verbose) std.debug.print("[verbose:project] cached archive for {s} @ {s} is not the registry's current artifact; downloading\n", .{ domain, spec.version });
+                                if (self.verbose) std.debug.print("[verbose:project] cached archive for {s} @ {s} size mismatch; downloading\n", .{ domain, spec.version });
                                 break :cached;
                             }
                         }
-                        const file = io_helper.cwd().createFile(io_helper.io, temp_archive_path, .{}) catch break :blk false;
-                        defer file.close(io_helper.io);
-                        io_helper.writeAllToFile(file, cached_bytes) catch break :blk false;
-                        // The cache is written before checksum verification, so a single
-                        // bad download would otherwise poison it forever. Remember the
-                        // backing file so a checksum mismatch below can evict + re-fetch.
-                        cached_archive_path = self.allocator.dupe(u8, meta.cache_path) catch null;
-                        if (self.verbose) std.debug.print("[verbose:project] using cached archive for {s} @ {s}\n", .{ domain, spec.version });
-                        break :blk true;
-                    } else |_| {}
+                    }
+                    const dst_file = io_helper.cwd().createFile(io_helper.io, temp_archive_path, .{}) catch break :blk false;
+                    defer dst_file.close(io_helper.io);
+                    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+                    var copy_buf: [65536]u8 = undefined;
+                    var offset: u64 = 0;
+                    while (true) {
+                        const n = src_file.readPositionalAll(io_helper.io, &copy_buf, offset) catch {
+                            io_helper.deleteFile(temp_archive_path) catch {};
+                            break :cached;
+                        };
+                        if (n == 0) break;
+                        hasher.update(copy_buf[0..n]);
+                        dst_file.writePositionalAll(io_helper.io, copy_buf[0..n], offset) catch {
+                            io_helper.deleteFile(temp_archive_path) catch {};
+                            break :blk false;
+                        };
+                        offset += n;
+                    }
+                    if (options.native_archive) |identity| {
+                        var digest: [32]u8 = undefined;
+                        hasher.final(&digest);
+                        const hex_buf = std.fmt.bytesToHex(digest, .lower);
+                        if (!std.ascii.eqlIgnoreCase(&hex_buf, identity.sha256)) {
+                            io_helper.deleteFile(temp_archive_path) catch {};
+                            io_helper.deleteFile(meta.cache_path) catch {};
+                            if (self.verbose) std.debug.print("[verbose:project] cached archive for {s} @ {s} is not the registry's current artifact; downloading\n", .{ domain, spec.version });
+                            break :cached;
+                        }
+                    }
+                    cached_archive_path = self.allocator.dupe(u8, meta.cache_path) catch null;
+                    if (self.verbose) std.debug.print("[verbose:project] using cached archive for {s} @ {s}\n", .{ domain, spec.version });
+                    break :blk true;
                 }
 
                 self.downloadNativeArchive(url, temp_archive_path, options) catch |err| {

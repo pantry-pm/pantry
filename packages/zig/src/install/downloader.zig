@@ -910,25 +910,33 @@ pub fn lookupPantryPublished(
     };
 }
 
-/// Verify file checksum (SHA256)
+/// Verify file checksum (SHA256) using constant 64 KB stack memory so large
+/// archives (>1 GiB such as LLVM) never spike heap RAM or hit StreamTooLong.
 pub fn verifyChecksum(
     allocator: std.mem.Allocator,
     file_path: []const u8,
     expected_checksum: []const u8,
 ) !bool {
-    // Read file contents
-    const contents = try io_helper.readFileAlloc(allocator, file_path, 1024 * 1024 * 1024);
-    defer allocator.free(contents);
+    _ = allocator;
+    const file = try io_helper.openFileAbsolute(file_path, .{});
+    defer io_helper.closeFile(file);
 
-    // Compute SHA256 hash
+    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    var buf: [65536]u8 = undefined;
+    var offset: u64 = 0;
+    while (true) {
+        const n = try file.readPositionalAll(io_helper.io, &buf, offset);
+        if (n == 0) break;
+        hasher.update(buf[0..n]);
+        offset += n;
+    }
+
     var hash: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(contents, &hash, .{});
+    hasher.final(&hash);
 
-    // Convert to hex string
     const hex_buf = std.fmt.bytesToHex(hash, .lower);
     const hex = hex_buf[0..];
 
-    // Compare with expected
     if (!std.mem.eql(u8, hex, expected_checksum)) {
         style.printChecksumMismatch(expected_checksum, hex);
         return error.ChecksumMismatch;
