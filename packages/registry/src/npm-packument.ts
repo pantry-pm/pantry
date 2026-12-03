@@ -21,6 +21,7 @@
  * propagation one dependency layer at a time.
  */
 import type { PackageMetadata } from './types'
+import { isSafeVersion, safeDecodeUriComponent } from './http-cache'
 
 /** The slice of the metadata store a packument reads. */
 export interface PackumentSource {
@@ -218,11 +219,12 @@ export async function buildPackument(
 export function npmRegistryPath(path: string): { name: string, version?: string } | null {
   const match = path.match(/^\/npm\/((?:@|%40)[^/%]+(?:%2[fF]|\/)[^/]+|[^/@%][^/]*)(?:\/([^/]+))?$/)
   if (!match) return null
-  const name = decodeURIComponent(match[1]!)
-  if (name.length > 214 || /[\s\\]/.test(name)) return null
-  const version = match[2] === undefined ? undefined : decodeURIComponent(match[2])
-  if (version !== undefined && !/^[\w.+-]{1,64}$/.test(version)) return null
-  return version === undefined ? { name } : { name, version }
+  const name = safeDecodeUriComponent(match[1]!)
+  if (!name || name.length > 214 || /[\s\\]/.test(name)) return null
+  if (match[2] === undefined) return { name }
+  const version = safeDecodeUriComponent(match[2])
+  if (!isSafeVersion(version)) return null
+  return { name, version }
 }
 
 /**
@@ -230,9 +232,17 @@ export function npmRegistryPath(path: string): { name: string, version?: string 
  * npm serves at `/{name}/{version}`.
  */
 export function packumentVersionOrTag(packument: Record<string, unknown>, versionOrTag: string): unknown {
-  const versions = packument.versions as Record<string, unknown>
+  const versions = packument.versions as Record<string, unknown> | undefined
+  if (!versions) return null
+  if (Object.hasOwn(versions, versionOrTag))
+    return versions[versionOrTag]
   const tags = packument['dist-tags'] as Record<string, string> | undefined
-  return versions[versionOrTag] ?? versions[tags?.[versionOrTag] ?? ''] ?? null
+  if (tags && Object.hasOwn(tags, versionOrTag)) {
+    const resolved = tags[versionOrTag]
+    if (resolved && Object.hasOwn(versions, resolved))
+      return versions[resolved]
+  }
+  return null
 }
 
 /**
@@ -307,11 +317,12 @@ export function npmRegistryUrl(name: string, version?: string): string {
 export function npmTarballPath(path: string): { name: string, version: string, file: string } | null {
   const match = path.match(/^\/npm\/((?:@|%40)[^/%]+(?:%2[fF]|\/)[^/]+|[^/@%][^/]*)\/-\/([^/]+\.tgz)$/)
   if (!match) return null
-  const name = decodeURIComponent(match[1]!)
-  const file = decodeURIComponent(match[2]!)
+  const name = safeDecodeUriComponent(match[1]!)
+  const file = safeDecodeUriComponent(match[2]!)
+  if (!name || !file || name.length > 214) return null
   const base = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name
   if (!file.startsWith(`${base}-`)) return null
   const version = file.slice(base.length + 1, -'.tgz'.length)
-  if (!/^[\w.+-]{1,64}$/.test(version) || name.length > 214) return null
+  if (!isSafeVersion(version)) return null
   return { name, version, file }
 }

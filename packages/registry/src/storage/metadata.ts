@@ -34,7 +34,7 @@ export class InMemoryMetadataStorage implements MetadataStorage {
 
   async getPackageVersion(name: string, version: string): Promise<PackageMetadata | null> {
     const pkg = this.packages.get(name)
-    if (!pkg)
+    if (!pkg || !Object.hasOwn(pkg.versions, version))
       return null
 
     const versionInfo = pkg.versions[version]
@@ -68,7 +68,9 @@ export class InMemoryMetadataStorage implements MetadataStorage {
   }
 
   async setVersionInstall(name: string, version: string, install: InstallManifest): Promise<void> {
-    const versionInfo = this.packages.get(name)?.versions[version]
+    const pkg = this.packages.get(name)
+    if (!pkg || !Object.hasOwn(pkg.versions, version)) return
+    const versionInfo = pkg.versions[version]
     if (!versionInfo) return
     versionInfo.install = install
     this.onMutate()
@@ -78,7 +80,7 @@ export class InMemoryMetadataStorage implements MetadataStorage {
     let pkg = this.packages.get(name)
     // No await between this check and insertion. File and object snapshot
     // backends deliberately have one serving process.
-    if (options?.ifAbsent && pkg?.versions[version])
+    if (options?.ifAbsent && pkg && Object.hasOwn(pkg.versions, version) && pkg.versions[version])
       throw new PackageVersionExistsError(name, version)
 
     if (!pkg) {

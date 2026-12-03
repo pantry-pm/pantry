@@ -1,5 +1,6 @@
 import type { PackageMetadata, SearchResult } from './types'
 import { compareVersions } from './version-precedence'
+import { fetchBoundedRemoteBytes } from './mirror'
 
 const NPM_REGISTRY = 'https://registry.npmjs.org'
 const NPM_ABBREVIATED_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8'
@@ -126,24 +127,12 @@ export async function downloadNpmTarball(name: string, version: string): Promise
       return null
     }
 
-    // Validate tarball URL is from expected registries (SSRF protection).
-    // Require https and a known hostname — any deviation means an attacker
-    // is trying to steer the fetch somewhere we don't audit.
-    let tarballUrl: URL
-    try { tarballUrl = new URL(metadata.tarballUrl) }
-    catch { return null }
-    if (tarballUrl.protocol !== 'https:' || !TARBALL_HOST_ALLOWLIST.has(tarballUrl.hostname)) {
-      console.warn(`npm fallback: rejecting tarball from ${tarballUrl.protocol}//${tarballUrl.hostname}`)
-      return null
-    }
-
-    const response = await fetch(metadata.tarballUrl, { signal: AbortSignal.timeout(60_000) })
-    if (!response.ok) {
-      await response.body?.cancel()
-      return null
-    }
-
-    return response.arrayBuffer()
+    return await fetchBoundedRemoteBytes(metadata.tarballUrl, {
+      httpsOnly: true,
+      hostAllowlist: TARBALL_HOST_ALLOWLIST,
+      maxBytes: 200 * 1024 * 1024,
+      timeoutMs: 60_000,
+    })
   }
   catch (err) {
     console.warn('npm fallback: tarball download failed:', (err as Error).message)

@@ -180,3 +180,72 @@ export function jsonCachedResponse(
   }
   return new Response(req.method === 'HEAD' ? null : body, { headers: responseHeaders })
 }
+
+const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype', 'tostring', 'valueof', 'hasownproperty'])
+
+/**
+ * Validate a package version string against path traversal (`.`, `..`),
+ * shell/URL-unsafe characters, and JS prototype property names.
+ */
+export function isSafeVersion(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 64) return false
+  if (v === '.' || v === '..' || v.includes('..')) return false
+  if (!/^[a-zA-Z0-9._+-]+$/.test(v)) return false
+  if (PROTOTYPE_KEYS.has(v.toLowerCase())) return false
+  return true
+}
+
+export class RequestBodyTooLargeError extends Error {
+  readonly maxBytes: number
+  constructor(maxBytes: number) {
+    super(`Request body exceeds ${maxBytes} byte limit`)
+    this.name = 'RequestBodyTooLargeError'
+    this.maxBytes = maxBytes
+  }
+}
+
+/** Check declared `Content-Length` before buffering a request body. */
+export function contentLengthExceeds(req: Request, maxBytes: number): boolean {
+  const raw = req.headers.get('content-length')
+  if (!raw) return false
+  const len = Number.parseInt(raw, 10)
+  return Number.isFinite(len) && len > maxBytes
+}
+
+/** Read a request body as UTF-8 text while enforcing a hard byte limit. */
+export async function readBoundedText(req: Request, maxBytes: number): Promise<string> {
+  if (contentLengthExceeds(req, maxBytes))
+    throw new RequestBodyTooLargeError(maxBytes)
+  if (!req.body) return ''
+  const reader = req.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new RequestBodyTooLargeError(maxBytes)
+      }
+      chunks.push(value)
+    }
+  }
+  finally {
+    reader.releaseLock?.()
+  }
+  const combined = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    combined.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return new TextDecoder().decode(combined)
+}
+
+/** Read and parse a JSON request body while enforcing a hard byte limit. */
+export async function readBoundedJson<T = unknown>(req: Request, maxBytes: number): Promise<T> {
+  const text = await readBoundedText(req, maxBytes)
+  return JSON.parse(text) as T
+}

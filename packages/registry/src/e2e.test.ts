@@ -317,7 +317,7 @@ describe('e2e: binary proxy + analytics + dashboard', () => {
         ['https://registry.npmjs.org/b/-/b-2.0.0.tgz', new Uint8Array([4, 5, 6, 7])],
         [`${internalBaseUrl}/packages/tool/3.0.0/tarball`, new Uint8Array([8, 9])],
         [`${internalBaseUrl}/packages/other-tool/4.0.0/tarball`, new Uint8Array([13, 14])],
-        ['https://pantry-registry.s3.amazonaws.com/binaries/curl.se/8.12.0/darwin-arm64/curl.se-8.12.0.tar.gz', new Uint8Array([10, 11, 12])],
+        [`${internalBaseUrl}/binaries/curl.se/8.12.0/darwin-arm64/curl.se-8.12.0.tar.gz`, new Uint8Array([10, 11, 12])],
       ])
       let upstreamRequests = 0
       const requestedUrls: string[] = []

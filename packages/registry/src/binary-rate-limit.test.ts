@@ -131,6 +131,31 @@ describe('rateLimitClientKey', () => {
   it('buckets unattributable callers together', () => {
     expect(rateLimitClientKey(new Request('https://registry.example/binaries/a'), env)).toBe('unknown')
   })
+
+  it('ignores spoofable CF-Connecting-IP and X-Real-IP when PANTRY_TRUSTED_PROXY=xff', () => {
+    const req = new Request('https://registry.example/binaries/a', {
+      headers: {
+        'cf-connecting-ip': '198.51.100.4',
+        'x-real-ip': '198.51.100.9',
+        'x-forwarded-for': '10.0.0.1, 203.0.113.7',
+      },
+    })
+    expect(rateLimitClientKey(req, { PANTRY_TRUSTED_PROXY: 'xff' } as NodeJS.ProcessEnv)).toBe('203.0.113.7')
+  })
+
+  it('keeps recently refreshed windows over older idle ones during prune', () => {
+    let now = 0
+    const limiter = new BinaryDownloadRateLimiter({ maxRequests: 1, maxBytes: 0, windowMs: 1000, maxClients: 2, now: () => now })
+    expect(limiter.check('1.1.1.1', 1).allowed).toBe(true)
+    now = 500
+    expect(limiter.check('2.2.2.2', 1).allowed).toBe(true)
+    now = 1100
+    // 1.1.1.1 rolls into a new window at t=1100 (newer than 2.2.2.2 at t=500).
+    expect(limiter.check('1.1.1.1', 1).allowed).toBe(true)
+    // Adding a 3rd client triggers prune() — 2.2.2.2 (older) should be evicted, not 1.1.1.1.
+    expect(limiter.check('3.3.3.3', 1).allowed).toBe(true)
+    expect(limiter.check('1.1.1.1', 1).allowed).toBe(false)
+  })
 })
 
 describe('binaryRateLimiterFromEnv', () => {

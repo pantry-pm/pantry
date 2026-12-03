@@ -6,6 +6,7 @@ import type { ResolvedStorage } from './provider'
 // the registry build consumes that package directly.
 import type { S3Client } from './aws-client'
 import { createS3Client, resolveStorageProvider } from './provider'
+import { isSafeVersion } from '../http-cache'
 
 /**
  * Semver descending comparator that handles prerelease suffixes.
@@ -71,7 +72,7 @@ export class S3Storage implements TarballStorage {
    */
   private getKey(packageName: string, version: string): string {
     const safeName = sanitizePackageName(packageName)
-    if (!/^[a-zA-Z0-9._+-]+$/.test(version)) {
+    if (!isSafeVersion(version)) {
       throw new Error(`Invalid version: ${version}`)
     }
     return `packages/pantry/${safeName}/${version}/${safeName}-${version}.tgz`

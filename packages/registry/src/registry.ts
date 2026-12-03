@@ -24,14 +24,11 @@ import { assertCleanMalwareScan } from './malware-scanning'
 import { isPrereleaseVersion, pickLatestVersion } from './version-precedence'
 import { PackageVersionExistsError } from './publication'
 import { withDeprecation } from './deprecation'
+import { isSafeVersion } from './http-cache'
+import { fetchBoundedRemoteBytes } from './mirror'
 
 function checksumOf(bytes: ArrayBuffer): string {
   return `sha256:${new Bun.CryptoHasher('sha256').update(bytes).digest('hex')}`
-}
-
-/** Reject version strings containing shell-unsafe or path-unsafe characters. */
-function isSafeVersion(v: string): boolean {
-  return typeof v === 'string' && v.length > 0 && v.length <= 64 && /^[a-zA-Z0-9._+-]+$/.test(v)
 }
 
 function isLocalTarball(url: URL, base: URL): boolean {
@@ -42,21 +39,6 @@ function isLocalTarball(url: URL, base: URL): boolean {
   // Sending either to HTTP from the production registry calls this service again.
   const productionOrigins = ['https://pantry.dev', 'https://registry.pantry.dev']
   return productionOrigins.includes(base.origin) && productionOrigins.includes(url.origin)
-}
-
-function isBlockedHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase()
-  // Exact matches
-  if (['localhost', '0.0.0.0', '[::1]', '[::]'].includes(lower)) return true
-  // IPv4 loopback and private ranges
-  if (/^127\./.test(lower)) return true
-  if (/^10\./.test(lower)) return true
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) return true
-  if (/^192\.168\./.test(lower)) return true
-  if (/^169\.254\./.test(lower)) return true
-  // IPv6 private, link-local, and IPv4-mapped IPv6 addresses
-  if (lower.startsWith('[fc') || lower.startsWith('[fd') || lower.startsWith('[fe80:') || lower.startsWith('[::ffff:') || lower === '[::1]') return true
-  return false
 }
 
 /**
@@ -321,15 +303,16 @@ export class Registry {
           return bytes
         }
 
-        // Otherwise, fetch from the URL (validate HTTPS to prevent SSRF)
-        if (tarballUrlObj.protocol !== 'https:' || isBlockedHost(tarballUrlObj.hostname)) {
-          throw new Error(`Blocked tarball URL: ${tarballUrlObj.hostname}`)
-        }
-        const response = await fetch(metadata.tarballUrl, { signal: AbortSignal.timeout(15_000) })
-        if (response.ok) {
-          return response.arrayBuffer()
-        }
-        await response.body?.cancel()
+        // Otherwise, fetch from the remote HTTPS URL with per-hop SSRF/DNS/IP
+        // validation, hard size limit, and SHA-256 verification when recorded.
+        const bytes = await fetchBoundedRemoteBytes(metadata.tarballUrl, {
+          httpsOnly: true,
+          maxBytes: 200 * 1024 * 1024,
+          timeoutMs: 15_000,
+        })
+        if (metadata.checksum?.startsWith('sha256:') && checksumOf(bytes) !== metadata.checksum)
+          throw new Error('Remote package artifact checksum does not match its version')
+        return bytes
       }
       catch {
         // Fall through to npm fallback

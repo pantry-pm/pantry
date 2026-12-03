@@ -75,6 +75,8 @@ export class BinaryDownloadRateLimiter {
     let window = this.clients.get(clientKey)
     if (!window || now - window.windowStart >= this.windowMs) {
       window = { windowStart: now, requests: 0, bytes: 0 }
+      // Delete before set so insertion order tracks window recency for prune().
+      this.clients.delete(clientKey)
       this.clients.set(clientKey, window)
     }
 
@@ -127,15 +129,21 @@ export class BinaryDownloadRateLimiter {
  * left in the list.
  */
 export function rateLimitClientKey(req: Request, env: NodeJS.ProcessEnv = process.env): string {
-  const cloudflare = req.headers.get('cf-connecting-ip')?.trim()
-  if (cloudflare)
-    return cloudflare
+  const proxyMode = (env.PANTRY_TRUSTED_PROXY || 'auto').toLowerCase()
+
+  if (proxyMode === 'auto' || proxyMode === 'cloudflare') {
+    const cloudflare = req.headers.get('cf-connecting-ip')?.trim()
+    if (cloudflare)
+      return cloudflare
+  }
 
   // Set by nginx/rpx with `proxy_set_header`, which overwrites rather than
-  // appends, so it cannot carry a client-supplied value.
-  const real = req.headers.get('x-real-ip')?.trim()
-  if (real)
-    return real
+  // appends, so it cannot carry a client-supplied value when behind nginx/rpx.
+  if (proxyMode === 'auto' || proxyMode === 'cloudflare' || proxyMode === 'nginx') {
+    const real = req.headers.get('x-real-ip')?.trim()
+    if (real)
+      return real
+  }
 
   const forwarded = req.headers.get('x-forwarded-for')
   if (forwarded) {

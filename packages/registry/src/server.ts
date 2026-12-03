@@ -13,7 +13,7 @@ const _desktopCatalogCache = new BoundedAsyncCache<string, { body: string, etag:
 import { resolve, dirname, relative } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { acceptsGzip, compressResponse, constantTimeEquals, etagMatches, jsonCachedResponse, mergeVary, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
+import { acceptsGzip, compressResponse, constantTimeEquals, contentLengthExceeds, etagMatches, isSafeVersion, jsonCachedResponse, mergeVary, readBoundedJson, readBoundedText, RequestBodyTooLargeError, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
 import { isBinaryDomain } from './binary-domain'
 import { installRegistryShutdown } from './shutdown'
 import type { RegistryConfig, AuthStorage, PackagePaywall, PackageRecord, SearchResult } from './types'
@@ -298,7 +298,7 @@ function validatePublishName(name: unknown): string | null {
 function validatePublishVersion(version: unknown): string | null {
   if (!version || typeof version !== 'string' || !version.trim()) return 'Package version is required'
   if (version.length > 64) return 'Version string exceeds 64 characters'
-  if (!/^[a-zA-Z0-9._+-]+$/.test(version)) return 'Version contains invalid characters'
+  if (!isSafeVersion(version)) return 'Version contains invalid characters'
   return null
 }
 
@@ -1353,7 +1353,7 @@ export function createHandler(
           return Response.json({ error: 'Missing stripe-signature header' }, { status: 400, headers: corsHeaders })
         }
         try {
-          const rawBody = await req.text()
+          const rawBody = await readBoundedText(req, 1024 * 1024)
           const result = await handleStripeWebhook(
             registry.metadata,
             rawBody,
@@ -2474,13 +2474,23 @@ async function handleAnalyticsEvent(
   analytics: AnalyticsStorage,
   corsHeaders: Record<string, string>,
 ): Promise<Response> {
+  const limited = checkAuthRateLimit(req, 'analytics-events', corsHeaders, 120)
+  if (limited) return limited
+
   try {
-    const body = await req.json() as { packageName?: string, category?: string, version?: string }
+    const body = await readBoundedJson<{ packageName?: string, category?: string, version?: string }>(req, 16 * 1024)
     const { packageName, category, version } = body
 
-    if (!packageName || typeof packageName !== 'string') {
+    if (!packageName || typeof packageName !== 'string' || packageName.length > 214 || packageName.includes('..') || !/^[@a-zA-Z0-9._/-]+$/.test(packageName)) {
       return Response.json(
         { error: 'Missing or invalid packageName' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+
+    if (version !== undefined && (typeof version !== 'string' || !isSafeVersion(version))) {
+      return Response.json(
+        { error: 'Invalid version' },
         { status: 400, headers: corsHeaders },
       )
     }
@@ -2520,7 +2530,10 @@ async function handleAnalyticsEvent(
 
     return Response.json({ success: true }, { headers: corsHeaders })
   }
-  catch {
+  catch (err) {
+    if (err instanceof RequestBodyTooLargeError) {
+      return Response.json({ error: err.message }, { status: 413, headers: corsHeaders })
+    }
     return Response.json(
       { error: 'Invalid JSON body' },
       { status: 400, headers: corsHeaders },
@@ -4250,6 +4263,17 @@ async function handlePublish(
 
   // Handle multipart/form-data
   if (contentType.includes('multipart/form-data')) {
+    // Reject obviously oversized bodies before Bun buffers the entire upload.
+    const callerTier = await tierForUser(authResult.userId)
+    const ceilingBytes = authResult.userId === '_admin'
+      ? tierDefinition('team').maxArtifactBytes
+      : Math.max(tierDefinition(callerTier).maxArtifactBytes, tierDefinition('team').maxArtifactBytes)
+    if (contentLengthExceeds(req, ceilingBytes + 2 * 1024 * 1024)) {
+      return Response.json(
+        { error: 'Request body exceeds maximum artifact upload size' },
+        { status: 413, headers: corsHeaders },
+      )
+    }
     const formData = await req.formData()
     const metadataStr = formData.get('metadata')
     const tarballFile = formData.get('tarball')
@@ -4878,9 +4902,12 @@ function checkAuthRateLimit(
   req: Request,
   action: string,
   headers: Record<string, string>,
+  defaultLimit = 30,
 ): Response | null {
   const configuredMax = Number.parseInt(process.env.PANTRY_AUTH_RATE_LIMIT_MAX || '', 10)
-  const maxAttempts = Number.isFinite(configuredMax) && configuredMax >= 0 ? configuredMax : 30
+  const maxAttempts = Number.isFinite(configuredMax) && configuredMax >= 0
+    ? (configuredMax === 0 ? 0 : Math.max(configuredMax, defaultLimit))
+    : defaultLimit
   if (maxAttempts === 0) return null
 
   const ip = rateLimitClientKey(req)
@@ -4929,7 +4956,7 @@ async function handleAuthRoutes(
     const limited = checkAuthRateLimit(req, 'auth-signup', authHeaders)
     if (limited) return limited
     try {
-      const body = await req.json() as { email?: string, name?: string, password?: string }
+      const body = await readBoundedJson<{ email?: string, name?: string, password?: string }>(req, 32 * 1024)
       const rejection = signupRejection(body.email || '')
       if (rejection)
         return Response.json({ error: rejection }, { status: 403, headers: authHeaders })
@@ -4956,7 +4983,7 @@ async function handleAuthRoutes(
     const limited = checkAuthRateLimit(req, 'auth-login', authHeaders)
     if (limited) return limited
     try {
-      const body = await req.json() as { email?: string, password?: string }
+      const body = await readBoundedJson<{ email?: string, password?: string }>(req, 32 * 1024)
       const { sessionToken, user } = await auth.login(body.email || '', body.password || '')
 
       return new Response(JSON.stringify({ success: true, user, sessionToken }), {
@@ -5036,7 +5063,7 @@ async function handleAuthRoutes(
     }
 
     try {
-      const body = await req.json() as { name?: string, permissions?: ('publish' | 'read')[], expiresInDays?: number }
+      const body = await readBoundedJson<{ name?: string, permissions?: ('publish' | 'read')[], expiresInDays?: number }>(req, 32 * 1024)
       if ('binaryPublishDomains' in body)
         return Response.json({ error: 'Native package grants can only be issued by a registry operator' }, { status: 403, headers: authHeaders })
       const validPermissions = ['publish', 'read'] as const
@@ -5863,15 +5890,33 @@ function isAllowedBulkTarballUrl(value: string): boolean {
   }
 }
 
-function internalBulkTarballUrl(value: string, internalBaseUrl: string): string {
-  const url = new URL(value)
-  if (url.origin !== 'https://registry.pantry.dev' && url.origin !== 'https://pantry.dev')
-    return value
+const BULK_TARBALL_MAX_BYTES = 50 * 1024 * 1024
+const BULK_STREAM_MAX_TOTAL_BYTES = 512 * 1024 * 1024
 
-  return new URL(`${url.pathname}${url.search}`, `${internalBaseUrl.replace(/\/$/, '')}/`).href
+function internalBulkTarballUrl(value: string, internalBaseUrl: string): { url: string, internal: boolean } {
+  const url = new URL(value)
+  const isRegistryOrigin = url.origin === 'https://registry.pantry.dev' || url.origin === 'https://pantry.dev'
+  // Rewrite raw S3 bucket binary URLs through the internal registry handler so
+  // every binary download passes through attestation, quarantine, and rate limits.
+  const isBucketBinary = (url.hostname === 'pantry-registry.s3.amazonaws.com'
+    || url.hostname === 'pantry-registry.s3.us-east-1.amazonaws.com'
+    || url.hostname === storageBucketHost()) && url.pathname.startsWith('/binaries/')
+
+  if (!isRegistryOrigin && !isBucketBinary)
+    return { url: value, internal: false }
+
+  return {
+    url: new URL(`${url.pathname}${url.search}`, `${internalBaseUrl.replace(/\/$/, '')}/`).href,
+    internal: true,
+  }
 }
 
-async function fetchRegistryTarballBytes(pkg: RegistryDownloadPackage, internalBaseUrl: string): Promise<Uint8Array | null> {
+async function fetchRegistryTarballBytes(
+  pkg: RegistryDownloadPackage,
+  internalBaseUrl: string,
+  clientKey: string,
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
   if (!isAllowedBulkTarballUrl(pkg.tarball)) {
     return null
   }
@@ -5882,15 +5927,55 @@ async function fetchRegistryTarballBytes(pkg: RegistryDownloadPackage, internalB
   // connection pool and wedges every Pantry install. Loop back directly to the
   // Bun listener while preserving the public URL in the response manifest.
   try {
-    const res = await fetch(internalBulkTarballUrl(pkg.tarball, internalBaseUrl), {
-      headers: { Accept: 'application/octet-stream' },
-      signal: AbortSignal.timeout(30_000),
+    const target = internalBulkTarballUrl(pkg.tarball, internalBaseUrl)
+    const headers: Record<string, string> = { Accept: 'application/octet-stream' }
+    if (target.internal && clientKey !== 'unknown') {
+      headers['X-Forwarded-For'] = clientKey
+    }
+    const res = await fetch(target.url, {
+      headers,
+      redirect: 'manual',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     })
     if (!res.ok) {
-      await res.body?.cancel()
+      await res.body?.cancel().catch(() => {})
       return null
     }
-    return new Uint8Array(await res.arrayBuffer())
+    const declared = Number.parseInt(res.headers.get('content-length') || '', 10)
+    if (Number.isFinite(declared) && declared > BULK_TARBALL_MAX_BYTES) {
+      await res.body?.cancel().catch(() => {})
+      return null
+    }
+    if (!res.body) return null
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (true) {
+        if (signal.aborted) {
+          await reader.cancel().catch(() => {})
+          return null
+        }
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > BULK_TARBALL_MAX_BYTES) {
+          await reader.cancel().catch(() => {})
+          return null
+        }
+        chunks.push(value)
+      }
+    }
+    finally {
+      reader.releaseLock?.()
+    }
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      out.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return out
   }
   catch {
     return null
@@ -5921,7 +6006,7 @@ function appendTarEntry(controller: ReadableStreamDefaultController<Uint8Array>,
 
 async function handleRegistryDownload(req: Request, corsHeaders: Record<string, string>, internalBaseUrl: string): Promise<Response> {
   try {
-    const body = await req.json() as { packages?: unknown[] }
+    const body = await readBoundedJson<{ packages?: unknown[] }>(req, 1024 * 1024)
     if (!Array.isArray(body?.packages) || body.packages.length === 0) {
       return Response.json(
         { error: 'Missing or empty "packages" array in request body' },
@@ -5946,6 +6031,19 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
       )
     }
 
+    const clientKey = rateLimitClientKey(req)
+    _binaryRateLimiter ??= binaryRateLimiterFromEnv()
+    const rateDecision = _binaryRateLimiter.check(clientKey, 0)
+    if (!rateDecision.allowed) {
+      return Response.json(
+        { error: 'Rate limit exceeded' },
+        { status: 429, headers: { ...corsHeaders, 'Retry-After': String(rateDecision.retryAfterSeconds) } },
+      )
+    }
+
+    const abortController = new AbortController()
+    let totalStreamedBytes = 0
+
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const manifest: RegistryDownloadManifestEntry[] = []
@@ -5956,11 +6054,19 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
           let nextIndex = 0
           const workerCount = Math.min(REGISTRY_DOWNLOAD_FETCH_CONCURRENCY, packages.length)
           await Promise.all(Array.from({ length: workerCount }, async () => {
-            while (nextIndex < packages.length) {
+            while (nextIndex < packages.length && !abortController.signal.aborted) {
+              // Cooperative backpressure so slow clients don't buffer 512MB in RAM.
+              while (!abortController.signal.aborted && controller.desiredSize !== null && controller.desiredSize <= 0) {
+                await Bun.sleep(5)
+              }
+              if (abortController.signal.aborted) break
               const index = nextIndex++
+              if (index >= packages.length) break
               const pkg = packages[index]!
-              const bytes = await fetchRegistryTarballBytes(pkg, internalBaseUrl)
-              if (!bytes || bytes.byteLength === 0) continue
+              const bytes = await fetchRegistryTarballBytes(pkg, internalBaseUrl, clientKey, abortController.signal)
+              if (!bytes || bytes.byteLength === 0 || abortController.signal.aborted) continue
+              if (totalStreamedBytes + bytes.byteLength > BULK_STREAM_MAX_TOTAL_BYTES) continue
+              totalStreamedBytes += bytes.byteLength
               const file = `packages/${index}.tgz`
               appendTarEntry(controller, file, bytes)
               manifest.push({
@@ -5974,14 +6080,19 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
             }
           }))
 
+          if (abortController.signal.aborted) return
           const manifestBytes = TEXT_ENCODER.encode(JSON.stringify({ packages: manifest }))
           appendTarEntry(controller, 'manifest.json', manifestBytes)
           controller.enqueue(new Uint8Array(TAR_BLOCK_SIZE * 2))
           controller.close()
         }
         catch (error) {
-          controller.error(error)
+          if (!abortController.signal.aborted)
+            controller.error(error)
         }
+      },
+      cancel() {
+        abortController.abort()
       },
     })
 
@@ -5995,6 +6106,9 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
     })
   }
   catch (error) {
+    if (error instanceof RequestBodyTooLargeError) {
+      return Response.json({ error: error.message }, { status: 413, headers: corsHeaders })
+    }
     console.error('registry bulk download error:', error)
     return Response.json(
       { error: 'Failed to create registry download stream' },
@@ -6140,7 +6254,7 @@ async function resolveNpmDepsCached(deps: Record<string, string>): Promise<{ dat
 
 async function handleNpmResolve(req: Request, corsHeaders: Record<string, string>): Promise<Response> {
   try {
-    const body = await req.json() as { dependencies?: Record<string, string> }
+    const body = await readBoundedJson<{ dependencies?: Record<string, string> }>(req, 256 * 1024)
     const deps = body?.dependencies
     const depCount = deps && typeof deps === 'object' ? Object.keys(deps).length : 0
     if (!deps || typeof deps !== 'object' || depCount === 0) {
@@ -6941,6 +7055,9 @@ async function handleDashboard(
     if (req.method === 'POST') {
       const rateLimited = checkAuthRateLimit(req, 'dashboard-login', noCacheHeaders)
       if (rateLimited) return rateLimited
+      if (contentLengthExceeds(req, 32 * 1024)) {
+        return Response.json({ error: 'Request body too large' }, { status: 413, headers: noCacheHeaders })
+      }
       const formData = await req.formData()
       const token = typeof formData.get('token') === 'string' ? formData.get('token') as string : ''
       const dashboardToken = getDashboardToken()

@@ -160,7 +160,10 @@ function isPrivateOrReservedIp(ip: string): boolean {
   return false
 }
 
-async function assertSafeMirrorUrl(rawUrl: string): Promise<URL> {
+async function assertSafeMirrorUrl(
+  rawUrl: string,
+  options?: { httpsOnly?: boolean, hostAllowlist?: ReadonlySet<string> },
+): Promise<URL> {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -168,11 +171,18 @@ async function assertSafeMirrorUrl(rawUrl: string): Promise<URL> {
   catch {
     throw new Error('invalid download URL')
   }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+  if (options?.httpsOnly) {
+    if (parsed.protocol !== 'https:')
+      throw new Error(`unsupported URL scheme: ${parsed.protocol}`)
+  }
+  else if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new Error(`unsupported URL scheme: ${parsed.protocol}`)
+  }
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
   if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal'))
     throw new Error('blocked private or local mirror host')
+  if (options?.hostAllowlist && !options.hostAllowlist.has(hostname))
+    throw new Error(`blocked untrusted host: ${hostname}`)
   if (isIP(hostname) !== 0) {
     if (isPrivateOrReservedIp(hostname))
       throw new Error('blocked private or reserved IP address')
@@ -194,19 +204,37 @@ export type ArtifactFetcher = (url: string, maxBytes?: number) => Promise<ArrayB
 const MAX_MIRROR_REDIRECTS = 5
 const MIRROR_FETCH_TIMEOUT_MS = 30_000
 
-const defaultFetcher: ArtifactFetcher = async (url, maxBytes = 200 * 1024 * 1024) => {
-  let current = await assertSafeMirrorUrl(url)
+export interface BoundedRemoteFetchOptions {
+  maxBytes?: number
+  timeoutMs?: number
+  httpsOnly?: boolean
+  hostAllowlist?: ReadonlySet<string>
+}
+
+/**
+ * Fetch a remote artifact with SSRF host/DNS/IP validation on every redirect
+ * hop, explicit timeout, and a hard streaming byte limit.
+ */
+export async function fetchBoundedRemoteBytes(
+  url: string,
+  options: BoundedRemoteFetchOptions = {},
+): Promise<ArrayBuffer> {
+  const maxBytes = options.maxBytes ?? 200 * 1024 * 1024
+  const timeoutMs = options.timeoutMs ?? MIRROR_FETCH_TIMEOUT_MS
+  const urlOpts = { httpsOnly: options.httpsOnly, hostAllowlist: options.hostAllowlist }
+
+  let current = await assertSafeMirrorUrl(url, urlOpts)
   for (let hop = 0; hop <= MAX_MIRROR_REDIRECTS; hop++) {
     const res = await fetch(current.toString(), {
       redirect: 'manual',
-      signal: AbortSignal.timeout(MIRROR_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location')
       await res.body?.cancel().catch(() => {})
       if (!location) throw new Error(`HTTP ${res.status} redirect without Location`)
-      current = await assertSafeMirrorUrl(new URL(location, current).toString())
+      current = await assertSafeMirrorUrl(new URL(location, current).toString(), urlOpts)
       continue
     }
 
@@ -220,7 +248,7 @@ const defaultFetcher: ArtifactFetcher = async (url, maxBytes = 200 * 1024 * 1024
       const cl = Number.parseInt(clHeader, 10)
       if (Number.isFinite(cl) && cl > maxBytes) {
         await res.body?.cancel().catch(() => {})
-        throw new Error(`artifact is larger than the ${Math.round(maxBytes / (1024 * 1024))}MB mirror limit`)
+        throw new Error(`artifact is larger than the ${Math.round(maxBytes / (1024 * 1024))}MB limit`)
       }
     }
 
@@ -237,7 +265,7 @@ const defaultFetcher: ArtifactFetcher = async (url, maxBytes = 200 * 1024 * 1024
         total += value.byteLength
         if (total > maxBytes) {
           await reader.cancel().catch(() => {})
-          throw new Error(`artifact is larger than the ${Math.round(maxBytes / (1024 * 1024))}MB mirror limit`)
+          throw new Error(`artifact is larger than the ${Math.round(maxBytes / (1024 * 1024))}MB limit`)
         }
         chunks.push(value)
       }
@@ -256,6 +284,9 @@ const defaultFetcher: ArtifactFetcher = async (url, maxBytes = 200 * 1024 * 1024
   }
   throw new Error('too many redirects')
 }
+
+const defaultFetcher: ArtifactFetcher = async (url, maxBytes = 200 * 1024 * 1024) =>
+  fetchBoundedRemoteBytes(url, { maxBytes, timeoutMs: MIRROR_FETCH_TIMEOUT_MS })
 
 export interface MirrorOptions {
   /** Largest artifact to mirror. Bigger ones are recorded but not stored. */

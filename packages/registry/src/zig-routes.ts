@@ -28,9 +28,9 @@ import {
   scanPackageArtifact,
   type MalwareScanner,
 } from './malware-scanning'
-import { constantTimeEquals, etagMatches, jsonCachedResponse, safeDecodeUriComponent, strongEtag } from './http-cache'
+import { constantTimeEquals, contentLengthExceeds, etagMatches, isSafeVersion, jsonCachedResponse, safeDecodeUriComponent, strongEtag } from './http-cache'
 
-const SAFE_VERSION_RE = /^[a-zA-Z0-9._+-]{1,64}$/
+const MAX_ZIG_TARBALL_BYTES = 50 * 1024 * 1024
 
 /**
  * Handle Zig package routes
@@ -132,7 +132,7 @@ export async function handleZigRoutes(
     // GET/HEAD /zig/packages/{name}/{version}/tarball
     if (rest?.endsWith('/tarball') && isRead) {
       const version = safeDecodeUriComponent(rest.slice(0, -'/tarball'.length))
-      if (!version || !SAFE_VERSION_RE.test(version)) {
+      if (!isSafeVersion(version)) {
         return Response.json({ error: 'Invalid version' }, { status: 400, headers: corsHeaders })
       }
       const tarball = await storage.downloadTarball(packageName, version)
@@ -177,7 +177,7 @@ export async function handleZigRoutes(
     // GET/HEAD /zig/packages/{name}/{version}
     if (rest && !rest.includes('/') && isRead) {
       const version = safeDecodeUriComponent(rest)
-      if (!version || !SAFE_VERSION_RE.test(version)) {
+      if (!isSafeVersion(version)) {
         return Response.json({ error: 'Invalid version' }, { status: 400, headers: corsHeaders })
       }
       const metadata = await storage.getPackage(packageName, version)
@@ -271,6 +271,12 @@ async function handleZigPublish(
 
   // Handle multipart/form-data
   if (contentType.includes('multipart/form-data')) {
+    if (contentLengthExceeds(req, MAX_ZIG_TARBALL_BYTES + 1024 * 1024)) {
+      return Response.json(
+        { error: 'Tarball exceeds maximum size of 50MB' },
+        { status: 413, headers: corsHeaders },
+      )
+    }
     const formData = await req.formData()
     const tarballFile = formData.get('tarball')
     const manifestStr = formData.get('manifest')
@@ -284,23 +290,29 @@ async function handleZigPublish(
     }
 
     // Enforce tarball size limit (50MB)
-    if (tarballFile.size > 50 * 1024 * 1024) {
+    if (tarballFile.size > MAX_ZIG_TARBALL_BYTES) {
       return Response.json(
         { error: 'Tarball exceeds maximum size of 50MB' },
         { status: 413, headers: corsHeaders },
       )
     }
 
-    const tarball = await tarballFile.arrayBuffer()
-
     // Parse manifest if provided, otherwise extract from tarball name
     let name: string
     let version: string
 
     if (manifestStr && typeof manifestStr === 'string') {
-      const manifest = parseZigZon(manifestStr)
-      name = manifest.name
-      version = manifest.version
+      try {
+        const manifest = parseZigZon(manifestStr)
+        name = manifest.name
+        version = manifest.version
+      }
+      catch (err) {
+        return Response.json(
+          { error: err instanceof Error ? err.message : 'Invalid build.zig.zon manifest' },
+          { status: 400, headers: corsHeaders },
+        )
+      }
     }
     else {
       // Try to extract from filename: name-version.tar.gz
@@ -322,6 +334,21 @@ async function handleZigPublish(
     // hyphens (`zig-test-framework`). Normalize here so every publish, regardless of
     // client, lands under the canonical name instead of a parallel `_` namespace.
     name = name.replace(/_/g, '-')
+
+    if (!name || name.length > 128 || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) || name.includes('..')) {
+      return Response.json(
+        { error: 'Invalid Zig package name' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+    if (!isSafeVersion(version)) {
+      return Response.json(
+        { error: 'Invalid or missing package version' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+
+    const tarball = await tarballFile.arrayBuffer()
 
     // Check if version already exists
     const exists = await storage.exists(name, version)
