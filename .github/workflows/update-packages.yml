@@ -145,35 +145,40 @@ jobs:
           fi
         timeout-minutes: 15
 
-      - name: Generate index
-        run: cd packages/ts-pantry && bun bin/cli.ts generate-index
-        timeout-minutes: 5
-
-      - name: Generate aliases
-        run: cd packages/ts-pantry && bun bin/cli.ts generate-aliases
-        timeout-minutes: 5
-
-      # PantryConfig uses this generated map for version autocomplete. Updating
-      # package metadata without refreshing it leaves newly discovered runtime
-      # versions installable but rejected by TypeScript consumers.
-      - name: Generate package version types
-        run: cd packages/ts-pantry && bun scripts/generate-package-types.ts
-        timeout-minutes: 5
-
-      # The Zig CLI reads its package catalog from a committed, generated file
-      # (packages/zig/src/packages/generated.zig). Regenerate it from the freshly
-      # fetched recipe versions so the binary always sees current versions — this
-      # used to be skipped, leaving the catalog months stale.
-      - name: Regenerate Zig package catalog
+      - name: Detect package version changes
+        id: pkg-diff
         run: |
-          cd packages/ts-pantry
-          bun bin/cli.ts generate-zig --packages-dir src/packages \
-            --output ../zig/src/packages/generated.zig
-          # generate-zig runs `zig fmt` itself when zig is on PATH (set up above).
-        timeout-minutes: 5
+          if git diff --quiet -- packages/ts-pantry/src/packages/ && [ -z "$(git ls-files --others --exclude-standard -- packages/ts-pantry/src/packages/)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No recipe version updates; skipping index, Zig catalog, and Action rebuild."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Build the Action from the updated package catalog
-        run: bun run --cwd packages/action build
+      # Run independent catalog generators in parallel (index, aliases, Zig
+      # catalog), followed by dependents (package version types and Action
+      # bundle). Skipped entirely when version-fetcher found no new versions.
+      - name: Regenerate catalog index, aliases, types, Zig catalog, and Action bundle
+        if: steps.pkg-diff.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          (cd packages/ts-pantry && bun bin/cli.ts generate-index) &
+          pid_index=$!
+          (cd packages/ts-pantry && bun bin/cli.ts generate-aliases) &
+          pid_aliases=$!
+          (cd packages/ts-pantry && bun bin/cli.ts generate-zig --packages-dir src/packages --output ../zig/src/packages/generated.zig) &
+          pid_zig=$!
+          wait "$pid_index"
+          wait "$pid_aliases"
+          wait "$pid_zig"
+
+          (cd packages/ts-pantry && bun scripts/generate-package-types.ts) &
+          pid_types=$!
+          (bun run --cwd packages/action build) &
+          pid_action=$!
+          wait "$pid_types"
+          wait "$pid_action"
+        timeout-minutes: 10
 
       - name: Prepare durable publication requests
         env:
@@ -220,34 +225,24 @@ jobs:
         id: commit
         if: steps.git-check.outputs.changes == 'true' && steps.deletion-check.outputs.safe_to_commit == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_DOMAIN: ${{ inputs.domain }}
-          CLAIMED_ONLY: ${{ inputs.claimed-only || false }}
-          REDISPATCHED: ${{ inputs.redispatched || false }}
+          CLAIMED_DOMAINS: ${{ steps.claimed.outputs.domains }}
         run: |
           # Use github-actions[bot] for automated commits regardless of token source
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Generated bundles belong to the exact source whose metadata was
-          # refreshed. A changed Main requires fresh generation and checking,
-          # so this run stands down and hands the update to a fresh run on the
-          # new main rather than failing red and dropping it until the next
-          # scheduled sweep (main moves often; two runs on 2026-11-29 lost
-          # their updates this way). Nothing is committed, so the land and
-          # acknowledge steps skip and claimed releases stay owed. A run that
-          # was itself handed over does not hand over again.
+          # refreshed. When main moved while version-fetcher ran, cleanly replay
+          # the merged package version updates onto origin/main and regenerate
+          # derived files from the new base rather than discarding the sweep.
           git fetch origin main
           if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
-            if [ "$REDISPATCHED" = "true" ]; then
-              echo "::notice::main moved again during generation; the next scheduled run will retry"
-            elif gh workflow run update-packages.yml --repo "$GITHUB_REPOSITORY" --ref main \
-                -f domain="$TARGET_DOMAIN" -f claimed-only="$CLAIMED_ONLY" -f redispatched=true; then
-              echo "::notice::main moved during generation; dispatched a fresh run against the new main"
+            echo "::notice::main moved during generation; replaying version updates and regenerating onto origin/main"
+            bun .github/scripts/rebuild-package-update-commit.ts --base origin/main --from-worktree
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+              echo "committed=true" >> "$GITHUB_OUTPUT"
             else
-              echo "::error::main moved during generation and a fresh run could not be dispatched"
-              exit 1
+              echo "committed=false" >> "$GITHUB_OUTPUT"
             fi
-            echo "committed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git add .github/catalog-publications/ packages/ts-pantry/src/packages/ packages/ts-pantry/src/catalog/program-interfaces.json packages/ts-pantry/src/generated-package-names.ts packages/zig/src/packages/generated.zig packages/action/dist/index.js packages/action/dist/post.js
@@ -258,16 +253,21 @@ jobs:
       # requires the CI contexts, and a bot push carries no repository role to
       # be excused by, so the push comes back GH013 — the checks are "expected"
       # because none were ever reported on the commit. The catalog is checked
-      # first now and pushed on the strength of that, rather than the Actions
-      # app being excused from checking, which would have exempted every
-      # workflow that ever pushes rather than this one.
+      # first now (using scope=required for fast verification of the 4 required
+      # checks) and pushed on the strength of that; if main moves during CI,
+      # regenerate-command replays the updates cleanly onto the new main.
       - name: Land the update on main once CI passes
         id: land
         if: steps.commit.outputs.committed == 'true'
+        env:
+          CLAIMED_DOMAINS: ${{ steps.claimed.outputs.domains }}
         uses: ./.github/actions/checked-push
         with:
           token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
           branch-prefix: chore/package-updates
+          ci-scope: required
+          max-attempts: '3'
+          regenerate-command: bun .github/scripts/rebuild-package-update-commit.ts --base "$BASE_REF" --from-commit "$PREVIOUS_SHA"
 
       # No direct publication dispatch: the request landed in the same commit.
       # Recovery runs after completion (including a failure after the push), and

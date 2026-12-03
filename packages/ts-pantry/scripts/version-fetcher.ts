@@ -29,7 +29,41 @@ const targetDomain = process.argv.includes('--domain')
 const concurrencyArg = process.argv.includes('--concurrency')
   ? process.argv[process.argv.indexOf('--concurrency') + 1]
   : process.env.VERSION_FETCHER_CONCURRENCY
-const concurrency = Math.max(1, Math.min(32, Number.parseInt(concurrencyArg || '16', 10) || 16))
+const concurrency = Math.max(1, Math.min(32, Number.parseInt(concurrencyArg || '24', 10) || 24))
+
+// Per-sweep caches avoid duplicate GitHub API requests when multiple recipes
+// track the same monorepo (e.g. llvm/llvm-project, x.org, aws/aws-sdk).
+const githubReleasesCache = new Map<string, Promise<Array<{ tag_name: string, prerelease: boolean, draft: boolean }>>>()
+const githubTagsPageCache = new Map<string, Promise<Array<{ name: string }>>>()
+let desktopManifestCache: Array<{ sourceUrl?: string, latest?: string, published?: string, needsUpdate?: boolean }> | null = null
+const packageRootsCache = new Map<string, string[]>()
+
+async function fetchGitHubJsonWithRetry<T>(repo: string, url: string, headers: Record<string, string>): Promise<T> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const resp = await fetch(url, { headers, signal: AbortSignal.timeout(30000) })
+      if (resp.ok)
+        return await resp.json() as T
+      const rateLimited = isRateLimited(resp)
+      const err = new UpstreamUnavailable(repo, resp.status, rateLimited)
+      // Never retry rate limits or 4xx client errors — fail immediately so
+      // rate-limit detection and broken-repo diagnostics stay exact.
+      if (rateLimited || (resp.status >= 400 && resp.status < 500) || attempt === 2)
+        throw err
+      lastError = err
+    }
+    catch (error) {
+      if (error instanceof UpstreamUnavailable)
+        throw error
+      lastError = error
+      if (attempt === 2)
+        throw new UpstreamUnavailable(repo, 0, false)
+    }
+    await Bun.sleep(500 * (attempt + 1))
+  }
+  throw lastError instanceof UpstreamUnavailable ? lastError : new UpstreamUnavailable(repo, 0, false)
+}
 
 // ── GitHub API ────────────────────────────────────────────────────────
 
@@ -55,16 +89,20 @@ function isRateLimited(resp: Response): boolean {
   return remaining === null || remaining === '0'
 }
 
+async function fetchGitHubReleasesRaw(repo: string): Promise<Array<{ tag_name: string, prerelease: boolean, draft: boolean }>> {
+  let pending = githubReleasesCache.get(repo)
+  if (!pending) {
+    const headers: Record<string, string> = { Accept: 'application/vnd.github.v3+json' }
+    if (GITHUB_TOKEN) headers.Authorization = `token ${GITHUB_TOKEN}`
+    const url = `https://api.github.com/repos/${repo}/releases?per_page=50`
+    pending = fetchGitHubJsonWithRetry<Array<{ tag_name: string, prerelease: boolean, draft: boolean }>>(repo, url, headers)
+    githubReleasesCache.set(repo, pending)
+  }
+  return await pending
+}
+
 async function fetchGitHubReleases(repo: string, tagPattern?: RegExp, stable = true): Promise<string[]> {
-  const headers: Record<string, string> = { Accept: 'application/vnd.github.v3+json' }
-  if (GITHUB_TOKEN) headers.Authorization = `token ${GITHUB_TOKEN}`
-
-  const url = `https://api.github.com/repos/${repo}/releases?per_page=50`
-  const resp = await fetch(url, { headers, signal: AbortSignal.timeout(30000) })
-  if (!resp.ok)
-    throw new UpstreamUnavailable(repo, resp.status, isRateLimited(resp))
-
-  const releases = await resp.json() as Array<{ tag_name: string, prerelease: boolean, draft: boolean }>
+  const releases = await fetchGitHubReleasesRaw(repo)
   const versions: string[] = []
 
   for (const release of releases) {
@@ -134,10 +172,20 @@ function matchTags(tags: Array<{ name: string }>, tagPattern?: RegExp): string[]
 /** Extra tag pages to try when the first yields nothing usable. See below. */
 const TAG_PAGE_LIMIT = 6
 
-async function fetchGitHubTags(repo: string, tagPattern?: RegExp): Promise<string[]> {
-  const headers: Record<string, string> = { Accept: 'application/vnd.github.v3+json' }
-  if (GITHUB_TOKEN) headers.Authorization = `token ${GITHUB_TOKEN}`
+async function fetchGitHubTagsPage(repo: string, page: number): Promise<Array<{ name: string }>> {
+  const key = `${repo}#${page}`
+  let pending = githubTagsPageCache.get(key)
+  if (!pending) {
+    const headers: Record<string, string> = { Accept: 'application/vnd.github.v3+json' }
+    if (GITHUB_TOKEN) headers.Authorization = `token ${GITHUB_TOKEN}`
+    const url = `https://api.github.com/repos/${repo}/tags?per_page=100&page=${page}`
+    pending = fetchGitHubJsonWithRetry<Array<{ name: string }>>(repo, url, headers)
+    githubTagsPageCache.set(key, pending)
+  }
+  return await pending
+}
 
+async function fetchGitHubTags(repo: string, tagPattern?: RegExp): Promise<string[]> {
   // GitHub's tag listing is not ordered by version or by date, and for some
   // repos the first page is unusable: apache/apr opens with
   // `apache-1_3-merge-2-pre` and `STRIKER_2_0_51_RC2`, and glennrp/libpng's
@@ -151,15 +199,16 @@ async function fetchGitHubTags(repo: string, tagPattern?: RegExp): Promise<strin
   // need it.
   const tags: Array<{ name: string }> = []
   for (let page = 1; page <= TAG_PAGE_LIMIT; page++) {
-    const url = `https://api.github.com/repos/${repo}/tags?per_page=100&page=${page}`
-    const resp = await fetch(url, { headers, signal: AbortSignal.timeout(30000) })
-    if (!resp.ok) {
+    let batch: Array<{ name: string }>
+    try {
+      batch = await fetchGitHubTagsPage(repo, page)
+    }
+    catch (error) {
       // A later page failing is not fatal when earlier ones gave us tags.
       if (page === 1)
-        throw new UpstreamUnavailable(repo, resp.status, isRateLimited(resp))
+        throw error
       break
     }
-    const batch = await resp.json() as Array<{ name: string }>
     if (!batch.length)
       break
     tags.push(...batch)
@@ -185,38 +234,18 @@ export async function fetchVersions(source: VersionSource): Promise<string[]> {
     case 'desktop-bundle': {
       // Native publication has already read the official bundle version. The
       // verified manifest feeds it back into the normal catalog generator.
-      const manifest = JSON.parse(readFileSync(join(import.meta.dir, '..', 'desktop-versions.json'), 'utf8'))
-      return manifest.packages.filter((entry: any) => entry.sourceUrl === source.url && entry.latest && entry.published === entry.latest && !entry.needsUpdate).map((entry: any) => entry.latest)
+      if (!desktopManifestCache) {
+        const manifest = JSON.parse(readFileSync(join(import.meta.dir, '..', 'desktop-versions.json'), 'utf8'))
+        desktopManifestCache = Array.isArray(manifest.packages) ? manifest.packages : []
+      }
+      const packages = desktopManifestCache ?? []
+      return packages
+        .filter(entry => entry.sourceUrl === source.url && entry.latest && entry.published === entry.latest && !entry.needsUpdate)
+        .map(entry => entry.latest!)
     }
     default:
       return []
   }
-}
-
-// ── Recipe Loading ────────────────────────────────────────────────────
-
-async function loadAllRecipes(): Promise<Recipe[]> {
-  const recipes: Recipe[] = []
-
-  if (!existsSync(recipesDir)) return recipes
-
-  function scan(dir: string): void {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        scan(join(dir, entry.name))
-      }
-      else if (entry.name.endsWith('.ts')) {
-        try {
-          // We'll import at runtime
-          const fullPath = join(dir, entry.name)
-          recipes.push({ _path: fullPath } as any) // placeholder, loaded later
-        }
-        catch {}
-      }
-    }
-  }
-  scan(recipesDir)
-  return recipes
 }
 
 // ── Package Definition Updater ────────────────────────────────────────
@@ -256,7 +285,11 @@ function comparePrerelease(a: string, b: string): number {
 // but a filename alone must never select another domain's catalog entry.
 export function findPackageFile(domain: string, directory: string = packagesDir): string | undefined {
   const names = [...new Set([convertDomainToFileName(domain), domain.replace(/[.\-/]/g, '').toLowerCase(), domain])]
-  const roots = [directory, ...readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => join(directory, entry.name))]
+  let roots = packageRootsCache.get(directory)
+  if (!roots) {
+    roots = [directory, ...readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => join(directory, entry.name))]
+    packageRootsCache.set(directory, roots)
+  }
   for (const root of roots) {
     for (const name of names) {
       const path = join(root, `${name}.ts`)
@@ -312,8 +345,8 @@ export function mergeCatalogVersions(
   return { versions: [...new Set([...candidates, ...current])], added }
 }
 
-function updatePackageVersions(domain: string, newVersions: string[]): boolean {
-  const filePath = findPackageFile(domain)
+export function updatePackageVersions(domain: string, newVersions: string[], directory: string = packagesDir): boolean {
+  const filePath = findPackageFile(domain, directory)
   if (!filePath) throw new Error(`No package metadata found for ${domain}`)
 
   const content = readFileSync(filePath, 'utf-8')
@@ -348,37 +381,7 @@ function updatePackageVersions(domain: string, newVersions: string[]): boolean {
   const merged = mergeCatalogVersions(currentVersions, newVersions, CATALOG_ADD_LIMIT)
   if (merged.added.length === 0) return false // No new versions
 
-  const allVersions = merged.versions
-  // Sort semantically (newest first)
-  allVersions.sort((a, b) => {
-    const parse = (v: string) => {
-      const dashIdx = v.indexOf('-')
-      const numeric = (dashIdx === -1 ? v : v.slice(0, dashIdx)).split('.').map(s => {
-        const n = Number.parseInt(s, 10)
-        return Number.isNaN(n) ? 0 : n
-      })
-      const prerelease = dashIdx === -1 ? null : v.slice(dashIdx + 1)
-      return { numeric, prerelease }
-    }
-    const pa = parse(a)
-    const pb = parse(b)
-    const len = Math.max(pa.numeric.length, pb.numeric.length)
-    for (let i = 0; i < len; i++) {
-      const diff = (pb.numeric[i] ?? 0) - (pa.numeric[i] ?? 0)
-      if (diff !== 0) return diff
-    }
-    // Same numeric core: a release (no prerelease) outranks any prerelease, and
-    // among prereleases compare identifier-by-identifier so newer dev builds
-    // sort first (newest-first ⇒ negate the ascending-precedence comparison).
-    if (pa.prerelease === null && pb.prerelease !== null) return -1
-    if (pa.prerelease !== null && pb.prerelease === null) return 1
-    if (pa.prerelease !== null && pb.prerelease !== null) {
-      return -comparePrerelease(pa.prerelease, pb.prerelease)
-    }
-    return 0
-  })
-
-  const finalVersions = allVersions
+  const finalVersions = sortVersionsDesc(merged.versions)
 
   // Check if anything changed
   if (JSON.stringify(finalVersions) === JSON.stringify(currentVersions)) {
