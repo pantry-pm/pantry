@@ -100,10 +100,18 @@ export async function installBootstrap(options: BootstrapOptions): Promise<strin
   const markerName = '.pantry-bootstrap.json'
   const find = (): string | undefined => {
     if (!target || !existsSync(target)) return undefined
+    const targetStat = lstatSync(target)
+    if (!targetStat.isDirectory() || targetStat.isSymbolicLink())
+      throw new Error('Invalid Pantry bootstrap cache ownership')
     const binary = join(target, platform.binaryName)
     const marker = join(target, markerName)
-    if (!lstatSync(target).isDirectory() || lstatSync(target).isSymbolicLink()
-      || !lstatSync(binary).isFile() || lstatSync(binary).isSymbolicLink()
+    // A legacy or incomplete cache dir lacking either the binary or marker
+    // should be treated as a cache miss rather than crashing with ENOENT.
+    if (!existsSync(binary) || !existsSync(marker)) {
+      rmSync(target, { recursive: true, force: true })
+      return undefined
+    }
+    if (!lstatSync(binary).isFile() || lstatSync(binary).isSymbolicLink()
       || !lstatSync(marker).isFile() || lstatSync(marker).isSymbolicLink())
       throw new Error('Invalid Pantry bootstrap cache ownership')
     const saved = JSON.parse(readFileSync(marker, 'utf8'))
@@ -115,11 +123,33 @@ export async function installBootstrap(options: BootstrapOptions): Promise<strin
   }
   const cached = find()
   if (cached) return cached
-  const url = exact
-    ? `https://github.com/pantry-pm/pantry/releases/download/v${version}/${platform.assetName}`
-    : `https://github.com/pantry-pm/pantry/releases/latest/download/${platform.assetName}`
+  const releaseBase = exact
+    ? `https://github.com/pantry-pm/pantry/releases/download/v${version}`
+    : `https://github.com/pantry-pm/pantry/releases/latest/download`
+  const url = `${releaseBase}/${platform.assetName}`
   const archive = await downloadReleaseAssetReliably(`Pantry ${version} ${platform.os}-${platform.arch} release asset`,
     () => (options.fetchArchive ?? download)(url), { onRetry: options.onRetry })
+  // Verify archive SHA-256 against the release's checksums.txt when published.
+  if (!options.fetchArchive) {
+    try {
+      const checksumBytes = await download(`${releaseBase}/checksums.txt`)
+      const checksumText = new TextDecoder().decode(checksumBytes)
+      const escapedAsset = platform.assetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const match = checksumText.match(new RegExp(`^([a-f0-9]{64})\\s+\\*?${escapedAsset}$`, 'im'))
+      if (match) {
+        const expected = match[1].toLowerCase()
+        const actual = digest(archive)
+        if (actual !== expected) {
+          throw new Error(`Pantry release archive SHA-256 mismatch for ${platform.assetName}: expected ${expected}, got ${actual}`)
+        }
+      }
+    }
+    catch (error) {
+      if (error instanceof Error && error.message.includes('SHA-256 mismatch'))
+        throw error
+      // Older releases may not publish checksums.txt; continue cleanly.
+    }
+  }
   const binary = readBootstrapBinary(archive, platform.binaryName)
   const parent = target ? join(toolCache!, 'pantry-cli', version) : options.temporaryDirectory ?? process.env.RUNNER_TEMP ?? tmpdir()
   mkdirSync(parent, { recursive: true })

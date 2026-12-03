@@ -1,11 +1,14 @@
 export interface ReleaseDownloadRetryOptions {
   maxAttempts?: number
+  /** Cap consecutive HTTP 404 retries so a mistyped tag fails fast (~60s) instead of stalling 18 minutes. */
+  maxNotFoundAttempts?: number
   retryDelayMs?: number
   sleep?: (milliseconds: number) => Promise<void>
   onRetry?: (message: string) => void
 }
 
 const DEFAULT_RELEASE_DOWNLOAD_MAX_ATTEMPTS = 40
+const DEFAULT_NOT_FOUND_MAX_ATTEMPTS = 6
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -88,10 +91,12 @@ export async function downloadReleaseAssetReliably<T>(
   options: ReleaseDownloadRetryOptions = {},
 ): Promise<T> {
   const maxAttempts = options.maxAttempts ?? DEFAULT_RELEASE_DOWNLOAD_MAX_ATTEMPTS
+  const maxNotFoundAttempts = options.maxNotFoundAttempts ?? (options.maxAttempts !== undefined ? maxAttempts : DEFAULT_NOT_FOUND_MAX_ATTEMPTS)
   const retryDelayMs = options.retryDelayMs ?? 2000
   const sleep = options.sleep ?? (milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)))
 
   let lastError: unknown
+  let notFoundCount = 0
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await download()
@@ -99,6 +104,10 @@ export async function downloadReleaseAssetReliably<T>(
     catch (error) {
       lastError = error
       if (!isRetryableReleaseDownloadError(error)) throw error
+      if (errorStatus(error) === 404) {
+        notFoundCount += 1
+        if (notFoundCount >= maxNotFoundAttempts) break
+      }
       if (attempt === maxAttempts) break
 
       const delay = Math.min(retryDelayMs * 2 ** (attempt - 1), 30000)
@@ -107,5 +116,5 @@ export async function downloadReleaseAssetReliably<T>(
     }
   }
 
-  throw new Error(`${label} remained unavailable after ${maxAttempts} attempts: ${errorMessage(lastError)}`)
+  throw new Error(`${label} remained unavailable after ${notFoundCount >= maxNotFoundAttempts ? notFoundCount : maxAttempts} attempts: ${errorMessage(lastError)}`)
 }

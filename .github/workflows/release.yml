@@ -122,6 +122,7 @@ jobs:
             dist/pantry-windows-x64.zip
             dist/pantry-freebsd-x64.zip
             dist/pantry-freebsd-arm64.zip
+          release-checksums: 'true'
           release-changelog: CHANGELOG.md
           release-token: ${{ secrets.GITHUB_TOKEN }}
 

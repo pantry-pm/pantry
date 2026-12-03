@@ -160,46 +160,48 @@ async function resolveVersion(version: string): Promise<string> {
   if (version !== 'latest')
     return version.replace(/^v/, '')
 
-  // Try gh CLI first (uses GH_TOKEN/GITHUB_TOKEN automatically)
-  let output = ''
-  await exec.exec('gh', ['release', 'view', '--repo', REPO, '--json', 'tagName', '--jq', '.tagName'], {
-    listeners: { stdout: (data: Buffer) => { output += data.toString() } },
-    silent: true,
-  }).catch(() => { output = '' })
-
-  if (output.trim())
-    return output.trim().replace(/^v/, '')
-
-  // Fallback: follow the GitHub releases/latest redirect to get the tag
-  let redirectOutput = ''
-  await exec.exec('curl', ['-sI', '-o', '/dev/null', '-w', '%{url_effective}', '-L', `https://github.com/${REPO}/releases/latest`], {
-    listeners: { stdout: (data: Buffer) => { redirectOutput += data.toString() } },
-    silent: true,
-  }).catch(() => { redirectOutput = '' })
-
-  // URL will be like https://github.com/pantry-pm/pantry/releases/tag/v0.8.16
-  const tagMatch = redirectOutput.trim().match(/\/tag\/(.+)$/)
-  if (tagMatch)
-    return tagMatch[1].replace(/^v/, '')
-
-  // Last resort: GitHub API with auth (use fetch instead of curl to avoid token exposure in process args)
-  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || ''
-  let apiOutput = ''
+  // Primary: follow the GitHub /releases/latest redirect via native fetch
+  // (cross-platform including Windows, zero API quota, bounded timeout).
   try {
-    const headers: Record<string, string> = { 'User-Agent': 'pantry-action' }
-    if (token) headers.Authorization = `token ${token}`
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers })
-    if (res.ok) apiOutput = await res.text()
-  }
-  catch { apiOutput = '' }
-
-  try {
-    const release = JSON.parse(apiOutput)
-    if (release.tag_name)
-      return release.tag_name.replace(/^v/, '')
+    const res = await fetch(`https://github.com/${REPO}/releases/latest`, {
+      method: 'HEAD',
+      redirect: 'manual',
+      headers: { 'User-Agent': 'pantry-action' },
+      signal: AbortSignal.timeout(15_000),
+    })
+    const location = res.headers.get('location') || ''
+    await res.body?.cancel().catch(() => {})
+    const tagMatch = location.match(/\/tag\/([^/?#]+)/)
+    if (tagMatch?.[1])
+      return decodeURIComponent(tagMatch[1]).replace(/^v/, '')
   }
   catch {
-    // JSON parse failed
+    // Fall through to GitHub API
+  }
+
+  // Fallback: GitHub API with auth (respecting PANTRY_GITHUB_TOKEN too)
+  const token = process.env.PANTRY_GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || ''
+  try {
+    const headers: Record<string, string> = {
+      'User-Agent': 'pantry-action',
+      'Accept': 'application/vnd.github+json',
+    }
+    if (token) headers.Authorization = `Bearer ${token}`
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (res.ok) {
+      const release = await res.json() as { tag_name?: string }
+      if (release.tag_name)
+        return release.tag_name.replace(/^v/, '')
+    }
+    else {
+      await res.body?.cancel().catch(() => {})
+    }
+  }
+  catch {
+    // Fall through to error
   }
 
   throw new Error('Could not determine latest pantry version. Check GitHub API access.')
@@ -432,23 +434,29 @@ function extractSystemDeps(): string[] {
       for (const line of content.split('\n')) {
         // Skip comments/blank lines without flipping state
         if (!line.trim() || line.trim().startsWith('#')) continue
-        // Match top-level `dependencies:` key (not indented)
-        if (/^dependencies:\s*$/.test(line)) {
+        // Match top-level `dependencies:` key (not indented, allowing trailing comment)
+        if (/^dependencies:\s*(?:#.*)?$/.test(line)) {
           inDeps = true
           continue
         }
         if (inDeps && /^\s+\S/.test(line)) {
-          // Capture `  name: version` (or `  name:` with no version).
-          // Strip surrounding quotes from the version since YAML tolerates
-          // both `bun.sh: "^1.3.11"` and `bun.sh: ^1.3.11`.
+          // Capture `  name: version` (or `  name:` with no version), stripping
+          // inline `# comments` outside quotes.
           const colon = line.indexOf(':')
           if (colon === -1) {
-            const name = line.trim()
+            const name = line.replace(/\s+#.*$/, '').trim()
             if (name) deps.push(name)
             continue
           }
           const name = line.slice(0, colon).trim()
-          const version = line.slice(colon + 1).trim().replace(/^["']|["']$/g, '')
+          const rawVal = line.slice(colon + 1).trim()
+          const version = (
+            rawVal.startsWith('"')
+              ? (rawVal.match(/^"([^"]*)"/)?.[1] ?? rawVal)
+              : rawVal.startsWith('\'')
+                ? (rawVal.match(/^'([^']*)'/)?.[1] ?? rawVal)
+                : rawVal.replace(/\s+#.*$/, '')
+          ).trim().replace(/^["']|["']$/g, '')
           if (name) deps.push(version ? `${name}@${version}` : name)
         }
         else if (inDeps && /^\S/.test(line)) {
@@ -639,6 +647,7 @@ async function sendDiscordNotification(webhookUrl: string, ctx: NotificationCont
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
     })
 
     if (!response.ok)
@@ -684,6 +693,7 @@ async function sendSlackNotification(webhookUrl: string, ctx: NotificationContex
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15_000),
     })
 
     if (!response.ok)
@@ -836,15 +846,19 @@ export async function run(): Promise<void> {
       throw new Error('Failed to resolve pantry version — check https://github.com/pantry-pm/pantry/releases')
     }
     const installDir = await downloadAndInstall(resolvedVersion, platform)
+    const pantryBin = path.join(installDir, platform.binaryName)
+    // Prepend PATH in strict lowest-to-highest precedence:
+    // ~/.pantry/bin < requested installDir < project pantry/.bin
+    core.addPath(path.join(homeDir, '.pantry', 'bin'))
     core.addPath(installDir)
 
     let ver = ''
-    await exec.exec(path.join(installDir, platform.binaryName), ['--version'], {
+    await exec.exec(pantryBin, ['--version'], {
       listeners: { stdout: (d: Buffer) => { ver += d.toString() } },
       silent: true,
     }).catch(() => {})
 
-    core.setOutput('pantry-path', path.join(installDir, platform.binaryName))
+    core.setOutput('pantry-path', pantryBin)
     core.setOutput('version', ver.trim() || resolvedVersion)
     core.info(`pantry ${ver.trim() || resolvedVersion}`)
     core.endGroup()
@@ -870,13 +884,13 @@ export async function run(): Promise<void> {
         onLinked: () => exportBunInstall(pantryDir),
       })
 
-      // Configure PATH so pantry-installed bins (incl. bun) are available
+      // Configure PATH so project pantry/.bin has highest precedence ahead of
+      // installDir and ~/.pantry/bin (already added in lowest-to-highest order).
       if (fs.existsSync(pantryBinDir))
         core.addPath(pantryBinDir)
-      core.addPath(path.join(homeDir, '.pantry', 'bin'))
 
       if (inputs.publish) {
-        await publishPackage(inputs.publish, inputs.registryUrl, resolvePackageCwd(cwd, inputs.packageDir))
+        await publishPackage(inputs.publish, inputs.registryUrl, resolvePackageCwd(cwd, inputs.packageDir), pantryBin)
         await sendNotifications(inputs)
       }
       await configureNativeRelease(inputs)
@@ -944,22 +958,16 @@ export async function run(): Promise<void> {
     // working without requiring every workflow to repeat `bun.sh`.
     await installSystemPackages([requiredBunPackageSpec(extractSystemDeps())], pantryDir, lockedVersions, path.join(installDir, platform.binaryName), resolvedSystemVersions)
 
-    // Put `pantry/.bin` (and `~/.pantry/bin`) on PATH *before* any install
-    // branch runs. `core.addPath` mutates `process.env.PATH` in-process in
-    // addition to writing GITHUB_PATH, so `pantry install --no-save` — which
-    // runs inside this step and may shell out to bun/zig/node installed by
-    // the SDK moments earlier — can find them. Calling this after the install
-    // branch (as it used to be) meant the child pantry couldn't see bun yet,
-    // even though the final workflow step could.
+    // Put `pantry/.bin` on PATH ahead of `installDir` and `~/.pantry/bin`
+    // (already prepended in lowest-to-highest order) before any install branch.
     core.addPath(pantryBinDir)
-    core.addPath(path.join(homeDir, '.pantry', 'bin'))
 
-    await installRequestedServicePackages(requestedServices, path.join(installDir, platform.binaryName), platform)
+    await installRequestedServicePackages(requestedServices, pantryBin, platform)
 
-    // Keep every explicit native system root in the same dependency plan.
-    // Otherwise Android's >=17 dependency replaces a declared JDK 17 with 27.
+    // Keep every explicit native system root in the same dependency plan,
+    // reusing already-resolved baseline versions (e.g. bun.sh) to avoid extra API calls.
     await installRequiredSystemPackages(systemDeps, specs =>
-      installSystemPackages(specs, pantryDir, lockedVersions, path.join(installDir, platform.binaryName), resolvedSystemVersions))
+      installSystemPackages(specs, pantryDir, lockedVersions, pantryBin, resolvedSystemVersions, true))
 
     // Even on cache hit, reconcile critical deps. A stale cache may lack
     // system binaries (zig, bun) OR workspace source deps (e.g.
@@ -996,13 +1004,14 @@ export async function run(): Promise<void> {
           const code = await exec.exec(pm, ['install'], { env: pmEnv as { [key: string]: string }, ignoreReturnCode: true })
             .catch(() => null)
           if (code === 0) {
-            fs.writeFileSync(path.join('node_modules', '.pantry-js-installed'), '')
+            if (fs.existsSync('node_modules'))
+              fs.writeFileSync(path.join('node_modules', '.pantry-js-installed'), '')
           }
           else {
             // Not on PATH, or it failed: let `pantry install` do it in full
             core.info(`${pm} install ${code === null ? 'could not start' : `exited with code ${code}`} — running pantry install`)
             ranPantryInstall = true
-            await execPantryInstallOrThrow('pantry', ['install', '--no-save'], {
+            await execPantryInstallOrThrow(pantryBin, ['install', '--no-save'], {
               env: installEnv as { [key: string]: string },
             })
           }
@@ -1012,7 +1021,7 @@ export async function run(): Promise<void> {
           core.info(missingWorkspace.length > 0
             ? `Cache hit but missing workspace deps: ${missingWorkspace.join(', ')} — running pantry install`
             : 'Cache hit — installing JS deps into node_modules')
-          await execPantryInstallOrThrow('pantry', ['install', '--no-save'], {
+          await execPantryInstallOrThrow(pantryBin, ['install', '--no-save'], {
             env: installEnv as { [key: string]: string },
           })
         }
@@ -1026,7 +1035,7 @@ export async function run(): Promise<void> {
         // Also run workspace install for JS deps (package.json)
         ranPantryInstall = true
         core.startGroup('Installing workspace dependencies')
-        await execPantryInstallOrThrow('pantry', ['install', '--no-save'], {
+        await execPantryInstallOrThrow(pantryBin, ['install', '--no-save'], {
           env: installEnv as { [key: string]: string },
         })
         core.endGroup()
@@ -1090,7 +1099,7 @@ export async function run(): Promise<void> {
 
     // ── Publish ──
     if (inputs.publish) {
-      await publishPackage(inputs.publish, inputs.registryUrl, resolvePackageCwd(cwd, inputs.packageDir))
+      await publishPackage(inputs.publish, inputs.registryUrl, resolvePackageCwd(cwd, inputs.packageDir), pantryBin)
       await sendNotifications(inputs)
     }
 
@@ -1111,7 +1120,7 @@ export async function run(): Promise<void> {
  * - "zig": reads build.zig.zon, creates tarball, POSTs to /zig/publish
  * - "npm": runs `pantry publish --npm --access public`
  */
-async function publishPackage(type: string, registryUrl: string, cwd: string): Promise<void> {
+async function publishPackage(type: string, registryUrl: string, cwd: string, pantryBin = 'pantry'): Promise<void> {
   if (type === 'zig') {
     const token = process.env.PANTRY_TOKEN || ''
     if (!token) {
@@ -1124,7 +1133,7 @@ async function publishPackage(type: string, registryUrl: string, cwd: string): P
       core.warning('NPM_TOKEN, NODE_AUTH_TOKEN, and BUN_AUTH_TOKEN are not set — pantry will fall back to OIDC trusted publishing.')
     }
     core.startGroup('Publishing to npm via pantry')
-    await exec.exec('pantry', ['publish', '--npm', '--access', 'public'])
+    await exec.exec(pantryBin, ['publish', '--npm', '--access', 'public'])
     core.endGroup()
   }
   else {
@@ -1186,63 +1195,65 @@ async function publishZigPackage(registryUrl: string, token: string, cwd: string
       .filter(p => p.length > 0 && !p.includes('..') && !p.startsWith('/') && !p.startsWith('\\') && !/^[a-zA-Z]:/.test(p))
   }
 
-  // Create tarball
-  const tarballName = `${name}-${version}.tar.gz`
-  const tarballPath = path.join(os.tmpdir(), tarballName)
-
-  if (includePaths.length > 0) {
-    // Use explicit paths from build.zig.zon
-    core.info(`Including: ${includePaths.join(', ')}`)
-    await exec.exec('tar', ['czf', tarballPath, ...includePaths], { cwd })
-  }
-  else {
-    // Fallback: include common zig package files
-    await exec.exec('tar', ['czf', tarballPath, 'build.zig', 'build.zig.zon', 'src'], { cwd })
-  }
-
-  if (!fs.existsSync(tarballPath)) {
-    throw new Error('Failed to create tarball — tar command may have failed')
-  }
-  const stat = fs.statSync(tarballPath)
-  core.info(`Tarball: ${tarballName} (${(stat.size / 1024).toFixed(1)} KB)`)
-
-  // Upload to registry via multipart POST
-  const url = `${registryUrl}/zig/publish`
-  core.info(`Publishing to ${url}`)
-
-  // Write manifest and auth to temp files to avoid leaking secrets in process args
+  // Create tarball and upload using try/finally so PANTRY_TOKEN header files
+  // and temporary tarballs are always removed even on error.
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-publish-'))
-  const manifestPath = path.join(tmpDir, 'manifest.zon')
-  const headerFile = path.join(tmpDir, 'auth-header')
-  // Send the manifest with the *normalized* (hyphenated) name so the registry
-  // stores under the canonical name. The server parses `.name` from this manifest,
-  // and zonContent's `.name` is the raw enum-literal form (underscores). Rewrite it
-  // to the quoted form `.@"<name>"` (hyphens aren't valid bare enum literals).
-  const manifestContent = name === rawName
-    ? zonContent
-    : zonContent.replace(/\.name\s*=\s*(?:\.@"[^"]+"|\.\w+|"[^"]+")/, `.name = .@"${name}"`)
-  fs.writeFileSync(manifestPath, manifestContent)
-  fs.writeFileSync(headerFile, `Authorization: Bearer ${token}`, { mode: 0o600 })
+  const tarballName = `${name}-${version}.tar.gz`
+  const tarballPath = path.join(tmpDir, tarballName)
 
   let output = ''
   let stderr = ''
-  const exitCode = await exec.exec('curl', [
-    '-sS', '-w', '\\n%{http_code}',
-    '-X', 'POST', url,
-    '-H', `@${headerFile}`,
-    '-F', `tarball=@${tarballPath};filename=${tarballName}`,
-    '-F', `manifest=<${manifestPath}`,
-  ], {
-    listeners: {
-      stdout: (d: Buffer) => { output += d.toString() },
-      stderr: (d: Buffer) => { stderr += d.toString() },
-    },
-    ignoreReturnCode: true,
-  })
+  let exitCode = 1
+  try {
+    if (includePaths.length > 0) {
+      // Use explicit paths from build.zig.zon (`--` prevents leading `-` option injection)
+      core.info(`Including: ${includePaths.join(', ')}`)
+      await exec.exec('tar', ['czf', tarballPath, '--', ...includePaths], { cwd })
+    }
+    else {
+      // Fallback: include common zig package files
+      await exec.exec('tar', ['czf', tarballPath, '--', 'build.zig', 'build.zig.zon', 'src'], { cwd })
+    }
 
-  // Clean up
-  fs.unlinkSync(tarballPath)
-  try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* already cleaned */ }
+    if (!fs.existsSync(tarballPath)) {
+      throw new Error('Failed to create tarball — tar command may have failed')
+    }
+    const stat = fs.statSync(tarballPath)
+    core.info(`Tarball: ${tarballName} (${(stat.size / 1024).toFixed(1)} KB)`)
+
+    // Upload to registry via multipart POST
+    const url = `${registryUrl}/zig/publish`
+    core.info(`Publishing to ${url}`)
+
+    // Write manifest and auth to temp files to avoid leaking secrets in process args
+    const manifestPath = path.join(tmpDir, 'manifest.zon')
+    const headerFile = path.join(tmpDir, 'auth-header')
+    const manifestContent = name === rawName
+      ? zonContent
+      : zonContent.replace(/\.name\s*=\s*(?:\.@"[^"]+"|\.\w+|"[^"]+")/, `.name = .@"${name}"`)
+    fs.writeFileSync(manifestPath, manifestContent)
+    fs.writeFileSync(headerFile, `Authorization: Bearer ${token}`, { mode: 0o600 })
+
+    exitCode = await exec.exec('curl', [
+      '-sS',
+      '--connect-timeout', '30',
+      '--max-time', '300',
+      '-w', '\\n%{http_code}',
+      '-X', 'POST', url,
+      '-H', `@${headerFile}`,
+      '-F', `tarball=@${tarballPath};filename=${tarballName}`,
+      '-F', `manifest=<${manifestPath}`,
+    ], {
+      listeners: {
+        stdout: (d: Buffer) => { output += d.toString() },
+        stderr: (d: Buffer) => { stderr += d.toString() },
+      },
+      ignoreReturnCode: true,
+    })
+  }
+  finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* already cleaned */ }
+  }
 
   if (exitCode !== 0) {
     throw new Error(`curl failed (exit ${exitCode}): ${stderr || output}`)
