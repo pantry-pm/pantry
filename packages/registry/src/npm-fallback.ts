@@ -1,6 +1,8 @@
 import type { PackageMetadata, SearchResult } from './types'
+import { compareVersions } from './version-precedence'
 
 const NPM_REGISTRY = 'https://registry.npmjs.org'
+const NPM_ABBREVIATED_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8'
 
 /**
  * Allowlist of hostnames we'll follow for tarball downloads. Keeps SSRF
@@ -27,6 +29,7 @@ export async function fetchFromNpm(name: string, version?: string): Promise<Pack
 
     const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
     if (!response.ok) {
+      await response.body?.cancel()
       return null
     }
 
@@ -63,37 +66,16 @@ export async function listNpmVersions(name: string): Promise<string[]> {
       ? `@${encodeURIComponent(name.slice(1))}`
       : encodeURIComponent(name)
     const response = await fetch(`${NPM_REGISTRY}/${encodedName}`, {
+      headers: { Accept: NPM_ABBREVIATED_ACCEPT },
       signal: AbortSignal.timeout(30_000),
     })
     if (!response.ok) {
+      await response.body?.cancel()
       return []
     }
 
     const data = await response.json() as Record<string, any>
-    return Object.keys(data.versions || {}).sort((a, b) => {
-      const parse = (v: string) => {
-        const dashIdx = v.indexOf('-')
-        const numeric = (dashIdx === -1 ? v : v.slice(0, dashIdx)).split('.').map(s => {
-          const n = Number.parseInt(s, 10)
-          return Number.isNaN(n) ? 0 : n
-        })
-        const prerelease = dashIdx === -1 ? null : v.slice(dashIdx + 1)
-        return { numeric, prerelease }
-      }
-      const pa = parse(a)
-      const pb = parse(b)
-      const len = Math.max(pa.numeric.length, pb.numeric.length)
-      for (let i = 0; i < len; i++) {
-        const diff = (pb.numeric[i] ?? 0) - (pa.numeric[i] ?? 0)
-        if (diff !== 0) return diff
-      }
-      if (pa.prerelease === null && pb.prerelease !== null) return -1
-      if (pa.prerelease !== null && pb.prerelease === null) return 1
-      if (pa.prerelease !== null && pb.prerelease !== null) {
-        return pa.prerelease < pb.prerelease ? 1 : pa.prerelease > pb.prerelease ? -1 : 0
-      }
-      return 0
-    })
+    return Object.keys(data.versions || {}).sort((a, b) => compareVersions(b, a))
   }
   catch (err) {
     console.warn('npm fallback: failed to list versions:', (err as Error).message)
@@ -114,6 +96,7 @@ export async function searchNpm(query: string, limit = 20): Promise<SearchResult
       { signal: AbortSignal.timeout(30_000) },
     )
     if (!response.ok) {
+      await response.body?.cancel()
       return []
     }
 
@@ -156,6 +139,7 @@ export async function downloadNpmTarball(name: string, version: string): Promise
 
     const response = await fetch(metadata.tarballUrl, { signal: AbortSignal.timeout(60_000) })
     if (!response.ok) {
+      await response.body?.cancel()
       return null
     }
 

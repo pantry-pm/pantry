@@ -54,8 +54,8 @@ function isBlockedHost(hostname: string): boolean {
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(lower)) return true
   if (/^192\.168\./.test(lower)) return true
   if (/^169\.254\./.test(lower)) return true
-  // IPv6 private
-  if (lower.startsWith('[fc') || lower.startsWith('[fd') || lower === '[::1]') return true
+  // IPv6 private, link-local, and IPv4-mapped IPv6 addresses
+  if (lower.startsWith('[fc') || lower.startsWith('[fd') || lower.startsWith('[fe80:') || lower.startsWith('[::ffff:') || lower === '[::1]') return true
   return false
 }
 
@@ -64,6 +64,7 @@ function isBlockedHost(hostname: string): boolean {
  */
 export class Registry {
   private config: RegistryConfig
+  private baseUrlObj: URL
   private tarballStorage: TarballStorage
   private metadataStorage: MetadataStorage
   private pendingInstallMetadata = new Map<string, Promise<PackageMetadata>>()
@@ -76,6 +77,7 @@ export class Registry {
 
   constructor(config: RegistryConfig) {
     this.config = config
+    this.baseUrlObj = new URL(config.baseUrl)
     const localStoragePath = config.localStoragePath
       || (process.env.NODE_ENV === 'test' ? mkdtempSync(join(tmpdir(), 'pantry-registry-')) : './.registry')
 
@@ -239,9 +241,12 @@ export class Registry {
     presentPrivate?: (result: SearchResult) => Promise<SearchResult | null>,
   ): Promise<SearchResult[]> {
     const safeQuery = query.slice(0, 256)
-    const safeLimit = Math.min(Math.max(limit, 1), 100)
+    const safeLimit = Math.min(Math.max(Number.isFinite(limit) ? limit : 20, 1), 100)
+    // Fetch extra headroom so filtering out private packages doesn't underfill public results.
+    const fetchLimit = Math.min(safeLimit * 2, 100)
     const results: SearchResult[] = []
-    for (const result of await this.metadataStorage.search(safeQuery, safeLimit)) {
+    for (const result of await this.metadataStorage.search(safeQuery, fetchLimit)) {
+      if (results.length >= safeLimit) break
       const { private: isPrivate, ...row } = result
       if (!isPrivate) {
         results.push(row)
@@ -252,21 +257,22 @@ export class Registry {
     }
 
     // If we have enough results or npm fallback is disabled, return
-    if (results.length >= limit || !this.config.npmFallback) {
+    if (results.length >= safeLimit || !this.config.npmFallback) {
       return results
     }
 
     // Supplement with npm results
-    const npmResults = await searchNpm(query, limit - results.length)
+    const npmResults = await searchNpm(safeQuery, safeLimit - results.length)
     const existingNames = new Set(results.map(r => r.name))
 
     for (const npmResult of npmResults) {
       if (!existingNames.has(npmResult.name)) {
         results.push(npmResult)
+        if (results.length >= safeLimit) break
       }
     }
 
-    return results.slice(0, limit)
+    return results.slice(0, safeLimit)
   }
 
   /**
@@ -290,7 +296,7 @@ export class Registry {
         // legacy records (whose tarballUrl was the raw key path), so
         // existing downloads are unaffected.
         const tarballUrlObj = new URL(metadata.tarballUrl)
-        if (isLocalTarball(tarballUrlObj, new URL(this.config.baseUrl))) {
+        if (isLocalTarball(tarballUrlObj, this.baseUrlObj)) {
           const safeName = sanitizePackageName(name)
           const key = `packages/pantry/${safeName}/${version}/${safeName}-${version}.tgz`
           // Content-addressed keys keep concurrent uploads and flattened scope

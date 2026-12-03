@@ -92,9 +92,21 @@ export function compareVersions(a: string, b: string): number {
 
 /** The highest release, or the highest prerelease when there is no release. */
 export function latestOf(versions: string[]): string | undefined {
-  const sorted = [...versions].sort(compareVersions)
-  const releases = sorted.filter(v => !v.split('+')[0]!.includes('-'))
-  return (releases.length ? releases : sorted).at(-1)
+  let bestRelease: string | undefined
+  let bestPrerelease: string | undefined
+  for (const v of versions) {
+    const plus = v.indexOf('+')
+    const core = plus === -1 ? v : v.slice(0, plus)
+    if (core.includes('-')) {
+      if (bestPrerelease === undefined || compareVersions(v, bestPrerelease) > 0)
+        bestPrerelease = v
+    }
+    else {
+      if (bestRelease === undefined || compareVersions(v, bestRelease) > 0)
+        bestRelease = v
+    }
+  }
+  return bestRelease ?? bestPrerelease
 }
 
 /** One packument version from a stored Pantry version. */
@@ -249,8 +261,13 @@ export class UpstreamPackuments {
     if (copy && now - copy.at < this.ttlMs) return copy.doc
     const refresh = this.refresh(name)
     if (copy) return copy.doc
-    const timeout = new Promise<null>(resolve => setTimeout(resolve, this.timeoutMs, null))
-    return Promise.race([refresh, timeout])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(resolve, this.timeoutMs, null)
+    })
+    return Promise.race([refresh, timeout]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
   }
 
   private refresh(name: string): Promise<UpstreamPackument | null> {
