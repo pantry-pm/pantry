@@ -253,7 +253,11 @@ export async function deliverIosTestFlight(
       throw new Error(`Timed out waiting for iOS build ${options.buildNumber} to finish processing in App Store Connect`)
 
     const { group } = await client.ensureInternalBetaGroup(app.id, options.betaGroupName || 'Internal Testers')
-    await client.addBuildToBetaGroup(group.id, processedBuildId)
+    // Internal groups with hasAccessToAllBuilds=true automatically distribute every valid build;
+    // explicitly POSTing relationships/builds returns HTTP 409 Conflict from App Store Connect.
+    if (!group.attributes.hasAccessToAllBuilds) {
+      await client.addBuildToBetaGroup(group.id, processedBuildId)
+    }
 
     let whatsNewUpdated = false
     if (options.whatsNew?.trim()) {

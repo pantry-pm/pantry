@@ -474,16 +474,15 @@ export class AppStoreConnectClient {
   }
 
   async ensureBetaTester(email: string, betaGroupId: string, options: { firstName?: string, lastName?: string } = {}): Promise<{ tester: AppStoreConnectResource<BetaTesterAttributes>, created: boolean }> {
-    const query = new URLSearchParams({ 'filter[email]': email, 'limit': '10' })
+    const query = new URLSearchParams({
+      'filter[email]': email,
+      'filter[betaGroups]': betaGroupId,
+      'limit': '10',
+    })
     const listed = await this.request<ApiListResponse<BetaTesterAttributes>>(`/betaTesters?${query}`)
     const existing = listed.data.find(t => t.attributes.email.toLowerCase() === email.toLowerCase())
-    if (existing) {
-      await this.request(`/betaGroups/${betaGroupId}/relationships/betaTesters`, {
-        method: 'POST',
-        body: JSON.stringify({ data: [{ type: 'betaTesters', id: existing.id }] }),
-      })
+    if (existing)
       return { tester: existing, created: false }
-    }
     const response = await this.request<ApiResourceResponse<BetaTesterAttributes>>('/betaTesters', {
       method: 'POST',
       body: JSON.stringify({
