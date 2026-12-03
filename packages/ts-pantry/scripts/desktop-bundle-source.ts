@@ -5,6 +5,19 @@ import { join } from 'node:path'
 import type { DesktopBundleSource } from './recipe-types'
 import { vendorResponse } from './desktop-version-sources'
 
+function stableUrlIdentity(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    // Strip rotating CDN/S3 signature query params (e.g. Meta fbcdn oh/oe,
+    // AWS X-Amz-Signature) that change on every HEAD while pointing at the
+    // exact same immutable object.
+    return `${parsed.origin}${parsed.pathname}`
+  }
+  catch {
+    return rawUrl
+  }
+}
+
 /** A changed installer earns native discovery; an unchanged one allocates no Mac. */
 export async function archiveFingerprint(source: DesktopBundleSource): Promise<string> {
   const response = await vendorResponse(source.url, { method: 'HEAD', redirect: 'follow' })
@@ -12,7 +25,7 @@ export async function archiveFingerprint(source: DesktopBundleSource): Promise<s
   const modified = response.headers.get('last-modified')
   const size = response.headers.get('content-length')
   if (!etag && !(modified && size)) throw new Error(`No stable installer fingerprint for ${source.url}`)
-  return JSON.stringify([response.url, etag, modified, size])
+  return JSON.stringify([stableUrlIdentity(response.url), etag, modified, size])
 }
 
 /** Read the vendor's real bundle metadata; never invent a version for a rolling download. */

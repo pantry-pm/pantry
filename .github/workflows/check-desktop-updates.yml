@@ -221,3 +221,5 @@ jobs:
         with:
           token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
           branch-prefix: chore/desktop-manifest
+          ci-scope: required
+          max-attempts: '3'
