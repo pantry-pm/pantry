@@ -24,9 +24,14 @@ export const runNativeCommand: NativeCommand = (command, args, options = {}) => 
   child.stdout?.on('data', chunk => { stdout += chunk.toString() })
   child.stderr?.on('data', chunk => { stderr += chunk.toString() })
   let timer: ReturnType<typeof setTimeout> | undefined
+  let drainTimer: ReturnType<typeof setTimeout> | undefined
   let failure: Error | undefined
   let timedOut = false
-  const clear = () => { if (timer !== undefined) clearTimeout(timer) }
+  let exitedCode: number | null = null
+  const clear = () => {
+    if (timer !== undefined) clearTimeout(timer)
+    if (drainTimer !== undefined) clearTimeout(drainTimer)
+  }
   const closePipes = () => {
     child.stdin?.destroy()
     child.stdout?.destroy()
@@ -41,16 +46,28 @@ export const runNativeCommand: NativeCommand = (command, args, options = {}) => 
     // Keep that failure inside the command promise, preserving the deadline.
     failure = timedOut ? new Error(failure!.message, { cause: error }) : error
   })
-  child.once('exit', () => {
-    if (!timedOut) return
-    // Reap the owned child before closing our pipe endpoints. This is not a
-    // process-group contract, and it never waits on an abandoned race promise.
-    closePipes()
+  child.once('exit', code => {
+    exitedCode = code
+    if (timedOut) {
+      // Reap the owned child before closing our pipe endpoints. This is not a
+      // process-group contract, and it never waits on an abandoned race promise.
+      closePipes()
+      return
+    }
+    // Some native tools (notably Xcode's `altool` spawning `/usr/bin/log stream`)
+    // leak a background grandchild that inherits stdio pipes and never closes EOF.
+    // Give buffered pipe data a short drain window after the direct child exits,
+    // then close our pipe endpoints so `close` always fires with the child's exit code.
+    if (!options.inherit) {
+      drainTimer = setTimeout(() => {
+        closePipes()
+      }, 1000)
+    }
   })
   child.once('close', code => {
     clear()
     if (failure) reject(failure)
-    else resolve({ exitCode: code ?? 1, stdout, stderr })
+    else resolve({ exitCode: code ?? exitedCode ?? 1, stdout, stderr })
   })
   if (options.timeoutMs !== undefined) {
     timer = setTimeout(() => {

@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { provisionIosApp } from '../src/app-store-connect'
+import { runNativeCommand } from '../src/native/command'
 import { deliverIosTestFlight } from '../src/native/release-app-store'
 
 function makeTestEcKeyPem(): string {
@@ -150,5 +151,14 @@ describe('iOS provisioning & TestFlight automation', () => {
     finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('resolves runNativeCommand even when a child spawns a lingering grandchild holding stdio open', async () => {
+    const start = Date.now()
+    const res = await runNativeCommand('sh', ['-c', 'sleep 30 & echo done-before-grandchild; exit 0'])
+    const elapsed = Date.now() - start
+    expect(res.exitCode).toBe(0)
+    expect(res.stdout).toContain('done-before-grandchild')
+    expect(elapsed).toBeLessThan(5000)
   })
 })
