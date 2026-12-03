@@ -18,6 +18,7 @@ import { InMemoryAnalytics } from '../analytics'
  */
 export class ObjectAnalytics extends InMemoryAnalytics {
   private hydrated = false
+  private dirty = false
   private s3: S3Client
   private bucket: string
   private key: string
@@ -52,6 +53,7 @@ export class ObjectAnalytics extends InMemoryAnalytics {
 
   // Persist after tracking mutations, coalesced because analytics writes are frequent.
   protected onMutate(): void {
+    this.dirty = true
     // Schedule once instead of cancelling and allocating a new timer for every
     // download. This also guarantees a flush under continuous traffic, whereas
     // a trailing debounce could postpone persistence indefinitely.
@@ -67,6 +69,7 @@ export class ObjectAnalytics extends InMemoryAnalytics {
     if (!this.hydrated)
       throw new Error(`Snapshot not hydrated: ${this.key}`)
     while (this.savePromise) await this.savePromise
+    if (!this.dirty) return
     this.savePromise = this.doSave()
     try {
       await this.savePromise
@@ -77,13 +80,22 @@ export class ObjectAnalytics extends InMemoryAnalytics {
   }
 
   private async doSave(): Promise<void> {
+    // Clear dirty before the async PUT so mutations landing mid-upload re-arm
+    // `dirty = true` and are never dropped by a subsequent save/flush.
+    this.dirty = false
     const payload = JSON.stringify(this.captureAnalyticsState())
-    await this.s3.putObject({
-      bucket: this.bucket,
-      key: this.key,
-      body: payload,
-      contentType: 'application/json',
-    })
+    try {
+      await this.s3.putObject({
+        bucket: this.bucket,
+        key: this.key,
+        body: payload,
+        contentType: 'application/json',
+      })
+    }
+    catch (err) {
+      this.dirty = true
+      throw err
+    }
   }
 
   /** Flush any pending save immediately (e.g. before shutdown). */
@@ -93,6 +105,8 @@ export class ObjectAnalytics extends InMemoryAnalytics {
       clearTimeout(this.saveTimeout)
       this.saveTimeout = null
     }
-    await this.save()
+    if (this.dirty || this.savePromise) {
+      await this.save()
+    }
   }
 }

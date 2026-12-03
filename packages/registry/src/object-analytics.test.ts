@@ -61,4 +61,27 @@ describe('ObjectAnalytics', () => {
     expect(await a.getPackageStats('nope')).toBeNull()
     expect(await a.getTopPackages(5)).toEqual([])
   })
+
+  it('skips redundant S3 writes when flush is called with no mutations', async () => {
+    let writes = 0
+    const { client } = mockBucket()
+    const countedClient = {
+      ...client,
+      async putObject(o: any) {
+        writes++
+        return client.putObject(o)
+      },
+    }
+    const a = new ObjectAnalytics(countedClient as any, 'bkt', 'analytics/idx.json')
+    await a.ready()
+    await a.flush()
+    expect(writes).toBe(0)
+
+    await a.trackDownload({ packageName: 'bun.com', version: '1.4.4', timestamp: new Date().toISOString() } as any)
+    await a.flush()
+    expect(writes).toBe(1)
+
+    await a.flush()
+    expect(writes).toBe(1)
+  })
 })
