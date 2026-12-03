@@ -127,11 +127,25 @@ pub fn applyPatchesIn(
     });
 
     for (entries) |entry| {
-        // Resolve patch file path (relative to project root)
-        const patch_file_path = if (std.mem.startsWith(u8, entry.patch_path, "/"))
-            try allocator.dupe(u8, entry.patch_path)
-        else
-            try std.fmt.allocPrint(allocator, "{s}/{s}", .{ project_root, entry.patch_path });
+        // Reject path traversal or absolute paths in package_name / patch_path
+        if (entry.package_name.len == 0 or
+            entry.package_name[0] == '/' or
+            entry.package_name[0] == '\\' or
+            std.mem.indexOf(u8, entry.package_name, "..") != null or
+            std.mem.indexOfScalar(u8, entry.package_name, '\\') != null or
+            entry.patch_path.len == 0 or
+            entry.patch_path[0] == '/' or
+            entry.patch_path[0] == '\\' or
+            std.mem.indexOf(u8, entry.patch_path, "..") != null or
+            std.mem.indexOfScalar(u8, entry.patch_path, '\\') != null)
+        {
+            style.print("  {s}✗{s} Refusing unsafe patch entry for {s}\n", .{ style.red, style.reset, entry.package_name });
+            result.failed += 1;
+            continue;
+        }
+
+        // Resolve patch file path (strictly relative to project root)
+        const patch_file_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ project_root, entry.patch_path });
         defer allocator.free(patch_file_path);
 
         // Check if patch file exists
@@ -193,16 +207,16 @@ fn applyPatchFile(
     const result = io_helper.childRunWithOptions(allocator, &[_][]const u8{
         "patch", "-p1", "--forward", "--silent", "-i", patch_path,
     }, .{ .cwd = target_dir }) catch {
-        // `patch` command not available, try `git apply` as fallback
+        // `patch` command not available, try `git apply` as fallback (already running with cwd = target_dir)
         const git_result = io_helper.childRunWithOptions(allocator, &[_][]const u8{
-            "git", "apply", "--directory", target_dir, patch_path,
+            "git", "apply", patch_path,
         }, .{ .cwd = target_dir }) catch return false;
         defer allocator.free(git_result.stdout);
         defer allocator.free(git_result.stderr);
-        return git_result.term.exited == 0;
+        return git_result.term == .exited and git_result.term.exited == 0;
     };
     defer allocator.free(result.stdout);
     defer allocator.free(result.stderr);
 
-    return result.term.exited == 0;
+    return result.term == .exited and result.term.exited == 0;
 }

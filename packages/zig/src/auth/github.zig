@@ -100,6 +100,7 @@ pub const GitHubClient = struct {
         };
 
         var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = &extra_headers,
         });
         defer req.deinit();
@@ -188,6 +189,7 @@ pub const GitHubClient = struct {
         defer self.allocator.free(request_body);
 
         var req = try self.http_client.request(.POST, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = &extra_headers,
         });
         defer req.deinit();
@@ -282,6 +284,7 @@ pub const GitHubClient = struct {
         };
 
         var req = try self.http_client.request(.POST, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = &extra_headers,
         });
         defer req.deinit();

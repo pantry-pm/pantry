@@ -98,19 +98,39 @@ pub fn executeScriptWithTimeout(
         .stderr = stderr_opt,
     });
 
+    // Spawn concurrent pipe drainers when capturing output so scripts emitting
+    // >64KB to stdout/stderr cannot deadlock against waitWithTimeout.
+    var stdout: ?[]const u8 = null;
+    var stderr: ?[]const u8 = null;
+    var stdout_thread: ?std.Thread = null;
+    var stderr_thread: ?std.Thread = null;
+    if (options.capture_output) {
+        if (child.stdout) |pipe| {
+            stdout_thread = std.Thread.spawn(.{}, drainPipeWorker, .{ allocator, pipe, &stdout }) catch null;
+        }
+        if (child.stderr) |pipe| {
+            stderr_thread = std.Thread.spawn(.{}, drainPipeWorker, .{ allocator, pipe, &stderr }) catch null;
+        }
+    }
+
     // Wait with timeout
     const timeout_result = if (options.timeout_ms > 0)
         try waitWithTimeout(&child, options.timeout_ms)
     else
         try io_helper.wait(&child);
 
-    const duration_ms = @as(u64, @intCast(@as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time));
+    const now_ms = @as(i64, @intCast((io_helper.clockGettime()).sec * 1000));
+    const duration_ms: u64 = @intCast(@max(0, now_ms - start_time));
 
     // Check if timed out
     if (timeout_result == .timeout) {
         // Kill the process and reap to prevent zombie
         io_helper.kill(&child);
         _ = io_helper.wait(&child) catch {};
+        if (stdout_thread) |t| t.join();
+        if (stderr_thread) |t| t.join();
+        if (stdout) |s| allocator.free(s);
+        if (stderr) |s| allocator.free(s);
 
         const error_msg = try std.fmt.allocPrint(
             allocator,
@@ -126,19 +146,19 @@ pub fn executeScriptWithTimeout(
         };
     }
 
-    // Get output if captured
-    var stdout: ?[]const u8 = null;
-    var stderr: ?[]const u8 = null;
+    if (stdout_thread) |t| t.join();
+    if (stderr_thread) |t| t.join();
 
     if (options.capture_output) {
-        if (child.stdout) |stdout_pipe| {
-            const output = try stdout_pipe.readToEndAlloc(allocator, std.Io.Limit.limited(10 * 1024 * 1024));
-            stdout = output;
+        if (stdout == null and stdout_thread == null) {
+            if (child.stdout) |stdout_pipe| {
+                stdout = try io_helper.readAllFromFile(allocator, stdout_pipe, 10 * 1024 * 1024);
+            }
         }
-
-        if (child.stderr) |stderr_pipe| {
-            const output = try stderr_pipe.readToEndAlloc(allocator, std.Io.Limit.limited(10 * 1024 * 1024));
-            stderr = output;
+        if (stderr == null and stderr_thread == null) {
+            if (child.stderr) |stderr_pipe| {
+                stderr = try io_helper.readAllFromFile(allocator, stderr_pipe, 10 * 1024 * 1024);
+            }
         }
     }
 
@@ -392,6 +412,12 @@ pub fn executeScriptSandboxed(
     // Build sandboxed command based on OS
     var cmd_args: std.ArrayList([]const u8) = .empty;
     defer cmd_args.deinit(allocator);
+    // Keep the temporary macOS sandbox profile alive until after sandbox-exec finishes.
+    var macos_profile_path: ?[]u8 = null;
+    defer if (macos_profile_path) |p| {
+        io_helper.deleteFile(p) catch {};
+        allocator.free(p);
+    };
 
     switch (builtin.os.tag) {
         .linux => {
@@ -497,17 +523,18 @@ pub fn executeScriptSandboxed(
                 try profile_with_paths.appendSlice(allocator, "(allow network*)\n");
             }
 
-            // Write profile to temp file
+            // Write profile to temp file (freed/deleted after sandbox-exec finishes)
             const tmp_dir = io_helper.getTempDir();
-            const profile_path = try std.fmt.allocPrint(allocator, "{s}/pantry-sandbox-{d}.sb", .{ tmp_dir, @as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) });
-            defer allocator.free(profile_path);
+            var rand_bytes: [8]u8 = undefined;
+            io_helper.randomBytes(&rand_bytes);
+            const profile_path = try std.fmt.allocPrint(allocator, "{s}/pantry-sandbox-{x}.sb", .{ tmp_dir, rand_bytes });
+            macos_profile_path = profile_path;
 
-            const profile_file = try io_helper.cwd().createFile(io_helper.io, profile_path, .{});
-            defer {
-                profile_file.close(io_helper.io);
-                io_helper.deleteFile(profile_path) catch {};
+            {
+                const profile_file = try io_helper.cwd().createFile(io_helper.io, profile_path, .{});
+                defer profile_file.close(io_helper.io);
+                try io_helper.writeAllToFile(profile_file, profile_with_paths.items);
             }
-            try io_helper.writeAllToFile(profile_file, profile_with_paths.items);
 
             try cmd_args.append(allocator, "sandbox-exec");
             try cmd_args.append(allocator, "-f");
@@ -539,18 +566,37 @@ pub fn executeScriptSandboxed(
         .stderr = sb_stderr_opt,
     });
 
+    // Drain captured pipes concurrently to prevent deadlocks on >64KB output.
+    var stdout: ?[]const u8 = null;
+    var stderr: ?[]const u8 = null;
+    var stdout_thread: ?std.Thread = null;
+    var stderr_thread: ?std.Thread = null;
+    if (options.capture_output) {
+        if (child.stdout) |pipe| {
+            stdout_thread = std.Thread.spawn(.{}, drainPipeWorker, .{ allocator, pipe, &stdout }) catch null;
+        }
+        if (child.stderr) |pipe| {
+            stderr_thread = std.Thread.spawn(.{}, drainPipeWorker, .{ allocator, pipe, &stderr }) catch null;
+        }
+    }
+
     // Wait with timeout
     const timeout_result = if (options.timeout_ms > 0)
         try waitWithTimeout(&child, options.timeout_ms)
     else
         try io_helper.wait(&child);
 
-    const duration_ms = @as(u64, @intCast(@as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time));
+    const sb_now_ms = @as(i64, @intCast((io_helper.clockGettime()).sec * 1000));
+    const duration_ms: u64 = @intCast(@max(0, sb_now_ms - start_time));
 
     // Check if timed out
     if (timeout_result == .timeout) {
         io_helper.kill(&child);
         _ = io_helper.wait(&child) catch {}; // Reap child to prevent zombie
+        if (stdout_thread) |t| t.join();
+        if (stderr_thread) |t| t.join();
+        if (stdout) |s| allocator.free(s);
+        if (stderr) |s| allocator.free(s);
 
         const error_msg = try std.fmt.allocPrint(
             allocator,
@@ -566,19 +612,19 @@ pub fn executeScriptSandboxed(
         };
     }
 
-    // Get output if captured
-    var stdout: ?[]const u8 = null;
-    var stderr: ?[]const u8 = null;
+    if (stdout_thread) |t| t.join();
+    if (stderr_thread) |t| t.join();
 
     if (options.capture_output) {
-        if (child.stdout) |stdout_pipe| {
-            const output = try stdout_pipe.readToEndAlloc(allocator, std.Io.Limit.limited(10 * 1024 * 1024));
-            stdout = output;
+        if (stdout == null and stdout_thread == null) {
+            if (child.stdout) |stdout_pipe| {
+                stdout = try io_helper.readAllFromFile(allocator, stdout_pipe, 10 * 1024 * 1024);
+            }
         }
-
-        if (child.stderr) |stderr_pipe| {
-            const output = try stderr_pipe.readToEndAlloc(allocator, std.Io.Limit.limited(10 * 1024 * 1024));
-            stderr = output;
+        if (stderr == null and stderr_thread == null) {
+            if (child.stderr) |stderr_pipe| {
+                stderr = try io_helper.readAllFromFile(allocator, stderr_pipe, 10 * 1024 * 1024);
+            }
         }
     }
 
@@ -609,4 +655,8 @@ pub fn executeScriptSandboxed(
         .stdout = stdout,
         .stderr = stderr,
     };
+}
+
+fn drainPipeWorker(allocator: std.mem.Allocator, pipe: io_helper.File, out: *?[]const u8) void {
+    out.* = io_helper.readAllFromFile(allocator, pipe, 10 * 1024 * 1024) catch null;
 }

@@ -54,6 +54,22 @@ fn basename(path: []const u8) []const u8 {
     return path;
 }
 
+fn isSafePackageName(pkg_name: []const u8) bool {
+    if (pkg_name.len == 0) return false;
+    if (std.mem.eql(u8, pkg_name, ".") or std.mem.eql(u8, pkg_name, "..")) return false;
+    if (pkg_name[0] == '/' or pkg_name[pkg_name.len - 1] == '/') return false;
+    if (std.mem.indexOfScalar(u8, pkg_name, '\\') != null) return false;
+    if (std.mem.indexOf(u8, pkg_name, "..") != null) return false;
+    var slashes: usize = 0;
+    for (pkg_name) |c| {
+        if (c < 0x20 or c == 0x7f) return false;
+        if (c == '/') slashes += 1;
+    }
+    if (slashes > 1) return false;
+    if (slashes == 1 and pkg_name[0] != '@') return false;
+    return true;
+}
+
 /// Register current directory or link a package into the project
 pub fn linkCommand(allocator: std.mem.Allocator, name: ?[]const u8) !CommandResult {
     const cwd = try io_helper.getCwdAlloc(allocator);
@@ -64,9 +80,9 @@ pub fn linkCommand(allocator: std.mem.Allocator, name: ?[]const u8) !CommandResu
     try io_helper.makePath(links_dir);
 
     if (name) |pkg_name| {
-        // Reject path traversal in package names
-        if (std.mem.indexOf(u8, pkg_name, "..") != null) {
-            return .{ .exit_code = 1, .message = try allocator.dupe(u8, "Invalid package name: contains path traversal") };
+        // Reject path traversal, empty strings, or invalid package names
+        if (!isSafePackageName(pkg_name)) {
+            return .{ .exit_code = 1, .message = try allocator.dupe(u8, "Invalid package name: unsafe path characters") };
         }
         // `pantry link <name>`: Link a registered package into the current project
         const link_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ links_dir, pkg_name });
@@ -112,6 +128,9 @@ pub fn linkCommand(allocator: std.mem.Allocator, name: ?[]const u8) !CommandResu
         // `pantry link` (no args): Register current directory as a global link
         const pkg_name = try getPackageName(allocator, cwd) orelse try allocator.dupe(u8, basename(cwd));
         defer allocator.free(pkg_name);
+        if (!isSafePackageName(pkg_name)) {
+            return .{ .exit_code = 1, .message = try allocator.dupe(u8, "Invalid package name in manifest: unsafe path characters") };
+        }
 
         const link_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ links_dir, pkg_name });
         defer allocator.free(link_path);
@@ -153,6 +172,10 @@ pub fn unlinkCommand(allocator: std.mem.Allocator, name: ?[]const u8) !CommandRe
     };
     defer allocator.free(pkg_name);
 
+    if (!isSafePackageName(pkg_name)) {
+        return .{ .exit_code = 1, .message = try allocator.dupe(u8, "Invalid package name: unsafe path characters") };
+    }
+
     const link_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ links_dir, pkg_name });
     defer allocator.free(link_path);
 
@@ -172,6 +195,7 @@ pub fn unlinkCommand(allocator: std.mem.Allocator, name: ?[]const u8) !CommandRe
 /// Resolve a `link:` dependency to its actual filesystem path.
 /// Returns the path the global link points to, or null if not found.
 pub fn resolveLinkPath(allocator: std.mem.Allocator, link_name: []const u8) !?[]const u8 {
+    if (!isSafePackageName(link_name)) return null;
     const links_dir = try getLinksDir(allocator);
     defer allocator.free(links_dir);
 

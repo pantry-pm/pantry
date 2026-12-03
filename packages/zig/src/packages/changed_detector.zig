@@ -76,7 +76,7 @@ fn getChangedFiles(
             allocator.free(status_result.stderr);
         }
 
-        if (status_result.term.exited == 0) {
+        if (status_result.term == .exited and status_result.term.exited == 0) {
             var lines = std.mem.splitScalar(u8, status_result.stdout, '\n');
             while (lines.next()) |line| {
                 const trimmed = std.mem.trim(u8, line, " \t\r");
@@ -107,7 +107,7 @@ fn getChangedFiles(
             allocator.free(untracked_result.stderr);
         }
 
-        if (untracked_result.term.exited == 0) {
+        if (untracked_result.term == .exited and untracked_result.term.exited == 0) {
             var lines = std.mem.splitScalar(u8, untracked_result.stdout, '\n');
             while (lines.next()) |line| {
                 const trimmed = std.mem.trim(u8, line, " \t\r");

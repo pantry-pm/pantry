@@ -604,7 +604,15 @@ fn queryVulnerabilities(
     // Build the bulk advisory request body:
     // { "lodash": ["4.17.15"], "express": ["4.17.1"], ... }
     var payload: std.json.ObjectMap = .empty;
-    defer payload.deinit(allocator);
+    defer {
+        var pit = payload.iterator();
+        while (pit.next()) |entry| {
+            if (entry.value_ptr.* == .array) {
+                entry.value_ptr.array.deinit();
+            }
+        }
+        payload.deinit(allocator);
+    }
 
     var it = deps_map.iterator();
     while (it.next()) |entry| {
@@ -641,6 +649,7 @@ fn queryVulnerabilities(
     };
 
     var req = client.request(.POST, uri, .{
+        .headers = .{ .accept_encoding = .{ .override = "identity" } },
         .extra_headers = &[_]http.Header{
             .{ .name = "Content-Type", .value = "application/json" },
         },

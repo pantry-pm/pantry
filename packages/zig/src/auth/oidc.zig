@@ -745,6 +745,7 @@ fn requestGitHubOIDCToken(allocator: std.mem.Allocator, request_url: []const u8,
 
     // Make HTTP request using lower-level API
     var req = try client.request(.GET, uri, .{
+        .headers = .{ .accept_encoding = .{ .override = "identity" } },
         .extra_headers = &extra_headers,
     });
     defer req.deinit();
@@ -1039,7 +1040,9 @@ fn fetchJWKSOnce(allocator: std.mem.Allocator, jwks_uri: []const u8) !JWKS {
     const uri = std.Uri.parse(jwks_uri) catch return error.NetworkError;
 
     // Make HTTP request
-    var req = client.request(.GET, uri, .{}) catch return error.NetworkError;
+    var req = client.request(.GET, uri, .{
+        .headers = .{ .accept_encoding = .{ .override = "identity" } },
+    }) catch return error.NetworkError;
     defer req.deinit();
 
     req.sendBodiless() catch return error.NetworkError;

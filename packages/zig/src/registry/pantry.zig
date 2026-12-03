@@ -162,6 +162,7 @@ pub const PantryRegistry = struct {
             .{ .name = "Accept", .value = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8" },
         };
         var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = &accept_headers,
         });
         defer req.deinit();
@@ -249,6 +250,7 @@ pub const PantryRegistry = struct {
         const headers = try self.buildAuthHeaders(&headers_buf);
 
         var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = headers,
         });
         defer req.deinit();
@@ -440,6 +442,7 @@ pub const PantryRegistry = struct {
         const headers = try self.buildAuthHeaders(&headers_buf);
 
         var req = try self.http_client.request(method, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = headers,
         });
         defer req.deinit();

@@ -75,6 +75,7 @@ pub const CustomRegistry = struct {
         const headers = try self.buildAuthHeaders(&headers_buf);
 
         var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = headers,
         });
         defer req.deinit();
@@ -257,6 +258,7 @@ pub const CustomRegistry = struct {
         const headers = try self.buildAuthHeaders(&headers_buf);
 
         var req = try self.http_client.request(method, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = headers,
         });
         defer req.deinit();

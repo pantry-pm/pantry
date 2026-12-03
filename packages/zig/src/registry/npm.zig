@@ -99,6 +99,7 @@ pub const NpmRegistry = struct {
 
         // Make HTTP request
         var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = headers_buf[0..headers_count],
         });
         defer req.deinit();
@@ -144,7 +145,9 @@ pub const NpmRegistry = struct {
         // Download tarball
         const uri = try std.Uri.parse(tarball_url);
 
-        var req = try self.http_client.request(.GET, uri, .{});
+        var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
+        });
         defer req.deinit();
 
         try req.sendBodiless();
@@ -187,7 +190,9 @@ pub const NpmRegistry = struct {
 
         const uri = try std.Uri.parse(url);
 
-        var req = try self.http_client.request(.GET, uri, .{});
+        var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
+        });
         defer req.deinit();
 
         try req.sendBodiless();
@@ -226,6 +231,7 @@ pub const NpmRegistry = struct {
             .{ .name = "Accept", .value = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8" },
         };
         var req = try self.http_client.request(.GET, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = &accept_headers,
         });
         defer req.deinit();
@@ -404,6 +410,7 @@ pub const NpmRegistry = struct {
 
         // Make PUT request
         var req = try self.http_client.request(.PUT, uri, .{
+            .headers = .{ .accept_encoding = .{ .override = "identity" } },
             .extra_headers = headers_buf[0..headers_count],
         });
         defer req.deinit();

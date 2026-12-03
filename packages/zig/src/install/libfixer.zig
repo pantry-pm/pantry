@@ -90,7 +90,7 @@ fn fixMacOSLibraryPathsInTreeEx(
     defer allocator.free(otool_result.stdout);
     defer allocator.free(otool_result.stderr);
 
-    if (otool_result.term.exited != 0) {
+    if (otool_result.term != .exited or otool_result.term.exited != 0) {
         // Not a Mach-O binary or otool failed
         return false;
     }
