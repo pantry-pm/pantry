@@ -121,6 +121,53 @@ describe('digest-keyed scan attestation reuse', () => {
       expect(attestation.scan.verdict).toBe('clean')
     }
   })
+
+  it('rejects tampered bytes even when a clean digest attestation exists for the declared sha256', async () => {
+    const store = new MemoryArtifactStore()
+    const scanner = new CountingScanner()
+    const publisher = new BinaryArtifactPublisher(store, scanner, { tokenSecret: 'test-secret-that-is-long-enough' })
+    const cleanBytes = Buffer.from('legitimate-clean-binary-payload!')
+    const maliciousBytes = Buffer.from('MALICIOUS!-clean-binary-payload!')
+    expect(maliciousBytes.byteLength).toBe(cleanBytes.byteLength)
+
+    // First publish caches a clean digest attestation for cleanBytes.
+    await publish(publisher, store, cleanBytes, '1.0.0')
+    expect(scanner.scans).toBe(1)
+
+    // Attacker declares cleanBytes's sha256 + size, but uploads maliciousBytes.
+    const initiated = publisher.initiate(publishRequest(cleanBytes, '1.0.1'))
+    await store.putObject(store.lastUploadKey, maliciousBytes)
+
+    await expect(publisher.complete(initiated.uploadId, '_admin')).rejects.toMatchObject({
+      status: 422,
+      code: 'BINARY_SHA256_MISMATCH',
+    })
+    expect(scanner.scans).toBe(1)
+    expect(store.files.has('binaries/example.com/tool/1.0.1/example.com-tool-1.0.1.tar.gz')).toBe(false)
+  })
+
+  it('deduplicates concurrent complete() calls racing before beginCompletion()', async () => {
+    const store = new MemoryArtifactStore()
+    const origHead = store.headObject.bind(store)
+    store.headObject = async (key: string) => {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return origHead(key)
+    }
+    const scanner = new CountingScanner()
+    const publisher = new BinaryArtifactPublisher(store, scanner, { tokenSecret: 'test-secret-that-is-long-enough' })
+    const bytes = Buffer.from('concurrent-completion-artifact')
+
+    const initiated = publisher.initiate(publishRequest(bytes, '2.0.0'))
+    await store.putObject(store.lastUploadKey, bytes)
+
+    const [a, b] = await Promise.all([
+      publisher.completeAwaitingScan(initiated.uploadId, '_admin'),
+      publisher.completeAwaitingScan(initiated.uploadId, '_admin'),
+    ])
+    expect(a.version).toBe('2.0.0')
+    expect(b.version).toBe('2.0.0')
+    expect(scanner.scans).toBe(1)
+  })
 })
 
 describe('reusableCleanScan', () => {

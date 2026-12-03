@@ -14,7 +14,7 @@ import { createReadStream, createWriteStream, mkdirSync, mkdtempSync, rmSync, st
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scanArchiveWithEntryFallback, writeVerifiedArtifact } from './archive-entry-scan'
-import { ClamAvScanner } from './malware-scanning'
+import { ClamAvScanner, DEFAULT_MAX_BYTES } from './malware-scanning'
 
 interface WorkerInput {
   url: string
@@ -109,16 +109,27 @@ async function main(): Promise<void> {
     port: positiveInt(process.env.CLAMD_PORT, 3310),
     timeoutMs,
     healthTimeoutMs: positiveInt(process.env.CLAMD_HEALTH_TIMEOUT_MS, 5_000),
-    maxBytes: positiveInt(process.env.CLAMD_MAX_BYTES, 1024 * 1024 * 1024),
+    maxBytes: positiveInt(process.env.CLAMD_MAX_BYTES, DEFAULT_MAX_BYTES),
     chunkBytes: positiveInt(process.env.CLAMD_CHUNK_BYTES, 64 * 1024),
   })
   const reader = response.body.getReader()
   const responseStream = {
     async *[Symbol.asyncIterator](): AsyncGenerator<Uint8Array> {
-      while (true) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        yield chunk.value
+      let done = false
+      try {
+        while (true) {
+          const chunk = await reader.read()
+          if (chunk.done) {
+            done = true
+            break
+          }
+          yield chunk.value
+        }
+      }
+      finally {
+        if (!done)
+          await reader.cancel?.().catch(() => {})
+        reader.releaseLock?.()
       }
     },
   }
@@ -156,6 +167,7 @@ async function main(): Promise<void> {
   }
 
   const archive = join(directory, 'artifact.tar.gz')
+  const startedAt = performance.now()
   try {
     const artifactSha256 = await writeVerifiedArtifact(
       responseStream,
@@ -163,13 +175,21 @@ async function main(): Promise<void> {
       input.expected.size,
     )
 
-    // Checked here rather than left to the scan. scanStream would also catch
-    // it, but only as a scanner error — and "the bytes are not the bytes you
-    // claimed" deserves to say so, because the entry-wise fallback below
-    // attests its verdict against the DECLARED digest and must never do that
-    // for an artifact that did not match.
-    if (artifactSha256 !== input.expected.sha256)
-      throw new Error('artifact download digest did not match the declared sha256')
+    // Checked here rather than left to the scan. Emit a structured verdict
+    // carrying the OBSERVED digest (matching scanStream's StreamIntegrityError
+    // behavior) so the parent returns 422 BINARY_SHA256_MISMATCH instead of
+    // misclassifying a non-zero exit as a retryable 503 scanner outage.
+    if (artifactSha256 !== input.expected.sha256) {
+      process.stdout.write(JSON.stringify({
+        verdict: 'error',
+        engine: 'clamav',
+        scannedAt: new Date().toISOString(),
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        artifactSha256,
+        reason: 'artifact download digest did not match the declared sha256',
+      }))
+      return
+    }
 
     const result = await scanArchiveWithEntryFallback(
       archive,

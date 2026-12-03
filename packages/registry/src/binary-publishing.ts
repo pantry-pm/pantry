@@ -8,7 +8,7 @@ import { isBinaryDomain } from './binary-domain'
  * last, so a partial failure never advertises an unverified artifact.
  */
 
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { S3Client } from './storage/aws-client'
 import {
   isScanCoverageLimitReason,
@@ -322,10 +322,21 @@ export class S3BinaryArtifactStore implements BinaryArtifactStore {
     return {
       async *[Symbol.asyncIterator]() {
         const reader = body.getReader()
-        while (true) {
-          const result = await reader.read()
-          if (result.done) break
-          yield result.value
+        let done = false
+        try {
+          while (true) {
+            const result = await reader.read()
+            if (result.done) {
+              done = true
+              break
+            }
+            yield result.value
+          }
+        }
+        finally {
+          if (!done)
+            await reader.cancel?.().catch(() => {})
+          reader.releaseLock?.()
         }
       },
     }
@@ -835,6 +846,19 @@ export class BinaryArtifactPublisher {
       // beginCompletion adopts a running scan instead of starting a rival one.
     }
 
+    // Re-check synchronously after the awaits above so concurrent complete()
+    // calls for the same uploadId never launch rival scans or overwrite
+    // this.completing.
+    const racingRetryable = this.completing.get(uploadId)
+    if (racingRetryable?.settledAt !== undefined && racingRetryable.retryable)
+      this.completing.delete(uploadId)
+    const racing = this.completing.get(uploadId)
+    if (racing) {
+      if (racing.settledAt === undefined && responseBudgetMs !== undefined)
+        throw completionInProgress()
+      return await racing.promise
+    }
+
     const state = this.beginCompletion(uploadId, () =>
       this.runCompletion(claim, sealedKey, stagingExists, publisher, surface))
 
@@ -932,11 +956,98 @@ export class BinaryArtifactPublisher {
   }
 
   private recordScanFailure(sha256: string): void {
-    const consecutive = (this.scanFailures.get(sha256)?.consecutive ?? 0) + 1
+    const now = this.now()
+    if (this.scanFailures.size >= 1024) {
+      for (const [key, entry] of this.scanFailures) {
+        if (entry.retryAt <= now)
+          this.scanFailures.delete(key)
+      }
+      while (this.scanFailures.size >= 4096) {
+        const oldest = this.scanFailures.keys().next().value
+        if (!oldest) break
+        this.scanFailures.delete(oldest)
+      }
+    }
+    const existing = this.scanFailures.get(sha256)
+    const consecutive = (existing ? existing.consecutive : 0) + 1
+    // Refresh insertion order so active digests are not evicted first.
+    this.scanFailures.delete(sha256)
     this.scanFailures.set(sha256, {
       consecutive,
-      retryAt: this.now() + scanFailureBackoffMs(consecutive),
+      retryAt: now + scanFailureBackoffMs(consecutive),
     })
+  }
+
+  /**
+   * Cryptographically verify that the sealed object actually matches the
+   * caller's declared size and SHA-256 before reusing a cached clean verdict.
+   *
+   * Never trust a caller-supplied sha256 to skip scanning arbitrary staged
+   * bytes: if object storage attests `x-amz-checksum-sha256` on HEAD we verify
+   * that with zero egress, otherwise we stream-hash the sealed object locally.
+   */
+  private async verifySealedArtifactDigest(
+    sealedKey: string,
+    expectedSize: number,
+    expectedSha256: string,
+    recalledScan: MalwareScanResult,
+  ): Promise<void> {
+    try {
+      const head = await this.store.headObject(sealedKey)
+      const contentLength = parseContentLength(head)
+      if (contentLength !== null && contentLength !== expectedSize)
+        throw new BinaryPublishError('Staged artifact size does not match the initiated upload', 422, 'BINARY_SIZE_MISMATCH')
+      const rawChecksum = head['x-amz-checksum-sha256']?.trim()
+      if (rawChecksum) {
+        const decoded = Buffer.from(rawChecksum, 'base64')
+        if (decoded.byteLength === 32) {
+          const observedHex = decoded.toString('hex')
+          if (observedHex !== expectedSha256) {
+            throw new BinaryPublishError(
+              'Staged artifact SHA-256 does not match the initiated upload',
+              422,
+              'BINARY_SHA256_MISMATCH',
+              { ...recalledScan, verdict: 'error', artifactSha256: observedHex },
+            )
+          }
+          if (contentLength === expectedSize)
+            return
+        }
+      }
+    }
+    catch (error) {
+      if (error instanceof BinaryPublishError) throw error
+    }
+
+    const hash = createHash('sha256')
+    let totalBytes = 0
+    if (this.store.getObjectStream) {
+      const stream = await this.store.getObjectStream(sealedKey)
+      for await (const chunk of stream) {
+        totalBytes += chunk.byteLength
+        if (totalBytes > expectedSize)
+          throw new BinaryPublishError('Staged artifact size does not match the initiated upload', 422, 'BINARY_SIZE_MISMATCH')
+        hash.update(chunk)
+      }
+    }
+    else {
+      const bytes = await this.store.getObject(sealedKey)
+      totalBytes = bytes.byteLength
+      hash.update(bytes)
+    }
+
+    if (totalBytes !== expectedSize)
+      throw new BinaryPublishError('Staged artifact size does not match the initiated upload', 422, 'BINARY_SIZE_MISMATCH')
+
+    const observedSha256 = hash.digest('hex')
+    if (observedSha256 !== expectedSha256) {
+      throw new BinaryPublishError(
+        'Staged artifact SHA-256 does not match the initiated upload',
+        422,
+        'BINARY_SHA256_MISMATCH',
+        { ...recalledScan, verdict: 'error', artifactSha256: observedSha256 },
+      )
+    }
   }
 
   /**
@@ -1004,6 +1115,8 @@ export class BinaryArtifactPublisher {
       // every republish of an unchanged artifact re-downloaded it in full.
       let scan: MalwareScanResult | null = await this.recallCleanScan(claim.sha256)
       if (scan) {
+        if (scan.verdict === 'clean')
+          await this.verifySealedArtifactDigest(sealedKey, claim.size, claim.sha256, scan)
         recordMalwareScanResult({ ...context, reused: true }, scan)
       }
       else if (this.scanBackoffRemainingMs(claim.sha256) > 0) {
@@ -1093,13 +1206,13 @@ export class BinaryArtifactPublisher {
           scan.retryAfterSeconds ?? SCANNER_BUSY_RETRY_AFTER_SECONDS,
         )
       }
+      if (scan.artifactSha256 !== claim.sha256)
+        throw new BinaryPublishError('Staged artifact SHA-256 does not match the initiated upload', 422, 'BINARY_SHA256_MISMATCH', scan)
+
       if (scan.verdict === 'error')
         this.recordScanFailure(claim.sha256)
       else
         this.scanFailures.delete(claim.sha256)
-
-      if (scan.artifactSha256 !== claim.sha256)
-        throw new BinaryPublishError('Staged artifact SHA-256 does not match the initiated upload', 422, 'BINARY_SHA256_MISMATCH', scan)
 
       // Recorded before the verdict is acted on, so a rejection is remembered
       // too. Otherwise the throw below skips the write and the next republish

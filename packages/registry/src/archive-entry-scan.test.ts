@@ -171,6 +171,36 @@ describe('scanArchiveEntries', () => {
     expect(result.reason).toContain('archive-entry scan failed')
   })
 
+  it('short-circuits immediately after a blocked entry without scanning remaining files', async () => {
+    const scanner = new EntryScanner()
+    scanner.verdictFor = index => (index === 1 ? 'blocked' : 'clean')
+    const file = write(gzipTar([
+      { name: 'a', body: 'ok' },
+      { name: 'b', body: 'malware' },
+      { name: 'c', body: 'never-scanned-1' },
+      { name: 'd', body: 'never-scanned-2' },
+    ]))
+
+    const result = await scanArchiveEntries(file, context, scanner, { artifactSha256: sha })
+
+    expect(result.verdict).toBe('blocked')
+    expect(result.signature).toBe('Test.Member')
+    expect(scanner.seen.length).toBe(2)
+  })
+
+  it('propagates a review verdict instead of failing open as clean', async () => {
+    const scanner = new EntryScanner()
+    scanner.verdictFor = index => (index === 1 ? 'review' : 'clean')
+    const file = write(gzipTar([
+      { name: 'a', body: 'ok' },
+      { name: 'b', body: 'suspect' },
+    ]))
+
+    const result = await scanArchiveEntries(file, context, scanner, { artifactSha256: sha })
+
+    expect(result.verdict).toBe('review')
+  })
+
   afterAll(() => {
     for (const directory of directories) rmSync(directory, { recursive: true, force: true })
   })

@@ -93,9 +93,16 @@ export async function scanArchiveEntries(
     // that produced it; every entry is scanned by the same daemon.
     let representative: MalwareScanResult | undefined
     let blocked: MalwareScanResult | undefined
+    let review: MalwareScanResult | undefined
+    const shortCircuit = new Error('ARCHIVE_ENTRY_BLOCKED_SHORT_CIRCUIT')
 
     unpack.on('entry', (header, stream, next) => {
       void (async () => {
+        if (blocked) {
+          stream.resume()
+          next()
+          return
+        }
         if (header.type !== 'file' && header.type !== 'contiguous-file') {
           stream.once('end', next)
           stream.resume()
@@ -121,24 +128,41 @@ export async function scanArchiveEntries(
         // it fails closed exactly as the whole-archive pass would have.
         if (entryScan.verdict === 'error')
           throw new Error(entryScan.reason || 'scanner returned an error for an archive entry')
-        if (entryScan.verdict === 'blocked')
-          blocked ||= entryScan
+        if (entryScan.verdict === 'blocked') {
+          blocked = entryScan
+          unpack.destroy(shortCircuit)
+          return
+        }
+        if (entryScan.verdict === 'review') {
+          review ||= entryScan
+        }
+        else if (entryScan.verdict !== 'clean') {
+          throw new Error(`scanner returned unexpected verdict "${entryScan.verdict}" for an archive entry`)
+        }
         next()
       })().catch(error => unpack.destroy(error as Error))
     })
 
-    await pipeline(createReadStream(archivePath), createGunzip(), unpack)
+    try {
+      await pipeline(createReadStream(archivePath), createGunzip(), unpack)
+    }
+    catch (error) {
+      if (error !== shortCircuit || !blocked)
+        throw error
+    }
     if (!representative)
       throw new Error('archive contained no regular files to scan')
     options.onComplete?.({ entries, unpackedBytes })
 
+    const decided = blocked ?? review
     return {
-      verdict: blocked ? 'blocked' : 'clean',
+      verdict: blocked ? 'blocked' : review ? 'review' : 'clean',
       engine: 'clamav',
       scannedAt,
       durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
       artifactSha256: options.artifactSha256,
-      ...(blocked?.signature ? { signature: blocked.signature } : {}),
+      ...(decided?.signature ? { signature: decided.signature } : {}),
+      ...(decided?.reason ? { reason: decided.reason } : {}),
       ...(representative.engineVersion ? { engineVersion: representative.engineVersion } : {}),
       ...(representative.databaseVersion ? { databaseVersion: representative.databaseVersion } : {}),
     }
