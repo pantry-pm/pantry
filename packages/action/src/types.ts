@@ -36,6 +36,9 @@ export interface ActionInputs {
   releaseAppStorePrivateKey: string
   releaseAppStoreValidateOnly: boolean
   releaseAppStoreRetryExisting: boolean
+  releaseAppStoreTestFlightGroup: string
+  releaseAppStoreWhatsNew: string
+  releaseAppStoreTesters: string
   releaseGooglePlay: boolean
   releaseGooglePlayBundle: string
   releaseGooglePlayPackageName: string

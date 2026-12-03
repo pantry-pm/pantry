@@ -2,6 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
+import { AppStoreConnectClient } from '../app-store-connect'
 import { runNativeCommand } from './command'
 
 function sha256File(file: string): string { return createHash('sha256').update(fs.readFileSync(file)).digest('hex') }
@@ -176,5 +177,109 @@ export async function deliverReleaseToAppStore(
   }
   finally {
     fs.rmSync(credentialsDirectory, { recursive: true, force: true })
+  }
+}
+
+export interface IosTestFlightReleaseOptions extends Omit<AppStoreReleaseOptions, 'platform'> {
+  bundleId: string
+  buildNumber: string
+  betaGroupName?: string
+  whatsNew?: string
+  locale?: string
+  testers?: string[]
+  waitTimeoutMs?: number
+  pollIntervalMs?: number
+}
+
+export interface IosTestFlightReleaseReceipt {
+  delivery: AppStoreReleaseReceipt
+  appId?: string
+  buildId?: string
+  betaGroupId?: string
+  betaGroupName?: string
+  testersAdded?: string[]
+  whatsNewUpdated?: boolean
+}
+
+/**
+ * Deliver a signed iOS `.ipa` to App Store Connect, wait for build processing,
+ * attach it to an internal TestFlight group, and set tester release notes.
+ */
+export async function deliverIosTestFlight(
+  options: IosTestFlightReleaseOptions,
+  dependencies: AppStoreDependencies & { sleep?: (ms: number) => Promise<void>, fetch?: typeof globalThis.fetch } = {},
+): Promise<IosTestFlightReleaseReceipt> {
+  const delivery = await deliverReleaseToAppStore({ ...options, platform: 'ios' }, dependencies)
+  if (options.dryRun || options.validateOnly || !delivery.uploaded)
+    return { delivery }
+
+  const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-tf-key-'))
+  const keyPath = path.join(keyDir, `AuthKey_${options.apiKeyId}.p8`)
+  fs.writeFileSync(keyPath, options.privateKey.endsWith('\n') ? options.privateKey : `${options.privateKey}\n`, { mode: 0o600 })
+  try {
+    const client = new AppStoreConnectClient({
+      keyId: options.apiKeyId,
+      issuerId: options.issuerId,
+      keyPath,
+      ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
+    })
+    const app = await client.findApp(options.bundleId)
+    if (!app)
+      throw new Error(`App Store Connect app record not found for ${options.bundleId}`)
+
+    const timeoutMs = options.waitTimeoutMs ?? 20 * 60 * 1000
+    const pollMs = options.pollIntervalMs ?? 15_000
+    const sleep = dependencies.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)))
+    const deadline = Date.now() + timeoutMs
+    let processedBuildId: string | undefined
+
+    while (Date.now() <= deadline) {
+      const builds = await client.listBuilds(app.id, options.buildNumber)
+      const iosBuild = builds.find(b => b.platform === 'IOS' && b.buildNumber === options.buildNumber)
+      if (iosBuild) {
+        if (iosBuild.processingState === 'VALID') {
+          processedBuildId = iosBuild.id
+          break
+        }
+        if (iosBuild.processingState === 'INVALID' || iosBuild.processingState === 'FAILED') {
+          throw new Error(`App Store Connect rejected iOS build ${options.buildNumber} (${iosBuild.processingState})`)
+        }
+      }
+      if (Date.now() + pollMs > deadline) break
+      await sleep(pollMs)
+    }
+
+    if (!processedBuildId)
+      throw new Error(`Timed out waiting for iOS build ${options.buildNumber} to finish processing in App Store Connect`)
+
+    const { group } = await client.ensureInternalBetaGroup(app.id, options.betaGroupName || 'Internal Testers')
+    await client.addBuildToBetaGroup(group.id, processedBuildId)
+
+    let whatsNewUpdated = false
+    if (options.whatsNew?.trim()) {
+      await client.setBetaBuildWhatToTest(processedBuildId, options.locale || 'en-US', options.whatsNew.trim())
+      whatsNewUpdated = true
+    }
+
+    const testersAdded: string[] = []
+    for (const email of options.testers ?? []) {
+      const trimmed = email.trim()
+      if (!trimmed) continue
+      await client.ensureBetaTester(trimmed, group.id)
+      testersAdded.push(trimmed)
+    }
+
+    return {
+      delivery,
+      appId: app.id,
+      buildId: processedBuildId,
+      betaGroupId: group.id,
+      betaGroupName: group.attributes.name,
+      testersAdded,
+      whatsNewUpdated,
+    }
+  }
+  finally {
+    fs.rmSync(keyDir, { recursive: true, force: true })
   }
 }

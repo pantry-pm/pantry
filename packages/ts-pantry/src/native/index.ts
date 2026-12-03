@@ -11,8 +11,8 @@ export * from './keychain-export'
 export * from './pipeline'
 export { setupAppleSigning, removeAppleSigningKeychain, parseSigningIdentities, selectSigningIdentity, extractProvisioningProfileMetadata } from './apple-signing'
 export type { AppleSigningOptions, AppleSigningResult } from './apple-signing'
-export { deliverReleaseToAppStore, parseAppStoreDeliveryId, isExistingAppStoreUpload, resolveAppStorePlatform } from './release-app-store'
-export type { AppStorePlatform, AppStoreReleaseOptions, AppStoreReleaseReceipt } from './release-app-store'
+export { deliverReleaseToAppStore, deliverIosTestFlight, parseAppStoreDeliveryId, isExistingAppStoreUpload, resolveAppStorePlatform } from './release-app-store'
+export type { AppStorePlatform, AppStoreReleaseOptions, AppStoreReleaseReceipt, IosTestFlightReleaseOptions, IosTestFlightReleaseReceipt } from './release-app-store'
 
 export * from './store-publish'
 

@@ -14,6 +14,8 @@ export type AppStoreVersionPlatform = 'IOS' | 'MAC_OS'
  * ("3rd Party Mac Developer Application") one does.
  */
 export type MacDistributionCertificateType = 'MAC_APP_DISTRIBUTION' | 'MAC_INSTALLER_DISTRIBUTION' | 'DISTRIBUTION'
+export type AppleDistributionCertificateType = MacDistributionCertificateType | 'IOS_DISTRIBUTION'
+export type AppleStoreProfileType = 'MAC_APP_STORE' | 'IOS_APP_STORE'
 
 export interface AppStoreConnectAuth {
   keyId?: string
@@ -41,7 +43,7 @@ export interface BundleIdCapabilityAttributes extends Record<string, unknown> {
 }
 
 export interface CertificateAttributes extends Record<string, unknown> {
-  certificateType: MacDistributionCertificateType
+  certificateType: AppleDistributionCertificateType
   displayName?: string
   name?: string
   serialNumber?: string
@@ -59,7 +61,27 @@ export interface ProfileAttributes extends Record<string, unknown> {
   createdDate?: string
   expirationDate?: string
   profileState: 'ACTIVE' | 'INVALID'
-  profileType: 'MAC_APP_STORE'
+  profileType: AppleStoreProfileType
+}
+
+export interface BetaGroupAttributes extends Record<string, unknown> {
+  name: string
+  isInternalGroup?: boolean
+  hasAccessToAllBuilds?: boolean
+  publicLinkEnabled?: boolean
+  feedbackEnabled?: boolean
+}
+
+export interface BetaTesterAttributes extends Record<string, unknown> {
+  email: string
+  firstName?: string
+  lastName?: string
+  inviteType?: string
+}
+
+export interface BetaBuildLocalizationAttributes extends Record<string, unknown> {
+  locale: string
+  whatsNew?: string
 }
 
 export interface AppAttributes extends Record<string, unknown> {
@@ -318,7 +340,7 @@ export class AppStoreConnectClient {
     return response.data
   }
 
-  async listCertificates(certificateType: MacDistributionCertificateType): Promise<Array<AppStoreConnectResource<CertificateAttributes>>> {
+  async listCertificates(certificateType: AppleDistributionCertificateType): Promise<Array<AppStoreConnectResource<CertificateAttributes>>> {
     const query = new URLSearchParams({
       'filter[certificateType]': certificateType,
       'fields[certificates]': 'name,certificateType,displayName,serialNumber,platform,expirationDate,certificateContent,activated',
@@ -328,7 +350,7 @@ export class AppStoreConnectClient {
     return response.data
   }
 
-  async createCertificate(certificateType: MacDistributionCertificateType, csrContent: string): Promise<AppStoreConnectResource<CertificateAttributes>> {
+  async createCertificate(certificateType: AppleDistributionCertificateType, csrContent: string): Promise<AppStoreConnectResource<CertificateAttributes>> {
     const response = await this.request<ApiResourceResponse<CertificateAttributes>>('/certificates', {
       method: 'POST',
       body: JSON.stringify({
@@ -341,11 +363,11 @@ export class AppStoreConnectClient {
     return response.data
   }
 
-  async listProfiles(bundleIdId: string): Promise<Array<AppStoreConnectResource<ProfileAttributes>>> {
+  async listProfiles(bundleIdId: string, profileType: AppleStoreProfileType = 'MAC_APP_STORE'): Promise<Array<AppStoreConnectResource<ProfileAttributes>>> {
     // `/profiles` has no bundleId filter (Apple answers it with a 400), so
     // list the type and match on the included bundleId relationship.
     const query = new URLSearchParams({
-      'filter[profileType]': 'MAC_APP_STORE',
+      'filter[profileType]': profileType,
       'fields[profiles]': 'name,platform,profileContent,uuid,createdDate,expirationDate,profileState,profileType,bundleId,certificates',
       'include': 'bundleId,certificates',
       'limit': '200',
@@ -354,13 +376,13 @@ export class AppStoreConnectClient {
     return response.data.filter(profile => relationshipIds(profile, 'bundleId').includes(bundleIdId))
   }
 
-  async createMacAppStoreProfile(name: string, bundleIdId: string, certificateId: string): Promise<AppStoreConnectResource<ProfileAttributes>> {
+  async createProfile(name: string, bundleIdId: string, certificateId: string, profileType: AppleStoreProfileType): Promise<AppStoreConnectResource<ProfileAttributes>> {
     const response = await this.request<ApiResourceResponse<ProfileAttributes>>('/profiles', {
       method: 'POST',
       body: JSON.stringify({
         data: {
           type: 'profiles',
-          attributes: { name, profileType: 'MAC_APP_STORE' },
+          attributes: { name, profileType },
           relationships: {
             bundleId: { data: { type: 'bundleIds', id: bundleIdId } },
             certificates: { data: [{ type: 'certificates', id: certificateId }] },
@@ -369,6 +391,116 @@ export class AppStoreConnectClient {
       }),
     })
     return response.data
+  }
+
+  async createMacAppStoreProfile(name: string, bundleIdId: string, certificateId: string): Promise<AppStoreConnectResource<ProfileAttributes>> {
+    return this.createProfile(name, bundleIdId, certificateId, 'MAC_APP_STORE')
+  }
+
+  async createIosAppStoreProfile(name: string, bundleIdId: string, certificateId: string): Promise<AppStoreConnectResource<ProfileAttributes>> {
+    return this.createProfile(name, bundleIdId, certificateId, 'IOS_APP_STORE')
+  }
+
+  async listBetaGroups(appId: string): Promise<Array<AppStoreConnectResource<BetaGroupAttributes>>> {
+    const query = new URLSearchParams({ 'filter[app]': appId, 'limit': '200' })
+    const response = await this.request<ApiListResponse<BetaGroupAttributes>>(`/betaGroups?${query}`)
+    return response.data
+  }
+
+  async ensureInternalBetaGroup(appId: string, name = 'Internal Testers'): Promise<{ group: AppStoreConnectResource<BetaGroupAttributes>, created: boolean }> {
+    const groups = await this.listBetaGroups(appId)
+    const existing = groups.find(g => g.attributes.isInternalGroup && g.attributes.name.toLowerCase() === name.toLowerCase())
+      ?? groups.find(g => g.attributes.isInternalGroup)
+    if (existing)
+      return { group: existing, created: false }
+    const response = await this.request<ApiResourceResponse<BetaGroupAttributes>>('/betaGroups', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          type: 'betaGroups',
+          attributes: {
+            name,
+            isInternalGroup: true,
+            hasAccessToAllBuilds: true,
+            feedbackEnabled: true,
+          },
+          relationships: {
+            app: { data: { type: 'apps', id: appId } },
+          },
+        },
+      }),
+    })
+    return { group: response.data, created: true }
+  }
+
+  async addBuildToBetaGroup(betaGroupId: string, buildId: string): Promise<void> {
+    await this.request(`/betaGroups/${betaGroupId}/relationships/builds`, {
+      method: 'POST',
+      body: JSON.stringify({
+        data: [{ type: 'builds', id: buildId }],
+      }),
+    })
+  }
+
+  async setBetaBuildWhatToTest(buildId: string, locale: string, whatsNew: string): Promise<AppStoreConnectResource<BetaBuildLocalizationAttributes>> {
+    const listed = await this.request<ApiListResponse<BetaBuildLocalizationAttributes>>(`/builds/${buildId}/betaBuildLocalizations?limit=50`)
+    const existing = listed.data.find(item => item.attributes.locale === locale)
+    if (existing) {
+      const response = await this.request<ApiResourceResponse<BetaBuildLocalizationAttributes>>(`/betaBuildLocalizations/${existing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          data: {
+            type: 'betaBuildLocalizations',
+            id: existing.id,
+            attributes: { whatsNew },
+          },
+        }),
+      })
+      return response.data
+    }
+    const response = await this.request<ApiResourceResponse<BetaBuildLocalizationAttributes>>('/betaBuildLocalizations', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          type: 'betaBuildLocalizations',
+          attributes: { locale, whatsNew },
+          relationships: {
+            build: { data: { type: 'builds', id: buildId } },
+          },
+        },
+      }),
+    })
+    return response.data
+  }
+
+  async ensureBetaTester(email: string, betaGroupId: string, options: { firstName?: string, lastName?: string } = {}): Promise<{ tester: AppStoreConnectResource<BetaTesterAttributes>, created: boolean }> {
+    const query = new URLSearchParams({ 'filter[email]': email, 'limit': '10' })
+    const listed = await this.request<ApiListResponse<BetaTesterAttributes>>(`/betaTesters?${query}`)
+    const existing = listed.data.find(t => t.attributes.email.toLowerCase() === email.toLowerCase())
+    if (existing) {
+      await this.request(`/betaGroups/${betaGroupId}/relationships/betaTesters`, {
+        method: 'POST',
+        body: JSON.stringify({ data: [{ type: 'betaTesters', id: existing.id }] }),
+      })
+      return { tester: existing, created: false }
+    }
+    const response = await this.request<ApiResourceResponse<BetaTesterAttributes>>('/betaTesters', {
+      method: 'POST',
+      body: JSON.stringify({
+        data: {
+          type: 'betaTesters',
+          attributes: {
+            email,
+            ...(options.firstName ? { firstName: options.firstName } : {}),
+            ...(options.lastName ? { lastName: options.lastName } : {}),
+          },
+          relationships: {
+            betaGroups: { data: [{ type: 'betaGroups', id: betaGroupId }] },
+          },
+        },
+      }),
+    })
+    return { tester: response.data, created: true }
   }
 
   async findApp(bundleId: string): Promise<AppStoreConnectResource<AppAttributes> | undefined> {
@@ -888,6 +1020,231 @@ export async function provisionMacApp(options: MacAppProvisionOptions): Promise<
     },
     capabilities: capabilityResults,
     certificates: certificateResults,
+    profile,
+    appRecord: {
+      exists: Boolean(app),
+      id: app?.id,
+      ...(!app ? { manualAction: 'Create the app record in App Store Connect; Apple does not expose an app-creation API.' } : {}),
+    },
+    actions,
+  }
+}
+
+export interface IosAppProvisionOptions extends AppStoreConnectClientOptions {
+  identifier: string
+  name: string
+  platform?: 'IOS' | 'UNIVERSAL'
+  capabilities?: string[]
+  profileName?: string
+  distributionCertificateCsr?: string
+  signingFingerprints?: string[]
+  checkOnly?: boolean
+}
+
+export interface IosAppProvisionResult {
+  mode: 'plan' | 'apply'
+  bundleId: {
+    identifier: string
+    id?: string
+    exists: boolean
+    created: boolean
+  }
+  capabilities: Array<{
+    type: string
+    enabled: boolean
+    created: boolean
+  }>
+  certificate: {
+    type: AppleDistributionCertificateType
+    id?: string
+    exists: boolean
+    created: boolean
+    expirationDate?: string
+    certificateContent?: string
+    localKey?: boolean
+  }
+  profile: {
+    id?: string
+    name: string
+    uuid?: string
+    exists: boolean
+    created: boolean
+    expirationDate?: string
+    profileContent?: string
+  }
+  appRecord: {
+    exists: boolean
+    id?: string
+    manualAction?: string
+  }
+  actions: string[]
+}
+
+/**
+ * Provision an iOS/Universal Bundle ID, capabilities, Apple Distribution
+ * certificate, and IOS_APP_STORE provisioning profile through App Store Connect.
+ */
+export async function provisionIosApp(options: IosAppProvisionOptions): Promise<IosAppProvisionResult> {
+  const client = new AppStoreConnectClient(options)
+  const checkOnly = options.checkOnly !== false
+  const actions: string[] = []
+  const platform = options.platform ?? 'UNIVERSAL'
+  const ensuredBundleId = await client.ensureBundleId(options.identifier, options.name, {
+    checkOnly,
+    platform,
+  })
+  const bundleId = ensuredBundleId.bundleId
+  if (!bundleId)
+    actions.push(`Register ${platform} Bundle ID ${options.identifier}`)
+
+  const capabilityResults: IosAppProvisionResult['capabilities'] = []
+  const requestedCapabilities = [...new Set(options.capabilities ?? [])].filter(Boolean).sort()
+  const existingCapabilities = bundleId ? await client.listBundleIdCapabilities(bundleId.id) : []
+  for (const capabilityType of requestedCapabilities) {
+    const existing = existingCapabilities.find(capability => capability.attributes.capabilityType === capabilityType)
+    if (existing) {
+      capabilityResults.push({ type: capabilityType, enabled: true, created: false })
+      continue
+    }
+    actions.push(`Enable ${capabilityType} for ${options.identifier}`)
+    if (!checkOnly && bundleId) {
+      await client.enableBundleIdCapability(bundleId.id, capabilityType)
+      capabilityResults.push({ type: capabilityType, enabled: true, created: true })
+    }
+    else {
+      capabilityResults.push({ type: capabilityType, enabled: false, created: false })
+    }
+  }
+
+  const local = new Set((options.signingFingerprints ?? []).map(fingerprint => fingerprint.toUpperCase()))
+  const kinds: AppleDistributionCertificateType[] = ['DISTRIBUTION', 'IOS_DISTRIBUTION']
+  let certificateResult: IosAppProvisionResult['certificate'] | undefined
+
+  if (!options.distributionCertificateCsr && local.size > 0) {
+    for (const kind of kinds) {
+      const candidates = (await client.listCertificates(kind))
+        .filter(certificate => local.has(certificateFingerprint(certificate.attributes.certificateContent) ?? ''))
+      const usable = activeCertificate(candidates)
+      if (usable) {
+        certificateResult = {
+          type: kind,
+          id: usable.id,
+          exists: true,
+          created: false,
+          expirationDate: usable.attributes.expirationDate,
+          certificateContent: usable.attributes.certificateContent,
+          localKey: true,
+        }
+        break
+      }
+    }
+  }
+
+  if (!certificateResult) {
+    const csrKey = options.distributionCertificateCsr ? certificateRequestPublicKey(options.distributionCertificateCsr) : undefined
+    if (options.distributionCertificateCsr && !csrKey)
+      throw new Error('[pantry] iOS distribution CSR could not be read; is it a PEM certificate request?')
+
+    for (const kind of kinds) {
+      const listed = await client.listCertificates(kind)
+      const existing = activeCertificate(csrKey
+        ? listed.filter(certificate => certificatePublicKey(certificate.attributes.certificateContent) === csrKey)
+        : listed)
+      if (existing) {
+        certificateResult = {
+          type: kind,
+          id: existing.id,
+          exists: true,
+          created: false,
+          expirationDate: existing.attributes.expirationDate,
+          certificateContent: existing.attributes.certificateContent,
+          ...(local.size > 0 && !csrKey ? { localKey: local.has(certificateFingerprint(existing.attributes.certificateContent) ?? '') } : {}),
+        }
+        break
+      }
+    }
+  }
+
+  if (!certificateResult) {
+    actions.push('Create DISTRIBUTION certificate for iOS App Store signing')
+    if (!checkOnly) {
+      if (!options.distributionCertificateCsr)
+        throw new Error('[pantry] An active Apple Distribution certificate is missing; provide distributionCertificateCsr to create one')
+      const created = await client.createCertificate('DISTRIBUTION', options.distributionCertificateCsr)
+      certificateResult = {
+        type: 'DISTRIBUTION',
+        id: created.id,
+        exists: true,
+        created: true,
+        expirationDate: created.attributes.expirationDate,
+        certificateContent: created.attributes.certificateContent,
+      }
+    }
+    else {
+      certificateResult = { type: 'DISTRIBUTION', exists: false, created: false }
+    }
+  }
+
+  const profileName = options.profileName || `${options.name} iOS App Store`
+  const profiles = bundleId ? await client.listProfiles(bundleId.id, 'IOS_APP_STORE') : []
+  const activeProfile = profiles.find(profile => (
+    profile.attributes.profileState === 'ACTIVE'
+    && (!profile.attributes.expirationDate || Date.parse(profile.attributes.expirationDate) > Date.now())
+    && (!certificateResult?.id || relationshipIds(profile, 'certificates').includes(certificateResult.id))
+  ))
+  let profile: IosAppProvisionResult['profile']
+  if (activeProfile) {
+    profile = {
+      id: activeProfile.id,
+      name: activeProfile.attributes.name,
+      uuid: activeProfile.attributes.uuid,
+      exists: true,
+      created: false,
+      expirationDate: activeProfile.attributes.expirationDate,
+      profileContent: activeProfile.attributes.profileContent,
+    }
+  }
+  else {
+    actions.push(`Create IOS_APP_STORE profile ${profileName}`)
+    if (!checkOnly) {
+      if (!bundleId)
+        throw new Error('[pantry] Bundle ID was not created')
+      if (!certificateResult?.id)
+        throw new Error('[pantry] A DISTRIBUTION or IOS_DISTRIBUTION certificate is required to create the iOS profile')
+      const created = await client.createIosAppStoreProfile(
+        profiles.some(item => item.attributes.name === profileName) ? `${profileName} ${certificateResult.id.slice(0, 8)}` : profileName,
+        bundleId.id,
+        certificateResult.id,
+      )
+      profile = {
+        id: created.id,
+        name: created.attributes.name,
+        uuid: created.attributes.uuid,
+        exists: true,
+        created: true,
+        expirationDate: created.attributes.expirationDate,
+        profileContent: created.attributes.profileContent,
+      }
+    }
+    else {
+      profile = { name: profileName, exists: false, created: false }
+    }
+  }
+
+  const app = await client.findApp(options.identifier)
+  if (!app)
+    actions.push(`Create the ${options.identifier} app record in App Store Connect (manual Apple step)`)
+
+  return {
+    mode: checkOnly ? 'plan' : 'apply',
+    bundleId: {
+      identifier: options.identifier,
+      id: bundleId?.id,
+      exists: Boolean(bundleId),
+      created: ensuredBundleId.created,
+    },
+    capabilities: capabilityResults,
+    certificate: certificateResult,
     profile,
     appRecord: {
       exists: Boolean(app),

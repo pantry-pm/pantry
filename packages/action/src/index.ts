@@ -6,7 +6,7 @@ import { normalizeReleaseMakeLatest, resolveSemanticMakeLatest } from './release
 import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
 import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
-import { deliverReleaseToAppStore } from './release-app-store'
+import { deliverIosTestFlight, deliverReleaseToAppStore } from './release-app-store'
 import { deliverReleaseToGooglePlay, prepareNativeRelease, publishDesktopArtifactToPantryRegistry, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
 import { setupAppleSigning } from './apple-signing'
 import { createReleaseManifest, hashFile as hashReleaseFile, writeReleaseManifest } from './release-manifest'
@@ -767,6 +767,9 @@ export async function run(): Promise<void> {
       releaseAppStorePrivateKey: core.getInput('release-app-store-private-key') || process.env.APP_STORE_CONNECT_PRIVATE_KEY || '',
       releaseAppStoreValidateOnly: boolInput('release-app-store-validate-only', false),
       releaseAppStoreRetryExisting: boolInput('release-app-store-retry-existing', true),
+      releaseAppStoreTestFlightGroup: core.getInput('release-app-store-testflight-group') || '',
+      releaseAppStoreWhatsNew: core.getInput('release-app-store-whats-new') || '',
+      releaseAppStoreTesters: core.getInput('release-app-store-testers') || '',
       releaseGooglePlay: boolInput('release-google-play', false),
       releaseGooglePlayBundle: core.getInput('release-google-play-bundle') || '',
       releaseGooglePlayPackageName: core.getInput('release-google-play-package-name') || '',
@@ -1103,9 +1106,12 @@ export async function run(): Promise<void> {
       await sendNotifications(inputs)
     }
 
-    // ── GitHub Release ──
+    // ── GitHub Release / Standalone Store Delivery ──
     if (inputs.release) {
       await createGitHubRelease(inputs)
+    }
+    else if (inputs.releaseAppStore || inputs.releaseGooglePlay) {
+      await runStandaloneStoreDelivery(inputs)
     }
 
     core.info('Setup complete')
@@ -1685,27 +1691,63 @@ async function runReleaseTargets(options: {
       if (!releaseFiles.some(file => path.resolve(file) === path.resolve(packagePath)))
         throw new Error('App Store package must also be included in release-files')
 
-      const receipt = await deliverReleaseToAppStore({
-        package: packagePath,
-        platform: inputs.releaseAppStorePlatform,
-        bundleId: inputs.releaseAppStoreBundleId || undefined,
-        version: inputs.releaseAppStoreVersion || undefined,
-        buildNumber: inputs.releaseAppStoreBuildNumber || undefined,
-        sourceRevision: inputs.releaseSourceRevision || undefined,
-        apiKeyId: inputs.releaseAppStoreApiKeyId,
-        issuerId: inputs.releaseAppStoreIssuerId,
-        privateKey: inputs.releaseAppStorePrivateKey,
-        validateOnly: inputs.releaseAppStoreValidateOnly,
-        retryExisting: inputs.releaseAppStoreRetryExisting,
-        dryRun: inputs.releaseDryRun,
-      })
+      const isIosTestFlight = (inputs.releaseAppStorePlatform === 'ios' || packagePath.toLowerCase().endsWith('.ipa'))
+        && !inputs.releaseAppStoreValidateOnly
+        && Boolean(inputs.releaseAppStoreTestFlightGroup || inputs.releaseAppStoreWhatsNew || inputs.releaseAppStoreTesters)
+
+      let receipt: unknown
+      let packageName = path.basename(packagePath)
+      if (isIosTestFlight) {
+        if (!inputs.releaseAppStoreBundleId || !inputs.releaseAppStoreBuildNumber)
+          throw new Error('TestFlight distribution requires release-app-store-bundle-id and release-app-store-build-number')
+        const testers = inputs.releaseAppStoreTesters
+          .split(/[\n,]/)
+          .map(s => s.trim())
+          .filter(Boolean)
+        const tfReceipt = await deliverIosTestFlight({
+          package: packagePath,
+          bundleId: inputs.releaseAppStoreBundleId,
+          version: inputs.releaseAppStoreVersion || undefined,
+          buildNumber: inputs.releaseAppStoreBuildNumber,
+          sourceRevision: inputs.releaseSourceRevision || undefined,
+          apiKeyId: inputs.releaseAppStoreApiKeyId,
+          issuerId: inputs.releaseAppStoreIssuerId,
+          privateKey: inputs.releaseAppStorePrivateKey,
+          validateOnly: false,
+          retryExisting: inputs.releaseAppStoreRetryExisting,
+          dryRun: inputs.releaseDryRun,
+          betaGroupName: inputs.releaseAppStoreTestFlightGroup || undefined,
+          whatsNew: inputs.releaseAppStoreWhatsNew || undefined,
+          testers,
+        })
+        receipt = tfReceipt
+        packageName = tfReceipt.delivery.package
+      }
+      else {
+        const storeReceipt = await deliverReleaseToAppStore({
+          package: packagePath,
+          platform: inputs.releaseAppStorePlatform,
+          bundleId: inputs.releaseAppStoreBundleId || undefined,
+          version: inputs.releaseAppStoreVersion || undefined,
+          buildNumber: inputs.releaseAppStoreBuildNumber || undefined,
+          sourceRevision: inputs.releaseSourceRevision || undefined,
+          apiKeyId: inputs.releaseAppStoreApiKeyId,
+          issuerId: inputs.releaseAppStoreIssuerId,
+          privateKey: inputs.releaseAppStorePrivateKey,
+          validateOnly: inputs.releaseAppStoreValidateOnly,
+          retryExisting: inputs.releaseAppStoreRetryExisting,
+          dryRun: inputs.releaseDryRun,
+        })
+        receipt = storeReceipt
+        packageName = storeReceipt.package
+      }
       const receiptPath = path.join(releaseDirectory, 'app-store-receipt.json')
       fs.writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o600 })
       receiptFiles.push(receiptPath)
       core.setOutput('release-app-store-receipt', receiptPath)
       core.info(inputs.releaseDryRun
-        ? `Planned App Store delivery: ${receipt.package}`
-        : `App Store delivery complete: ${receipt.package}`)
+        ? `Planned App Store delivery: ${packageName}`
+        : `App Store delivery complete: ${packageName}`)
     }
     finally {
       core.endGroup()
@@ -1794,6 +1836,37 @@ async function runReleaseTargets(options: {
   }
 
   return receiptFiles
+}
+
+async function runStandaloneStoreDelivery(inputs: ActionInputs): Promise<void> {
+  const { owner, repo } = github.context.repo
+  const releaseDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-store-delivery-'))
+  const releaseFiles: string[] = []
+  if (inputs.releaseAppStorePackage)
+    releaseFiles.push(path.resolve(inputs.releaseAppStorePackage))
+  if (inputs.releaseGooglePlayBundle)
+    releaseFiles.push(path.resolve(inputs.releaseGooglePlayBundle))
+  const tag = inputs.releaseTag || process.env.GITHUB_REF_NAME || 'v0.0.0'
+  const manifest = buildReleaseManifest({
+    tag,
+    name: tag,
+    repository: `${owner}/${repo}`,
+    commit: inputs.releaseSourceRevision || process.env.GITHUB_SHA || '',
+    files: releaseFiles,
+    checksums: {},
+  })
+  const manifestPath = path.join(releaseDirectory, 'release-manifest.json')
+  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
+  await runReleaseTargets({
+    inputs: { ...inputs, releaseS3: false, releasePantry: false },
+    releaseFiles,
+    releaseDirectory,
+    manifest,
+    manifestPath,
+    releaseNotes: inputs.releaseNotes || '',
+    owner,
+    repo,
+  })
 }
 
 async function createGitHubRelease(inputs: ActionInputs): Promise<void> {

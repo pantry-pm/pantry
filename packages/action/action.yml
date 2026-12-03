@@ -181,6 +181,18 @@ inputs:
     description: Treat an already-uploaded bundle version as a successful repeat run
     required: false
     default: 'true'
+  release-app-store-testflight-group:
+    description: Optional internal TestFlight beta group name to distribute the processed iOS build to (e.g. Internal Testers)
+    required: false
+    default: ''
+  release-app-store-whats-new:
+    description: Optional TestFlight "What to Test" release notes for the uploaded iOS build
+    required: false
+    default: ''
+  release-app-store-testers:
+    description: Optional comma- or newline-separated tester emails to ensure in the TestFlight group
+    required: false
+    default: ''
   release-google-play:
     description: Upload a signed Android .aab bundle to Google Play before publishing the GitHub release
     required: false
