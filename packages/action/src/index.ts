@@ -899,6 +899,8 @@ export async function run(): Promise<void> {
       await configureNativeRelease(inputs)
       if (inputs.release)
         await createGitHubRelease(inputs)
+      else if (inputs.releaseAppStore || inputs.releaseGooglePlay)
+        await runStandaloneStoreDelivery(inputs)
       core.info('Setup complete')
       return
     }
@@ -1090,8 +1092,9 @@ export async function run(): Promise<void> {
     core.addPath(pantryBinDir)
 
     // Pantry activates bun and bunx separately; retain their executor arguments.
-    const bunPath = path.join(pantryBinDir, 'bun')
-    if (fs.existsSync(bunPath))
+    const bunBinName = platform.os === 'windows' ? 'bun.exe' : 'bun'
+    const bunPath = path.join(pantryBinDir, bunBinName)
+    if (fs.existsSync(bunPath) || (platform.os === 'windows' && fs.existsSync(path.join(pantryBinDir, 'bun'))))
       exportBunInstall(pantryDir)
 
     // Launch only after Pantry has installed the complete service dependency
@@ -1841,32 +1844,35 @@ async function runReleaseTargets(options: {
 async function runStandaloneStoreDelivery(inputs: ActionInputs): Promise<void> {
   const { owner, repo } = github.context.repo
   const releaseDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-store-delivery-'))
-  const releaseFiles: string[] = []
-  if (inputs.releaseAppStorePackage)
-    releaseFiles.push(path.resolve(inputs.releaseAppStorePackage))
-  if (inputs.releaseGooglePlayBundle)
-    releaseFiles.push(path.resolve(inputs.releaseGooglePlayBundle))
-  const tag = inputs.releaseTag || process.env.GITHUB_REF_NAME || 'v0.0.0'
-  const manifest = buildReleaseManifest({
-    tag,
-    name: tag,
-    repository: `${owner}/${repo}`,
-    commit: inputs.releaseSourceRevision || process.env.GITHUB_SHA || '',
-    files: releaseFiles,
-    checksums: {},
-  })
-  const manifestPath = path.join(releaseDirectory, 'release-manifest.json')
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 })
-  await runReleaseTargets({
-    inputs: { ...inputs, releaseS3: false, releasePantry: false },
-    releaseFiles,
-    releaseDirectory,
-    manifest,
-    manifestPath,
-    releaseNotes: inputs.releaseNotes || '',
-    owner,
-    repo,
-  })
+  try {
+    const releaseFiles: string[] = []
+    if (inputs.releaseAppStorePackage)
+      releaseFiles.push(path.resolve(inputs.releaseAppStorePackage))
+    if (inputs.releaseGooglePlayBundle)
+      releaseFiles.push(path.resolve(inputs.releaseGooglePlayBundle))
+    const tag = inputs.releaseTag || process.env.GITHUB_REF_NAME || 'v0.0.0'
+    const manifest = createReleaseManifest({
+      repository: `${owner}/${repo}`,
+      tag,
+      commit: inputs.releaseSourceRevision || process.env.GITHUB_SHA || '',
+      files: releaseFiles,
+    })
+    const manifestPath = path.join(releaseDirectory, 'release-manifest.json')
+    writeReleaseManifest(manifestPath, manifest)
+    await runReleaseTargets({
+      inputs: { ...inputs, releaseS3: false, releasePantry: false },
+      releaseFiles,
+      releaseDirectory,
+      manifest,
+      manifestPath,
+      releaseNotes: inputs.releaseNotes || '',
+      owner,
+      repo,
+    })
+  }
+  finally {
+    fs.rmSync(releaseDirectory, { recursive: true, force: true })
+  }
 }
 
 async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
@@ -1980,6 +1986,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     { onRetry: message => core.warning(message) },
   )
 
+  const existingImmutable = (existingRelease as (typeof existingRelease & { immutable?: boolean }) | undefined)?.immutable === true
   if (existingRelease) {
     const existing = existingRelease
     releaseId = existing.id
@@ -1987,8 +1994,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     core.info(`Found existing release: ${tag} (${releaseId})`)
 
     // Keep an existing release synchronized with the current Logsmith output.
-    const immutable = (existing as typeof existing & { immutable?: boolean }).immutable === true
-    if (body && body !== existing.body && !immutable) {
+    if (body && body !== existing.body && !existingImmutable) {
       await retryGitHubReleaseOperation(
         `Update of release ${tag}`,
         () => octokit.rest.repos.updateRelease({ owner, repo, release_id: releaseId, body }),
@@ -2019,10 +2025,11 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
           throw error
 
         // A request can reach GitHub successfully even when its response is a
-        // transient error. Reconcile by tag before issuing another create.
-        const reconciled = await octokit.rest.repos.getReleaseByTag({ owner, repo, tag }).catch(() => undefined)
+        // transient error. Reconcile via draft-aware lookup (getReleaseByTag
+        // never returns drafts, which would cause duplicate draft releases).
+        const reconciled = await findReleaseForTag(releaseClient, tag).catch(() => undefined)
         if (reconciled)
-          return reconciled.data
+          return reconciled
         throw error
       }
     }, { onRetry: message => core.warning(message) })
@@ -2168,7 +2175,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     )
     core.info(`Published release: ${tag}`)
   }
-  else if (!inputs.releaseDraft) {
+  else if (!inputs.releaseDraft && !existingImmutable) {
     await retryGitHubReleaseOperation(
       `Latest release reconciliation for ${tag}`,
       () => octokit.rest.repos.updateRelease({ owner, repo, release_id: releaseId, make_latest: makeLatest }),

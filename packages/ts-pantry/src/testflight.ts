@@ -1,14 +1,8 @@
-import type { AppStoreConnectClient, AppStoreConnectResource, AppStoreVersionPlatform, WaitForAppStoreBuildsOptions } from './app-store-connect'
+import type { AppStoreConnectClient, AppStoreConnectResource, AppStoreVersionPlatform, BetaGroupAttributes, WaitForAppStoreBuildsOptions } from './app-store-connect'
 
 interface ListResponse<T extends Record<string, unknown>> {
   data: Array<AppStoreConnectResource<T>>
   links?: { next?: string }
-}
-
-export interface BetaGroupAttributes extends Record<string, unknown> {
-  name: string
-  isInternalGroup: boolean
-  hasAccessToAllBuilds?: boolean
 }
 
 export interface TestFlightBuild {

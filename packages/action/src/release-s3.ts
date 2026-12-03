@@ -78,6 +78,10 @@ export function releaseContentType(name: string): string {
 }
 
 async function uploadWithCurl(file: string, url: string, cacheControl: string, contentType: string): Promise<void> {
+  // Pass the presigned PUT URL via curl config on stdin with silent: true so
+  // live 1-hour X-Amz-Signature credentials never leak to workflow logs or argv.
+  const escapedUrl = url.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  let stderr = ''
   const result = await exec.exec('curl', [
     '-fsS',
     '--connect-timeout',
@@ -94,10 +98,20 @@ async function uploadWithCurl(file: string, url: string, cacheControl: string, c
     `Content-Type: ${contentType}`,
     '-T',
     file,
-    url,
-  ])
-  if (result !== 0)
-    throw new Error(`curl exited with status ${result}`)
+    '-K',
+    '-',
+  ], {
+    silent: true,
+    ignoreReturnCode: true,
+    input: Buffer.from(`url = "${escapedUrl}"\n`),
+    listeners: {
+      stderr: (chunk: Buffer) => { stderr += chunk.toString() },
+    },
+  })
+  if (result !== 0) {
+    const safeErr = stderr.replace(/X-Amz-Signature=[A-Za-z0-9%]+/gi, 'X-Amz-Signature=***').trim()
+    throw new Error(`curl exited with status ${result}${safeErr ? `: ${safeErr.slice(0, 300)}` : ''}`)
+  }
 }
 
 function encode(value: string): string {
@@ -250,72 +264,72 @@ export async function mirrorReleaseToS3(options: {
     throw new Error('S3 release mirror requires an access key ID and secret access key')
 
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-release-s3-'))
-  const notesFile = path.join(temporaryDirectory, 'CHANGELOG.md')
-  const latestFile = path.join(temporaryDirectory, 'latest.json')
-  fs.writeFileSync(notesFile, `${options.releaseNotes.trim()}\n`)
-
-  const prefix = trimSlashes(config.prefix)
-  const sourceFiles = [...options.files, options.manifestFile, notesFile]
-  const manifestDigests = new Map<string, { size: number, sha256: string }>(
-    manifest.assets.map(asset => [asset.name, { size: asset.size, sha256: asset.sha256 }]),
-  )
-  const seenNames = new Set<string>()
-  const fileByKey = new Map<string, string>()
-
-  const receipt: S3ReleaseReceipt = {
-    schemaVersion: 1,
-    provider: config.provider,
-    bucket: config.bucket,
-    prefix,
-    tag: manifest.tag,
-    dryRun: config.dryRun,
-    objects: sourceFiles.map((file) => {
-      const name = file === notesFile ? 'CHANGELOG.md' : path.basename(file)
-      if (seenNames.has(name))
-        throw new Error(`Duplicate release asset basename for S3 mirror: ${name}`)
-      seenNames.add(name)
-      const key = releaseObjectKey(prefix, manifest.tag, name)
-      const size = fs.statSync(file).size
-      const cached = manifestDigests.get(name)
-      const sha256 = cached && cached.size === size && /^[a-f0-9]{64}$/i.test(cached.sha256)
-        ? cached.sha256.toLowerCase()
-        : sha256File(file)
-      fileByKey.set(key, file)
-      return {
-        name,
-        key,
-        size,
-        sha256,
-        contentType: releaseContentType(name),
-        cacheControl: config.cacheControl,
-        url: releasePublicUrl(config.publicUrl, key),
-      }
-    }),
-  }
-
-  const latest = {
-    schemaVersion: 1,
-    repository: manifest.repository,
-    tag: manifest.tag,
-    commit: manifest.commit,
-    manifest: releasePublicUrl(config.publicUrl, releaseObjectKey(prefix, manifest.tag, path.basename(options.manifestFile)))
-      || releaseObjectKey(prefix, manifest.tag, path.basename(options.manifestFile)),
-    updatedAt: manifest.generatedAt,
-  }
-  fs.writeFileSync(latestFile, `${JSON.stringify(latest, null, 2)}\n`)
-  const latestKey = [prefix, 'latest.json'].filter(Boolean).join('/')
-  fileByKey.set(latestKey, latestFile)
-  receipt.objects.push({
-    name: 'latest.json',
-    key: latestKey,
-    size: fs.statSync(latestFile).size,
-    sha256: sha256File(latestFile),
-    contentType: releaseContentType('latest.json'),
-    cacheControl: 'no-cache',
-    url: releasePublicUrl(config.publicUrl, latestKey),
-  })
-
   try {
+    const notesFile = path.join(temporaryDirectory, 'CHANGELOG.md')
+    const latestFile = path.join(temporaryDirectory, 'latest.json')
+    fs.writeFileSync(notesFile, `${options.releaseNotes.trim()}\n`)
+
+    const prefix = trimSlashes(config.prefix)
+    const sourceFiles = [...options.files, options.manifestFile, notesFile]
+    const manifestDigests = new Map<string, { size: number, sha256: string }>(
+      manifest.assets.map(asset => [asset.name, { size: asset.size, sha256: asset.sha256 }]),
+    )
+    const seenNames = new Set<string>()
+    const fileByKey = new Map<string, string>()
+
+    const receipt: S3ReleaseReceipt = {
+      schemaVersion: 1,
+      provider: config.provider,
+      bucket: config.bucket,
+      prefix,
+      tag: manifest.tag,
+      dryRun: config.dryRun,
+      objects: sourceFiles.map((file) => {
+        const name = file === notesFile ? 'CHANGELOG.md' : path.basename(file)
+        if (seenNames.has(name))
+          throw new Error(`Duplicate release asset basename for S3 mirror: ${name}`)
+        seenNames.add(name)
+        const key = releaseObjectKey(prefix, manifest.tag, name)
+        const size = fs.statSync(file).size
+        const cached = manifestDigests.get(name)
+        const sha256 = cached && cached.size === size && /^[a-f0-9]{64}$/i.test(cached.sha256)
+          ? cached.sha256.toLowerCase()
+          : sha256File(file)
+        fileByKey.set(key, file)
+        return {
+          name,
+          key,
+          size,
+          sha256,
+          contentType: releaseContentType(name),
+          cacheControl: config.cacheControl,
+          url: releasePublicUrl(config.publicUrl, key),
+        }
+      }),
+    }
+
+    const latest = {
+      schemaVersion: 1,
+      repository: manifest.repository,
+      tag: manifest.tag,
+      commit: manifest.commit,
+      manifest: releasePublicUrl(config.publicUrl, releaseObjectKey(prefix, manifest.tag, path.basename(options.manifestFile)))
+        || releaseObjectKey(prefix, manifest.tag, path.basename(options.manifestFile)),
+      updatedAt: manifest.generatedAt,
+    }
+    fs.writeFileSync(latestFile, `${JSON.stringify(latest, null, 2)}\n`)
+    const latestKey = [prefix, 'latest.json'].filter(Boolean).join('/')
+    fileByKey.set(latestKey, latestFile)
+    receipt.objects.push({
+      name: 'latest.json',
+      key: latestKey,
+      size: fs.statSync(latestFile).size,
+      sha256: sha256File(latestFile),
+      contentType: releaseContentType('latest.json'),
+      cacheControl: 'no-cache',
+      url: releasePublicUrl(config.publicUrl, latestKey),
+    })
+
     if (!config.dryRun) {
       const presign = dependencies.presign || presignS3Url
       const upload = dependencies.upload || uploadWithCurl
