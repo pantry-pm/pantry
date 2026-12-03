@@ -245,6 +245,17 @@ export async function deliverIosTestFlight(
           throw new Error(`App Store Connect rejected iOS build ${options.buildNumber} (${iosBuild.processingState})`)
         }
       }
+      else if (delivery.deliveryId) {
+        const upload = await client.getBuildUpload(delivery.deliveryId).catch(() => undefined)
+        const uploadState = upload?.attributes?.state
+        if (uploadState?.state === 'FAILED') {
+          const details = (uploadState.errors ?? [])
+            .map(err => [err.code ? `[${err.code}]` : '', err.description ?? ''].filter(Boolean).join(' '))
+            .filter(Boolean)
+            .join('; ')
+          throw new Error(`App Store Connect rejected uploaded iOS build ${options.buildNumber}${details ? `: ${details}` : ''}`)
+        }
+      }
       if (Date.now() + pollMs > deadline) break
       await sleep(pollMs)
     }

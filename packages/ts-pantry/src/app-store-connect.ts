@@ -104,6 +104,22 @@ export interface BuildAttributes extends Record<string, unknown> {
   processingState: string
 }
 
+export interface BuildUploadStateDetail {
+  code?: string
+  description?: string
+}
+
+export interface BuildUploadAttributes extends Record<string, unknown> {
+  cfBundleShortVersionString?: string
+  cfBundleVersion?: string
+  platform?: AppStoreVersionPlatform
+  state?: {
+    state?: string
+    errors?: BuildUploadStateDetail[]
+    warnings?: BuildUploadStateDetail[]
+  }
+}
+
 export interface PreReleaseVersionAttributes extends Record<string, unknown> {
   version: string
   platform: AppStoreVersionPlatform
@@ -569,6 +585,11 @@ export class AppStoreConnectClient {
         processingState: build.attributes.processingState,
       }]
     })
+  }
+
+  async getBuildUpload(uploadId: string): Promise<AppStoreConnectResource<BuildUploadAttributes>> {
+    const response = await this.request<ApiResourceResponse<BuildUploadAttributes>>(`/buildUploads/${uploadId}`)
+    return response.data
   }
 
   async attachBuild(versionId: string, buildId: string): Promise<void> {
