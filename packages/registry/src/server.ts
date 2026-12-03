@@ -5,13 +5,16 @@ const DESKTOP_APPS = desktopCatalog.apps
 const DESKTOP_FONTS = desktopCatalog.fonts
 
 const CATALOG_JSON = JSON.stringify(packageCatalog)
+const CATALOG_GZIP = Bun.gzipSync(Buffer.from(CATALOG_JSON))
 const CATALOG_ETAG = weakEtag(CATALOG_JSON)
 const CATALOG_BYTE_LENGTH = String(Buffer.byteLength(CATALOG_JSON))
+const CATALOG_GZIP_BYTE_LENGTH = String(CATALOG_GZIP.byteLength)
 const _desktopCatalogCache = new BoundedAsyncCache<string, { body: string, etag: string, byteLength: string }>(64, 5 * 60_000)
 import { resolve, dirname, relative } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { constantTimeEquals, etagMatches, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
+import { acceptsGzip, compressResponse, constantTimeEquals, etagMatches, jsonCachedResponse, mergeVary, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
+import { isBinaryDomain } from './binary-domain'
 import { installRegistryShutdown } from './shutdown'
 import type { RegistryConfig, AuthStorage, PackagePaywall, PackageRecord, SearchResult } from './types'
 import { Registry, createLocalRegistry, createRegistryFromEnv } from './registry'
@@ -328,23 +331,25 @@ function sanitizeUrl(url: string): string {
   return trimmed
 }
 
-function htmlResponse(html: string, status = 200): Response {
+function htmlResponse(html: string, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(html, {
     status,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'public, max-age=60',
+      'Cache-Control': status === 200 ? 'public, max-age=60' : 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'SAMEORIGIN',
       'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+      ...extraHeaders,
     },
   })
 }
 
 interface CachedResponse {
   body: string
+  etag: string
   headers: [string, string][]
   status: number
   statusText: string
@@ -367,17 +372,52 @@ function forgetPublicPackagePage(name: string): void {
   publicPageCache.delete(`package:${name}`)
 }
 
-async function cachedPublicResponse(key: string, load: () => Promise<Response>): Promise<Response> {
+async function cachedPublicResponse(
+  key: string,
+  load: () => Promise<Response>,
+  req?: Request,
+  extraVary?: string,
+): Promise<Response> {
+  // Never cache non-200 responses (e.g. 404s) in the shared public page cache:
+  // random 404 traffic would evict hot pages and pin stale 404s after publish.
+  let nonCacheable: Response | null = null
   const snapshot = await publicPageCache.getOrCreate(key, async () => {
     const response = await load()
+    if (response.status !== 200) {
+      nonCacheable = response
+      throw nonCacheable
+    }
+    const body = await response.text()
+    const etag = response.headers.get('etag') || weakEtag(body)
+    const headers = new Headers(response.headers)
+    headers.set('ETag', etag)
+    if (extraVary) headers.set('Vary', mergeVary(headers.get('vary'), extraVary))
     return {
-      body: await response.text(),
-      headers: [...response.headers.entries()],
+      body,
+      etag,
+      headers: [...headers.entries()],
       status: response.status,
       statusText: response.statusText,
     }
+  }).catch((err) => {
+    if (err === nonCacheable) return null
+    throw err
   })
-  return new Response(snapshot.body, {
+
+  if (!snapshot) {
+    if (nonCacheable && extraVary) {
+      const resp = nonCacheable as Response
+      const headers = new Headers(resp.headers)
+      headers.set('Vary', mergeVary(headers.get('vary'), extraVary))
+      return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers })
+    }
+    return nonCacheable!
+  }
+
+  if (req && etagMatches(req.headers.get('if-none-match'), snapshot.etag)) {
+    return new Response(null, { status: 304, headers: snapshot.headers })
+  }
+  return new Response(req?.method === 'HEAD' ? null : snapshot.body, {
     headers: snapshot.headers,
     status: snapshot.status,
     statusText: snapshot.statusText,
@@ -513,6 +553,7 @@ interface GitHubActionsStatus {
 }
 
 let _githubActionsCache: { at: number, data: GitHubActionsStatus } | null = null
+let _githubActionsInflight: Promise<GitHubActionsStatus> | null = null
 const GITHUB_ACTIONS_TTL_MS = 30_000
 
 function githubActionsFromBuildEvents(repository: string): GitHubActionsStatus | null {
@@ -575,83 +616,97 @@ async function getGitHubActionsStatus(): Promise<GitHubActionsStatus> {
   const now = Date.now()
   if (_githubActionsCache && now - _githubActionsCache.at < GITHUB_ACTIONS_TTL_MS)
     return _githubActionsCache.data
+  if (_githubActionsInflight)
+    return _githubActionsInflight
 
-  const repository = process.env.GITHUB_REPOSITORY || process.env.PANTRY_GITHUB_REPOSITORY || 'pantry-pm/pantry'
-  const data: GitHubActionsStatus = {
-    repository,
-    running: 0,
-    queued: 0,
-    recent: [],
-    generatedAt: new Date(now).toISOString(),
-  }
-  let apiRecent: GitHubActionRun[] = []
-  let apiError: string | undefined
-  try {
-    const token = process.env.GITHUB_TOKEN || process.env.PAT_TOKEN || process.env.GH_TOKEN
-    const headers: Record<string, string> = {
-      'Accept': 'application/vnd.github+json',
-      'User-Agent': 'pantry-registry-build-status',
-      'X-GitHub-Api-Version': '2022-11-28',
+  const task = (async (): Promise<GitHubActionsStatus> => {
+    const repository = process.env.GITHUB_REPOSITORY || process.env.PANTRY_GITHUB_REPOSITORY || 'pantry-pm/pantry'
+    const data: GitHubActionsStatus = {
+      repository,
+      running: 0,
+      queued: 0,
+      recent: [],
+      generatedAt: new Date(now).toISOString(),
     }
-    if (token)
-      headers.Authorization = `Bearer ${token}`
-    const res = await fetch(`https://api.github.com/repos/${repository}/actions/runs?branch=main&per_page=12`, { headers })
-    if (!res.ok)
-      throw new Error(`GitHub API ${res.status}`)
-    const json = await res.json() as any
-    const runs = Array.isArray(json.workflow_runs) ? json.workflow_runs : []
-    apiRecent = runs.map((run: any) => ({
-      id: Number(run.id || 0),
-      name: String(run.name || ''),
-      displayTitle: String(run.display_title || run.name || ''),
-      status: String(run.status || ''),
-      conclusion: run.conclusion == null ? null : String(run.conclusion),
-      headSha: String(run.head_sha || ''),
-      createdAt: String(run.created_at || ''),
-      htmlUrl: String(run.html_url || ''),
-    })).filter((run: GitHubActionRun) => run.id && run.status)
-    data.queued = apiRecent.filter(run => run.status === 'queued' || run.status === 'waiting' || run.status === 'requested').length
-  }
-  catch (err) {
-    apiError = (err as Error).message
-  }
+    let apiRecent: GitHubActionRun[] = []
+    let apiError: string | undefined
+    try {
+      const token = process.env.GITHUB_TOKEN || process.env.PAT_TOKEN || process.env.GH_TOKEN
+      const headers: Record<string, string> = {
+        'Accept': 'application/vnd.github+json',
+        'User-Agent': 'pantry-registry-build-status',
+        'X-GitHub-Api-Version': '2022-11-28',
+      }
+      if (token)
+        headers.Authorization = `Bearer ${token}`
+      const res = await fetch(`https://api.github.com/repos/${repository}/actions/runs?branch=main&per_page=12`, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
+        throw new Error(`GitHub API ${res.status}`)
+      }
+      const json = await res.json() as any
+      const runs = Array.isArray(json.workflow_runs) ? json.workflow_runs : []
+      apiRecent = runs.map((run: any) => ({
+        id: Number(run.id || 0),
+        name: String(run.name || ''),
+        displayTitle: String(run.display_title || run.name || ''),
+        status: String(run.status || ''),
+        conclusion: run.conclusion == null ? null : String(run.conclusion),
+        headSha: String(run.head_sha || ''),
+        createdAt: String(run.created_at || ''),
+        htmlUrl: String(run.html_url || ''),
+      })).filter((run: GitHubActionRun) => run.id && run.status)
+      data.queued = apiRecent.filter(run => run.status === 'queued' || run.status === 'waiting' || run.status === 'requested').length
+    }
+    catch (err) {
+      apiError = (err as Error).message
+    }
 
-  // Always FOLD IN runs derived from live build events. The registry box has no
-  // GITHUB_TOKEN, so the unauthenticated API (60 req/hr) is frequently rate-limited
-  // and returns nothing — which used to show "GitHub Actions: 0" even while github
-  // runners were actively reporting builds. Merging the build-event signal keeps the
-  // running count accurate regardless of the API; an in_progress status from either
-  // source wins.
-  const merged = new Map<number, GitHubActionRun>()
-  for (const run of [...apiRecent, ...(githubActionsFromBuildEvents(repository)?.recent || [])]) {
-    const prev = merged.get(run.id)
-    if (!prev || (prev.status !== 'in_progress' && run.status === 'in_progress'))
-      merged.set(run.id, run)
+    const merged = new Map<number, GitHubActionRun>()
+    for (const run of [...apiRecent, ...(githubActionsFromBuildEvents(repository)?.recent || [])]) {
+      const prev = merged.get(run.id)
+      if (!prev || (prev.status !== 'in_progress' && run.status === 'in_progress'))
+        merged.set(run.id, run)
+    }
+    data.recent = [...merged.values()]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 12)
+    data.running = data.recent.filter(run => run.status === 'in_progress').length
+    if (apiError && data.recent.length === 0)
+      data.error = apiError
+    _githubActionsCache = { at: Date.now(), data }
+    return data
+  })()
+
+  _githubActionsInflight = task
+  try {
+    return await task
   }
-  data.recent = [...merged.values()]
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, 12)
-  data.running = data.recent.filter(run => run.status === 'in_progress').length
-  if (apiError && data.recent.length === 0)
-    data.error = apiError
-  _githubActionsCache = { at: now, data }
-  return data
+  finally {
+    if (_githubActionsInflight === task)
+      _githubActionsInflight = null
+  }
 }
 
 // The /packages dashboard shell is identical for every visitor (data is loaded
 // client-side via /api/*), but stx render + crosswind CSS injection costs ~4s.
-// Render it once and serve the cached HTML; a deploy restarts the process and
-// clears this.
-let _packagesPageHtml: string | null = null
+// Coalesce concurrent cold-start renders and serve the cached HTML.
+let _packagesPageHtmlPromise: Promise<string> | null = null
 async function renderPackagesPage(): Promise<string> {
-  if (_packagesPageHtml === null) {
-    _packagesPageHtml = await renderSitePage('packages.stx', {
+  if (!_packagesPageHtmlPromise) {
+    _packagesPageHtmlPromise = renderSitePage('packages.stx', {
       title: 'Packages & Builds',
       metaDescription: 'Browse every pantry package, see per-platform build coverage and live build activity, and trigger rebuilds.',
       canonicalUrl: 'https://pantry.dev/packages',
+    }).catch((err) => {
+      _packagesPageHtmlPromise = null
+      throw err
     })
   }
-  return _packagesPageHtml
+  return _packagesPageHtmlPromise
 }
 
 export function createHandler(
@@ -762,13 +817,23 @@ export function createHandler(
       const ua = req.headers.get('user-agent') || ''
       const isCLI = /^(curl|wget|httpie|fetch|libfetch|powershell)/i.test(ua) || !ua
 
-      if (isCLI && (path === '/' || path === '')) {
+      if (isCLI && (path === '/' || path === '') && (req.method === 'GET' || req.method === 'HEAD')) {
         try {
           const script = await Bun.file(resolve(__dirname, '../../../public/install.sh')).text()
-          return new Response(script, { headers: { 'Content-Type': 'text/plain; charset=utf-8' } })
+          const etag = weakEtag(script)
+          const headers = {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+            'Vary': 'User-Agent',
+            'ETag': etag,
+            'Content-Length': String(Buffer.byteLength(script)),
+          }
+          if (etagMatches(req.headers.get('if-none-match'), etag))
+            return new Response(null, { status: 304, headers })
+          return new Response(req.method === 'HEAD' ? null : script, { headers })
         }
         catch {
-          return new Response('Install script not found', { status: 404 })
+          return new Response('Install script not found', { status: 404, headers: { Vary: 'User-Agent' } })
         }
       }
 
@@ -839,9 +904,9 @@ export function createHandler(
       // Build dashboard API (/packages page)
       // ================================================================
       // Full package table: per-platform coverage + live building state.
-      if (path === '/api/packages' && req.method === 'GET') {
+      if (path === '/api/packages' && (req.method === 'GET' || req.method === 'HEAD')) {
         const data = await (await getReadyBuildStatus()).getPackages()
-        return Response.json(data, { headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=15' } })
+        return jsonCachedResponse(req, data, { ...corsHeaders, 'Cache-Control': 'public, max-age=15' })
       }
       // Live build status: what's building now, recent outcomes, rebuild queue.
       // Aggregate only — no per-client breakdown — so this is
@@ -1015,8 +1080,8 @@ export function createHandler(
       }
       // Recent build-log lines for one package (the expandable per-row log panel).
       if (path.startsWith('/api/build-logs/') && req.method === 'GET') {
-        const domain = decodeURIComponent(path.slice('/api/build-logs/'.length))
-        if (!/^[a-zA-Z0-9._/-]{1,128}$/.test(domain))
+        const domain = safeDecodeUriComponent(path.slice('/api/build-logs/'.length))
+        if (!domain || !/^[a-zA-Z0-9._/-]{1,128}$/.test(domain))
           return Response.json({ error: 'valid domain required' }, { status: 400, headers: corsHeaders })
         return Response.json({ domain, logs: (await getReadyBuildStatus()).getLogs(domain) }, { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } })
       }
@@ -1118,17 +1183,20 @@ export function createHandler(
       }
 
       if (path === '/catalog' && (req.method === 'GET' || req.method === 'HEAD')) {
-        const headers = {
+        const useGzip = req.method !== 'HEAD' && acceptsGzip(req.headers.get('accept-encoding'))
+        const headers: Record<string, string> = {
           ...corsHeaders,
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'public, max-age=3600',
+          'Vary': 'Accept-Encoding',
           'ETag': CATALOG_ETAG,
-          'Content-Length': CATALOG_BYTE_LENGTH,
+          'Content-Length': useGzip ? CATALOG_GZIP_BYTE_LENGTH : CATALOG_BYTE_LENGTH,
+          ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}),
         }
         if (etagMatches(req.headers.get('if-none-match'), CATALOG_ETAG)) {
           return new Response(null, { status: 304, headers })
         }
-        return new Response(req.method === 'HEAD' ? null : CATALOG_JSON, { headers })
+        return new Response(req.method === 'HEAD' ? null : (useGzip ? CATALOG_GZIP : CATALOG_JSON), { headers })
       }
 
       // Desktop apps listing — returns all desktop apps with live version info from S3
@@ -1233,19 +1301,20 @@ export function createHandler(
       }
 
       // Search — serve HTML for browsers, JSON for API clients / instant search
-      if (path === '/search' && req.method === 'GET') {
+      if (path === '/search' && (req.method === 'GET' || req.method === 'HEAD')) {
         const accept = req.headers.get('accept') || ''
         const format = url.searchParams.get('format')
         // Serve JSON if format=json (instant search) or Accept: application/json (API clients)
         const wantsJson = format === 'json' || (accept.includes('application/json') && !accept.includes('text/html'))
         if (wantsJson) {
           const query = (url.searchParams.get('q') || '').slice(0, 256)
-          const limit = Number.parseInt(url.searchParams.get('limit') || '20', 10)
+          const rawLimit = Number.parseInt(url.searchParams.get('limit') || '20', 10)
+          const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(rawLimit, 50)) : 20
           // Private packages appear only for callers who may read them, and a
           // response that includes one is never shared through a cache.
           const canSee = packageFilterFor(req, registry)
           let includesPrivate = false
-          const results = await registry.search(query, Math.min(limit, 50), async (result) => {
+          const results = await registry.search(query, limit, async (result) => {
             if (await canSee(result.name)) {
               includesPrivate = true
               return result
@@ -1254,7 +1323,10 @@ export function createHandler(
             const listing = await storefrontListing(registry, result.name).catch(() => null)
             return listing ? storefrontSearchResult(listing, baseUrl) : null
           })
-          return Response.json({ results }, { headers: includesPrivate ? { ...corsHeaders, ...PRIVATE_CACHE_HEADERS } : corsHeaders })
+          const headers = includesPrivate
+            ? { ...corsHeaders, ...PRIVATE_CACHE_HEADERS, Vary: mergeVary(PRIVATE_CACHE_HEADERS.Vary, 'Accept') }
+            : { ...corsHeaders, Vary: 'Accept' }
+          return Response.json({ results }, { headers })
         }
         // Default to HTML for browsers
         const q = (url.searchParams.get('q') || '').slice(0, 256)
@@ -1267,7 +1339,7 @@ export function createHandler(
         const page = Math.min(Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1), 10000)
         const cacheKey = `search:${JSON.stringify([q, sort, view, type, page])}`
         return cachedPublicResponse(cacheKey, () =>
-          handleSiteSearch(q, registry, binaryStorage, analyticsStorage, sort, view, type, zigPackageStorage, page, phpPackageStorage, baseUrl))
+          handleSiteSearch(q, registry, binaryStorage, analyticsStorage, sort, view, type, zigPackageStorage, page, phpPackageStorage, baseUrl), req, 'Accept')
       }
 
       // Publish
@@ -1337,18 +1409,20 @@ export function createHandler(
       // Short URL for commit packages (pkg-pr-new style)
       // GET /pickier@abc1234 -> serve tarball (exact match)
       // GET /@craft-native/craft@abc1234 -> serve tarball (scoped)
-      // GET /craft@abc1234 -> serve tarball (alias: matches *-craft/ or craft/)
+      // GET/HEAD /craft@abc1234 -> serve tarball (alias: matches *-craft/ or craft/)
       const shortCommitMatch = path.match(/^\/(@[^/]+\/[^@]+|[^@/][^@]*)@([a-f0-9]{7,40})$/)
-      if (shortCommitMatch && req.method === 'GET') {
-        const pkgName = decodeURIComponent(shortCommitMatch[1])
-        if (pkgName.includes('..') || /[\x00-\x1f]/.test(pkgName)) {
+      if (shortCommitMatch && (req.method === 'GET' || req.method === 'HEAD')) {
+        const pkgName = safeDecodeUriComponent(shortCommitMatch[1])
+        if (!pkgName || pkgName.includes('..') || /[\x00-\x1f]/.test(pkgName)) {
           return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
         }
         const sha = shortCommitMatch[2]
         const safeName = pkgName.replaceAll('@', '').replaceAll('/', '-').replaceAll('..', '')
         // Commit snapshots of a private package are as private as its releases.
-        if (deniesContents(await packageExposure(req, registry, pkgName)))
+        const initialExposure = await packageExposure(req, registry, pkgName)
+        if (deniesContents(initialExposure))
           return Response.json({ error: 'Commit package not found' }, { status: 404, headers: corsHeaders })
+        let resolvedExposure = initialExposure
 
         // Strategy: list S3 objects under commits/{sha} prefix and find a matching package.
         // This handles full SHA, short SHA, exact names, and aliases (e.g., "craft" -> "craft-native-craft").
@@ -1387,28 +1461,40 @@ export function createHandler(
                     return false
                   }
                 })
-              if (!owner || !deniesContents(await packageExposure(req, registry, owner.name)))
+              const ownerExposure = owner ? await packageExposure(req, registry, owner.name) : 'public'
+              if (!owner || !deniesContents(ownerExposure)) {
+                if (ownerExposure === 'private') resolvedExposure = 'private'
                 tarball = await registry.tarball.download(matchKey)
+              }
             }
           }
         }
         catch { /* fall through to 404 */ }
 
         if (tarball) {
-          analyticsStorage.trackDownload({
-            packageName: pkgName,
-            version: sha.slice(0, 7),
-            timestamp: new Date().toISOString(),
-            userAgent: req.headers.get('user-agent') || undefined,
-          }).catch(err => console.warn('Analytics tracking failed:', err))
-          return new Response(tarball, {
-            headers: {
-              ...corsHeaders,
-              'Content-Type': 'application/gzip',
-              'Content-Length': String(tarball.byteLength),
-              'Content-Disposition': `attachment; filename="${safeName}-${sha.slice(0, 7)}.tgz"`,
-            },
-          })
+          const isHead = req.method === 'HEAD'
+          const etag = strongEtag(tarball)
+          const headers: Record<string, string> = {
+            ...corsHeaders,
+            'Content-Type': 'application/gzip',
+            'Content-Length': String(tarball.byteLength),
+            'Content-Disposition': `attachment; filename="${safeName}-${sha.slice(0, 7)}.tgz"`,
+            'ETag': etag,
+            ...(resolvedExposure === 'private'
+              ? PRIVATE_CACHE_HEADERS
+              : { 'Cache-Control': 'public, max-age=31536000, immutable' }),
+          }
+          if (etagMatches(req.headers.get('if-none-match'), etag))
+            return new Response(null, { status: 304, headers })
+          if (!isHead) {
+            analyticsStorage.trackDownload({
+              packageName: pkgName,
+              version: sha.slice(0, 7),
+              timestamp: new Date().toISOString(),
+              userAgent: req.headers.get('user-agent') || undefined,
+            }).catch(err => console.warn('Analytics tracking failed:', err))
+          }
+          return new Response(isHead ? null : tarball, { headers })
         }
         return Response.json({ error: 'Commit package not found' }, { status: 404, headers: corsHeaders })
       }
@@ -1420,18 +1506,22 @@ export function createHandler(
 
       // GET /commits/{sha} - List all packages for a commit
       // GET /commits/{sha}/{name} - Get commit package metadata
-      // GET /commits/{sha}/{name}/tarball - Download commit tarball
+      // GET/HEAD /commits/{sha}/{name}/tarball - Download commit tarball
       const commitMatch = path.match(/^\/commits\/([a-f0-9]+)(?:\/((?:@[^/]+\/[^/]+)|(?:[^@/][^/]*)))?(?:\/(tarball))?$/)
-      if (commitMatch && req.method === 'GET') {
+      if (commitMatch && (req.method === 'GET' || req.method === 'HEAD')) {
         const sha = commitMatch[1]
-        const packageName = commitMatch[2] ? decodeURIComponent(commitMatch[2]) : undefined
+        const decodedCommitPkg = commitMatch[2] ? safeDecodeUriComponent(commitMatch[2]) : undefined
+        if (commitMatch[2] && !decodedCommitPkg)
+          return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
+        const packageName = decodedCommitPkg || undefined
         const action = commitMatch[3]
 
         // Commit snapshots of a private package are as private as its releases.
-        if (packageName && deniesContents(await packageExposure(req, registry, packageName)))
+        const commitExposure = packageName ? await packageExposure(req, registry, packageName) : 'public'
+        if (packageName && deniesContents(commitExposure))
           return Response.json({ error: 'Commit package not found' }, { status: 404, headers: corsHeaders })
 
-        // GET /commits/{sha}/{name}/tarball
+        // GET/HEAD /commits/{sha}/{name}/tarball
         if (packageName && action === 'tarball') {
           const tarball = await registry.downloadCommitTarball(sha, packageName)
           if (!tarball) {
@@ -1440,22 +1530,30 @@ export function createHandler(
               { status: 404, headers: corsHeaders },
             )
           }
-          // Track commit tarball download
-          analyticsStorage.trackDownload({
-            packageName,
-            version: sha.slice(0, 7),
-            timestamp: new Date().toISOString(),
-            userAgent: req.headers.get('user-agent') || undefined,
-          }).catch(err => console.warn('Analytics tracking failed:', err))
+          const isHead = req.method === 'HEAD'
+          const etag = strongEtag(tarball)
           const safeName = packageName.replaceAll('@', '').replaceAll('/', '-').replaceAll('..', '')
-          return new Response(tarball, {
-            headers: {
-              ...corsHeaders,
-              'Content-Type': 'application/gzip',
-              'Content-Length': String(tarball.byteLength),
-              'Content-Disposition': `attachment; filename="${safeName}-${sha.slice(0, 7)}.tgz"`,
-            },
-          })
+          const headers: Record<string, string> = {
+            ...corsHeaders,
+            'Content-Type': 'application/gzip',
+            'Content-Length': String(tarball.byteLength),
+            'Content-Disposition': `attachment; filename="${safeName}-${sha.slice(0, 7)}.tgz"`,
+            'ETag': etag,
+            ...(commitExposure === 'private'
+              ? PRIVATE_CACHE_HEADERS
+              : { 'Cache-Control': 'public, max-age=31536000, immutable' }),
+          }
+          if (etagMatches(req.headers.get('if-none-match'), etag))
+            return new Response(null, { status: 304, headers })
+          if (!isHead) {
+            analyticsStorage.trackDownload({
+              packageName,
+              version: sha.slice(0, 7),
+              timestamp: new Date().toISOString(),
+              userAgent: req.headers.get('user-agent') || undefined,
+            }).catch(err => console.warn('Analytics tracking failed:', err))
+          }
+          return new Response(isHead ? null : tarball, { headers })
         }
 
         // GET /commits/{sha}/{name}
@@ -1467,16 +1565,26 @@ export function createHandler(
               { status: 404, headers: corsHeaders },
             )
           }
-          return Response.json(publish, { headers: corsHeaders })
+          return Response.json(publish, {
+            headers: commitExposure === 'private' ? { ...corsHeaders, ...PRIVATE_CACHE_HEADERS } : corsHeaders,
+          })
         }
 
         // GET /commits/{sha}
         if (!packageName) {
           const summary = await registry.getCommitPackages(sha)
+          let includesPrivate = false
           if (summary) {
             const canSee = packageFilterFor(req, registry)
-            const flags = await Promise.all(summary.packages.map(p => canSee(p.name)))
-            summary.packages = summary.packages.filter((_, i) => flags[i])
+            const exposures = await Promise.all(summary.packages.map(async (p) => {
+              const allowed = await canSee(p.name)
+              if (allowed) {
+                const exp = await packageExposure(req, registry, p.name)
+                if (exp === 'private') includesPrivate = true
+              }
+              return allowed
+            }))
+            summary.packages = summary.packages.filter((_, i) => exposures[i])
           }
           if (!summary || summary.packages.length === 0) {
             return Response.json(
@@ -1484,7 +1592,9 @@ export function createHandler(
               { status: 404, headers: corsHeaders },
             )
           }
-          return Response.json(summary, { headers: corsHeaders })
+          return Response.json(summary, {
+            headers: includesPrivate ? { ...corsHeaders, ...PRIVATE_CACHE_HEADERS } : corsHeaders,
+          })
         }
       }
 
@@ -1800,7 +1910,7 @@ export function createHandler(
 <p>You now have access to <strong>${safePackageName}</strong>.</p>
 <p>Run <code>pantry install ${safePackageName}</code> to install it.</p>
 </body></html>`
-          return htmlResponse(html)
+          return htmlResponse(html, 200, { 'Cache-Control': 'private, no-store' })
         }
 
         // GET/HEAD /packages/{name}/{version}/tarball
@@ -1938,9 +2048,9 @@ export function createHandler(
       // Site routes — public pantry.dev pages
       // ================================================================
 
-      // Homepage
+      // Homepage (Vary: User-Agent so shared caches never serve HTML to curl/wget)
       if (path === '/' || path === '') {
-        return cachedPublicResponse('home', () => handleSiteHome(binaryStorage, analyticsStorage, zigPackageStorage, registry))
+        return cachedPublicResponse('home', () => handleSiteHome(binaryStorage, analyticsStorage, zigPackageStorage, registry), req, 'User-Agent')
       }
 
       // Package detail page
@@ -2041,7 +2151,7 @@ export function createHandler(
       if (path.startsWith('/api/badge/') && req.method === 'GET') {
         const badgeParts = path.replace('/api/badge/', '').split('/')
         const badgeType = badgeParts[0]
-        const badgePkg = decodeURIComponent(badgeParts.slice(1).join('/'))
+        const badgePkg = safeDecodeUriComponent(badgeParts.slice(1).join('/'))
         if (!badgePkg) return Response.json({ error: 'Missing package name' }, { status: 400 })
         // A badge for a private package reads exactly like one for a package
         // that doesn't exist — the README it would sit in may be public.
@@ -2090,7 +2200,7 @@ export function createHandler(
     if (drainingAdmission && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       return Promise.resolve(Response.json({ error: 'Registry is draining active publication work', code: 'REGISTRY_DRAINING', retryable: true, retryAfterSeconds: 30 }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Retry-After': '30' } }))
     }
-    const result = dispatch(req, !drainingAdmission)
+    const result = dispatch(req, !drainingAdmission).then(res => compressResponse(req, res))
     active.add(result)
     void result.finally(() => active.delete(result)).catch(() => {})
     return result
@@ -2257,11 +2367,24 @@ export function createServer(
  * A download timeline with nothing in it, shaped exactly like the one analytics
  * returns for a package it has never seen.
  */
+function clampTimelineDays(raw: string | null): number {
+  const parsed = Number.parseInt(raw || '30', 10)
+  if (!Number.isFinite(parsed)) return 30
+  return Math.max(1, Math.min(parsed, 365))
+}
+
+function clampListLimit(raw: string | null, fallback: number, max: number): number {
+  const parsed = Number.parseInt(raw || String(fallback), 10)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.max(1, Math.min(parsed, max))
+}
+
 function emptyTimeline(days: number): Array<{ date: string, count: number }> {
+  const safeDays = Math.max(1, Math.min(Number.isFinite(days) ? Math.floor(days) : 30, 365))
   const timeline: Array<{ date: string, count: number }> = []
-  const now = new Date()
-  for (let i = days - 1; i >= 0; i--)
-    timeline.push({ date: new Date(now.getTime() - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0], count: 0 })
+  const now = Date.now()
+  for (let i = safeDays - 1; i >= 0; i--)
+    timeline.push({ date: new Date(now - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0], count: 0 })
   return timeline
 }
 
@@ -2299,17 +2422,18 @@ async function handleAnalytics(
 
   // GET /analytics/top
   if (path === 'top' || !path) {
-    const limit = Math.min(Number.parseInt(url.searchParams.get('limit') || '10', 10), 100)
+    const limit = clampListLimit(url.searchParams.get('limit'), 10, 100)
     // A public ranking: private packages never appear in it.
     const ranked = await analytics.getTopPackages(Math.min(limit + 20, 120))
-    const packages = (await withoutPrivatePackages(registry, ranked)).slice(0, Math.max(limit, 0))
+    const packages = (await withoutPrivatePackages(registry, ranked)).slice(0, limit)
     return Response.json({ packages }, { headers: corsHeaders })
   }
 
   // GET /analytics/{name}/requested-versions
   if (path.endsWith('/requested-versions')) {
-    const packageName = decodeURIComponent(path.replace('/requested-versions', ''))
-    const limit = Math.min(Number.parseInt(url.searchParams.get('limit') || '20', 10), 100)
+    const packageName = safeDecodeUriComponent(path.replace('/requested-versions', ''))
+    if (!packageName) return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
+    const limit = clampListLimit(url.searchParams.get('limit'), 20, 100)
     // Not hidden: a private package only ever records the misses of callers who
     // couldn't see it — the same requests a never-published name would show.
     const requests = await analytics.getMissingVersionRequests(packageName, limit)
@@ -2318,15 +2442,17 @@ async function handleAnalytics(
 
   // GET /analytics/{name}/timeline
   if (path.endsWith('/timeline')) {
-    const packageName = decodeURIComponent(path.replace('/timeline', ''))
-    const days = Number.parseInt(url.searchParams.get('days') || '30', 10)
+    const packageName = safeDecodeUriComponent(path.replace('/timeline', ''))
+    if (!packageName) return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
+    const days = clampTimelineDays(url.searchParams.get('days'))
     const exposure = await exposureOf(packageName)
     const timeline = deniesContents(exposure) ? emptyTimeline(days) : await analytics.getDownloadTimeline(packageName, days)
     return Response.json({ packageName, timeline }, { headers: headersFor(exposure) })
   }
 
   // GET /analytics/{name}
-  const packageName = decodeURIComponent(path)
+  const packageName = safeDecodeUriComponent(path)
+  if (!packageName) return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
   const exposure = await exposureOf(packageName)
   const stats = deniesContents(exposure) ? null : await analytics.getPackageStats(packageName)
 
@@ -2790,7 +2916,11 @@ const upstreamPackuments = new UpstreamPackuments(async (name) => {
     headers: { accept: 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8' },
     signal: AbortSignal.timeout(30_000),
   })
-  return response.ok ? await response.json() as UpstreamPackument : null
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    return null
+  }
+  return await response.json() as UpstreamPackument
 })
 
 async function packageExposure(
@@ -3198,7 +3328,8 @@ async function handleSubscriptionRoutes(
 
     const removeMatch = path.match(/^\/account\/team\/members\/(.+)$/)
     if (removeMatch && req.method === 'DELETE') {
-      const target = decodeURIComponent(removeMatch[1])
+      const target = safeDecodeUriComponent(removeMatch[1])
+      if (!target) return Response.json({ error: 'Invalid member identifier' }, { status: 400, headers: corsHeaders })
       const members = await auth.removeTeamMember(user.email, target)
       return Response.json({ members, seats: def.seats, seatsUsed: members.length + 1 }, { headers: corsHeaders })
     }
@@ -3352,10 +3483,14 @@ async function handleEnterpriseRoutes(
     const gate = await requirePaidOrg(req, 'Build insurance', corsHeaders)
     if (gate instanceof Response) return gate
 
+    const mirrorName = safeDecodeUriComponent(mirrorTarball[1])
+    const mirrorVersion = safeDecodeUriComponent(mirrorTarball[2])
+    if (!mirrorName || !mirrorVersion)
+      return Response.json({ error: 'Invalid package name or version' }, { status: 400, headers: corsHeaders })
     const found = await mirrorStore(registry).fetchArtifact(
       gate.org,
-      decodeURIComponent(mirrorTarball[1]),
-      decodeURIComponent(mirrorTarball[2]),
+      mirrorName,
+      mirrorVersion,
     )
     if (!found) {
       return Response.json({ error: 'Not in your mirror' }, { status: 404, headers: corsHeaders })
@@ -4827,7 +4962,8 @@ async function handleAuthRoutes(
       return Response.json({ error: 'Session expired' }, { status: 401, headers: corsHeaders })
     }
 
-    const tokenId = decodeURIComponent(tokenDeleteMatch[1])
+    const tokenId = safeDecodeUriComponent(tokenDeleteMatch[1])
+    if (!tokenId) return Response.json({ error: 'Invalid token ID' }, { status: 400, headers: corsHeaders })
     await auth.deleteApiToken(user.email, tokenId)
     return Response.json({ success: true }, { headers: corsHeaders })
   }
@@ -5042,7 +5178,8 @@ async function handlePublisherApi(
   // into the package name.
   const paywallMatch = path.match(/^\/publisher\/api\/packages\/(.+)\/paywall$/)
   if (paywallMatch) {
-    const name = decodeURIComponent(paywallMatch[1])
+    const name = safeDecodeUriComponent(paywallMatch[1])
+    if (!name) return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
     const record = await registry.getPublisherPackageRecord(name)
     if (!record || !(await canManagePackage(record, user))) {
       return Response.json({ error: 'Package not found or access denied' }, { status: 403, headers: corsHeaders })
@@ -5108,7 +5245,8 @@ async function handlePublisherApi(
 
   const pkgMatch = path.match(/^\/publisher\/api\/packages\/(.+)$/)
   if (pkgMatch) {
-    const name = decodeURIComponent(pkgMatch[1])
+    const name = safeDecodeUriComponent(pkgMatch[1])
+    if (!name) return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
 
     if (req.method === 'GET') {
       const record = await registry.getPublisherPackageRecord(name)
@@ -5237,16 +5375,19 @@ async function handlePublisherSite(
         metaDescription: 'Manage your published packages on pantry.dev',
         canonicalUrl: 'https://pantry.dev/publisher',
       })
-      return htmlResponse(html)
+      return htmlResponse(html, 200, { 'Cache-Control': 'private, no-store' })
     }
 
     const pkgMatch = path.match(/^\/publisher\/package\/(.+)$/)
     if (pkgMatch) {
+      const decodedName = safeDecodeUriComponent(pkgMatch[1])
+      if (!decodedName)
+        return htmlResponse('Invalid package name', 400, { 'Cache-Control': 'private, no-store' })
       const html = await renderSitePage('publisher/package.stx', {
         title: 'Package settings',
-        canonicalUrl: `https://pantry.dev/publisher/package/${encodeURIComponent(decodeURIComponent(pkgMatch[1]))}`,
+        canonicalUrl: `https://pantry.dev/publisher/package/${encodeURIComponent(decodedName)}`,
       })
-      return htmlResponse(html)
+      return htmlResponse(html, 200, { 'Cache-Control': 'private, no-store' })
     }
   }
   return null
@@ -6729,7 +6870,8 @@ async function handleDashboard(
   }
 
   if (path.startsWith('/dashboard/api/package/')) {
-    const packageName = decodeURIComponent(path.replace('/dashboard/api/package/', ''))
+    const packageName = safeDecodeUriComponent(path.replace('/dashboard/api/package/', ''))
+    if (!packageName) return Response.json({ error: 'Invalid package name' }, { status: 400, headers: noCacheHeaders })
     const [stats, timeline] = await Promise.all([
       analytics.getPackageStats(packageName),
       analytics.getDownloadTimeline(packageName, 30),
@@ -6739,7 +6881,8 @@ async function handleDashboard(
 
   // Package detail page
   if (path.startsWith('/dashboard/package/')) {
-    const rawPackageName = decodeURIComponent(path.replace('/dashboard/package/', ''))
+    const rawPackageName = safeDecodeUriComponent(path.replace('/dashboard/package/', ''))
+    if (!rawPackageName) return new Response('Invalid package name', { status: 400, headers: htmlHeaders })
     const packageName = escapeHtml(rawPackageName)
     const [stats, timeline] = await Promise.all([
       analytics.getPackageStats(rawPackageName),
@@ -6844,14 +6987,15 @@ async function handleDashboard(
 // ============================================================================
 
 async function fetchPackageMetadata(domain: string, storage?: BinaryStorage): Promise<any> {
+  if (!isBinaryDomain(domain)) return null
   try {
-    const store: BinaryStorage = storage || (() => {
+    const store: BinaryStorage = storage || _defaultBinaryStorage || (() => {
       const s3Bucket = process.env.S3_BUCKET || 'pantry-registry'
       const s3 = createS3Client(resolveStorageProvider())
-      return { getObject: (key: string) => s3.getObjectBuffer(s3Bucket, key) }
+      _defaultBinaryStorage = { getObject: (key: string) => s3.getObjectBuffer(s3Bucket, key) }
+      return _defaultBinaryStorage
     })()
-    const buffer = await store.getObject(`binaries/${domain}/metadata.json`)
-    return JSON.parse(Buffer.from(buffer).toString('utf-8'))
+    return await loadBinaryMetadata(store, domain, !storage)
   }
   catch { return null }
 }
@@ -7652,30 +7796,28 @@ async function handleSiteStats(
   const totalDownloads30 = topPkgs.reduce((sum, p) => sum + p.downloads, 0)
   const totalDownloads90 = (installAnalytics90 as any)?.total_count || totalDownloads30
 
-  // Generate sparklines for each top package
-  const topPackages = await Promise.all(
+  // Generate sparklines for each top package and reuse the first 15 timelines
+  // for the global chart instead of fetching them a second time.
+  const topWithTimelines = await Promise.all(
     topPkgs.map(async (pkg, i) => {
       const timeline = await analyticsStorage.getDownloadTimeline(pkg.name, 30).catch(() => [])
       const sparkData = (timeline || []).map((d: any) => d.count || 0)
       const sparkline = generateSparkline(sparkData, 80, 24)
       return {
-        ...pkg,
-        rank: i + 1,
-        formattedDownloads: chartFormatCount(pkg.downloads),
-        sharePct: totalDownloads30 > 0 ? ((pkg.downloads / totalDownloads30) * 100).toFixed(1) : '0',
-        sparklinePath: sparkline.path,
-        sparklineAreaPath: sparkline.areaPath,
+        timeline: timeline || [],
+        row: {
+          ...pkg,
+          rank: i + 1,
+          formattedDownloads: chartFormatCount(pkg.downloads),
+          sharePct: totalDownloads30 > 0 ? ((pkg.downloads / totalDownloads30) * 100).toFixed(1) : '0',
+          sparklinePath: sparkline.path,
+          sparklineAreaPath: sparkline.areaPath,
+        },
       }
     }),
   )
-
-  // Build aggregate timeline for global chart
-  const allTimelines = await Promise.all(
-    topPkgs.slice(0, 15).map(async (pkg) => {
-      const tl = await analyticsStorage.getDownloadTimeline(pkg.name, 30).catch(() => [])
-      return tl || []
-    }),
-  )
+  const topPackages = topWithTimelines.map(item => item.row)
+  const allTimelines = topWithTimelines.slice(0, 15).map(item => item.timeline)
 
   // Aggregate by date
   const dateMap = new Map<string, number>()
@@ -7779,36 +7921,48 @@ async function handleBadge(
   })
 }
 
-/** Lazily built set of doc page paths for link rewriting (TTL-based to allow updates) */
+/** Lazily built set of doc page paths for link rewriting (TTL + in-flight coalescing) */
 let docsPageCache: Set<string> | null = null
 let docsPageCacheAt = 0
+let docsPageInflight: Promise<Set<string>> | null = null
 const DOCS_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+const _docsHtmlCache = new BoundedAsyncCache<string, { html: string, etag: string }>(256, DOCS_CACHE_TTL_MS)
 
 async function getDocsPages(docsDir: string): Promise<Set<string>> {
   if (docsPageCache && Date.now() - docsPageCacheAt < DOCS_CACHE_TTL_MS) return docsPageCache
-  const pages = new Set<string>(['/'])
-  const { readdir } = await import('node:fs/promises')
+  if (docsPageInflight) return docsPageInflight
+  const task = (async () => {
+    const pages = new Set<string>(['/'])
+    const { readdir } = await import('node:fs/promises')
 
-  async function scan(dir: string, prefix: string) {
-    try {
-      const entries = await readdir(dir, { withFileTypes: true })
-      for (const entry of entries) {
-        if (entry.isFile() && entry.name.endsWith('.html') && entry.name !== '404.html') {
-          const name = entry.name.replace('.html', '')
-          pages.add(name === 'index' ? prefix || '/' : `${prefix}/${name}`)
-        }
-        else if (entry.isDirectory() && !entry.name.startsWith('.')) {
-          await scan(resolve(dir, entry.name), `${prefix}/${entry.name}`)
+    async function scan(dir: string, prefix: string) {
+      try {
+        const entries = await readdir(dir, { withFileTypes: true })
+        for (const entry of entries) {
+          if (entry.isFile() && entry.name.endsWith('.html') && entry.name !== '404.html') {
+            const name = entry.name.replace('.html', '')
+            pages.add(name === 'index' ? prefix || '/' : `${prefix}/${name}`)
+          }
+          else if (entry.isDirectory() && !entry.name.startsWith('.')) {
+            await scan(resolve(dir, entry.name), `${prefix}/${entry.name}`)
+          }
         }
       }
+      catch { /* ignore missing dirs */ }
     }
-    catch { /* ignore missing dirs */ }
-  }
 
-  await scan(docsDir, '')
-  docsPageCache = pages
-  docsPageCacheAt = Date.now()
-  return pages
+    await scan(docsDir, '')
+    docsPageCache = pages
+    docsPageCacheAt = Date.now()
+    return pages
+  })()
+  docsPageInflight = task
+  try {
+    return await task
+  }
+  finally {
+    if (docsPageInflight === task) docsPageInflight = null
+  }
 }
 
 function rewriteDocsLinks(html: string, docsPages: Set<string>): string {
@@ -7840,13 +7994,16 @@ async function handleDocs(reqPath: string): Promise<Response> {
       const ext = candidate.split('.').pop()
 
       if (ext === 'html') {
-        const docsPages = await getDocsPages(docsDir)
-        let html = await file.text()
-        html = rewriteDocsLinks(html, docsPages)
-        return new Response(html, {
+        const cached = await _docsHtmlCache.getOrCreate(candidate, async () => {
+          const docsPages = await getDocsPages(docsDir)
+          const html = rewriteDocsLinks(await file.text(), docsPages)
+          return { html, etag: weakEtag(html) }
+        })
+        return new Response(cached.html, {
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'public, max-age=3600',
+            'ETag': cached.etag,
           },
         })
       }

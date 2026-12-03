@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { constantTimeEquals, etagMatches, jsonCachedResponse, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
+import { acceptsGzip, compressResponse, constantTimeEquals, etagMatches, jsonCachedResponse, mergeVary, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
 
 describe('http-cache helpers', () => {
   it('generates deterministic weak and strong ETags', () => {
@@ -58,5 +58,36 @@ describe('http-cache helpers', () => {
     expect(headRes.status).toBe(200)
     expect(headRes.headers.get('etag')).toBe(etag)
     expect(await headRes.text()).toBe('')
+  })
+
+  it('negotiates gzip compression, merges Vary, weakens strong ETags, and skips small/SSE/binary responses', async () => {
+    expect(acceptsGzip('gzip, deflate, br')).toBe(true)
+    expect(acceptsGzip('gzip;q=0, br')).toBe(false)
+    expect(acceptsGzip('*')).toBe(true)
+    expect(acceptsGzip(null)).toBe(false)
+
+    expect(mergeVary('User-Agent', 'Accept-Encoding')).toBe('User-Agent, Accept-Encoding')
+    expect(mergeVary('User-Agent, accept-encoding', 'Accept-Encoding')).toBe('User-Agent, accept-encoding')
+
+    const largeJson = JSON.stringify({ items: Array.from({ length: 200 }, (_, i) => ({ id: i, name: `pkg-${i}` })) })
+    const req = new Request('http://localhost/catalog', { headers: { 'Accept-Encoding': 'gzip, br' } })
+    const raw = new Response(largeJson, {
+      headers: { 'Content-Type': 'application/json', 'ETag': '"strong123"', 'Vary': 'Origin' },
+    })
+    const gz = await compressResponse(req, raw)
+    expect(gz.headers.get('content-encoding')).toBe('gzip')
+    expect(gz.headers.get('etag')).toBe('W/"strong123"')
+    expect(gz.headers.get('vary')).toBe('Origin, Accept-Encoding')
+    const compressedBytes = new Uint8Array(await gz.arrayBuffer())
+    expect(compressedBytes.byteLength).toBeLessThan(largeJson.length / 2)
+    expect(new TextDecoder().decode(Bun.gunzipSync(compressedBytes))).toBe(largeJson)
+
+    // Small response (< 1 KB) is not compressed.
+    const small = await compressResponse(req, new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } }))
+    expect(small.headers.get('content-encoding')).toBeNull()
+
+    // SSE response is never buffered/compressed.
+    const sse = await compressResponse(req, new Response('data: hi\n\n'.repeat(300), { headers: { 'Content-Type': 'text/event-stream' } }))
+    expect(sse.headers.get('content-encoding')).toBeNull()
   })
 })
