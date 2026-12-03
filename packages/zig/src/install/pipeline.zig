@@ -811,15 +811,85 @@ fn expandTransitivePantryDeps(
     defer present.deinit();
     for (resolved.items) |p| present.put(p.name, {}) catch {};
 
-    var i: usize = 0;
-    while (i < resolved.items.len) : (i += 1) {
-        if (resolved.items[i].source != .pantry) continue;
-        const info = generated.getPackageByDomain(resolved.items[i].name) orelse continue;
-        for (info.dependencies) |spec| {
-            const parsed = parsePantryDepSpec(spec) orelse continue;
-            if (present.contains(parsed.domain)) continue;
-            const pkg = try resolvePantryRegistryTarball(allocator, inst, parsed.domain, parsed.version) orelse {
-                if (verbose) std.debug.print("[verbose:pipeline] transitive dep {s} not in registry — skipped\n", .{parsed.domain});
+    const FrontierDep = struct {
+        domain: []const u8,
+        version: []const u8,
+    };
+    const PantryResolveCtx = struct {
+        allocator: std.mem.Allocator,
+        inst: *const Installer,
+        frontier: []const FrontierDep,
+        results: []?ResolvedPackage,
+        next: *std.atomic.Value(usize),
+        verbose: bool,
+
+        fn worker(ctx: *@This()) void {
+            while (true) {
+                const idx = ctx.next.fetchAdd(1, .monotonic);
+                if (idx >= ctx.frontier.len) break;
+                const dep = ctx.frontier[idx];
+                ctx.results[idx] = resolvePantryRegistryTarball(ctx.allocator, ctx.inst, dep.domain, dep.version) catch |err| blk: {
+                    if (ctx.verbose) std.debug.print("[verbose:pipeline] transitive dep {s} lookup error: {}\n", .{ dep.domain, err });
+                    break :blk null;
+                };
+            }
+        }
+    };
+
+    // Expand transitive .pantry deps wave-by-wave, resolving each BFS frontier in parallel.
+    var scan_start: usize = 0;
+    while (scan_start < resolved.items.len) {
+        const scan_end = resolved.items.len;
+        var frontier = std.ArrayList(FrontierDep).empty;
+        defer frontier.deinit(allocator);
+
+        for (resolved.items[scan_start..scan_end]) |item| {
+            if (item.source != .pantry) continue;
+            const info = generated.getPackageByDomain(item.name) orelse continue;
+            for (info.dependencies) |spec| {
+                const parsed = parsePantryDepSpec(spec) orelse continue;
+                if (present.contains(parsed.domain)) continue;
+                present.put(parsed.domain, {}) catch {};
+                try frontier.append(allocator, .{ .domain = parsed.domain, .version = parsed.version });
+            }
+        }
+        scan_start = scan_end;
+        if (frontier.items.len == 0) break;
+
+        const results = try allocator.alloc(?ResolvedPackage, frontier.items.len);
+        defer allocator.free(results);
+        @memset(results, null);
+
+        var next_idx = std.atomic.Value(usize).init(0);
+        var ctx = PantryResolveCtx{
+            .allocator = allocator,
+            .inst = inst,
+            .frontier = frontier.items,
+            .results = results,
+            .next = &next_idx,
+            .verbose = verbose,
+        };
+        const cpu_count = std.Thread.getCpuCount() catch 4;
+        const thread_count = @min(frontier.items.len, @min(cpu_count, 8));
+        if (thread_count <= 1) {
+            PantryResolveCtx.worker(&ctx);
+        } else {
+            const spawned = thread_count - 1;
+            var threads = try allocator.alloc(?std.Thread, spawned);
+            defer allocator.free(threads);
+            @memset(threads, null);
+            for (0..spawned) |t| {
+                threads[t] = std.Thread.spawn(.{}, PantryResolveCtx.worker, .{&ctx}) catch null;
+            }
+            PantryResolveCtx.worker(&ctx);
+            for (threads) |t| {
+                if (t) |thread| thread.join();
+            }
+        }
+
+        for (results, 0..) |maybe_pkg, idx| {
+            const pkg = maybe_pkg orelse {
+                if (verbose) std.debug.print("[verbose:pipeline] transitive dep {s} not in registry — skipped\n", .{frontier.items[idx].domain});
                 continue;
             };
             present.put(pkg.name, {}) catch {};
@@ -845,19 +915,73 @@ fn expandTransitivePantryDeps(
     const host_platform = platform_core.binaryRegistryKey(platform_core.Platform.current(), platform_core.Architecture.current());
     var foreign_deps = try collectForeignPlatformDeps(allocator, seeds.items, host_platform, &present);
     defer foreign_deps.deinit(allocator);
+    if (foreign_deps.items.len == 0) return;
 
-    for (foreign_deps.items) |fdep| {
-        if (present.contains(fdep.domain)) continue;
-        var resolved_pkg = (resolvePantryRegistryTarballForPlatform(allocator, inst, fdep.domain, fdep.version, fdep.platform_key) catch |err| blk: {
-            if (verbose) std.debug.print("[verbose:pipeline] foreign dep {s} ({s}) lookup error: {}\n", .{ fdep.domain, fdep.platform_key, err });
-            break :blk null;
-        }) orelse (resolvePantryRegistryTarballForPlatform(allocator, inst, fdep.domain, fdep.version, fdep.peer_platform_key) catch |err| blk: {
-            if (verbose) std.debug.print("[verbose:pipeline] foreign dep {s} ({s}) lookup error: {}\n", .{ fdep.domain, fdep.peer_platform_key, err });
-            break :blk null;
-        }) orelse {
-            if (verbose) std.debug.print("[verbose:pipeline] foreign transitive dep {s} not in registry — skipped\n", .{fdep.domain});
+    // Resolve foreign-platform lock-only dependencies in parallel (up to 8 workers).
+    const ForeignResolveCtx = struct {
+        allocator: std.mem.Allocator,
+        inst: *const Installer,
+        deps: []const ForeignPlatformDep,
+        results: []?ResolvedPackage,
+        next: *std.atomic.Value(usize),
+        verbose: bool,
+
+        fn worker(ctx: *@This()) void {
+            while (true) {
+                const idx = ctx.next.fetchAdd(1, .monotonic);
+                if (idx >= ctx.deps.len) break;
+                const fdep = ctx.deps[idx];
+                ctx.results[idx] = (resolvePantryRegistryTarballForPlatform(ctx.allocator, ctx.inst, fdep.domain, fdep.version, fdep.platform_key) catch |err| blk: {
+                    if (ctx.verbose) std.debug.print("[verbose:pipeline] foreign dep {s} ({s}) lookup error: {}\n", .{ fdep.domain, fdep.platform_key, err });
+                    break :blk null;
+                }) orelse (resolvePantryRegistryTarballForPlatform(ctx.allocator, ctx.inst, fdep.domain, fdep.version, fdep.peer_platform_key) catch |err| blk: {
+                    if (ctx.verbose) std.debug.print("[verbose:pipeline] foreign dep {s} ({s}) lookup error: {}\n", .{ fdep.domain, fdep.peer_platform_key, err });
+                    break :blk null;
+                });
+            }
+        }
+    };
+
+    const foreign_results = try allocator.alloc(?ResolvedPackage, foreign_deps.items.len);
+    defer allocator.free(foreign_results);
+    @memset(foreign_results, null);
+
+    var foreign_next = std.atomic.Value(usize).init(0);
+    var foreign_ctx = ForeignResolveCtx{
+        .allocator = allocator,
+        .inst = inst,
+        .deps = foreign_deps.items,
+        .results = foreign_results,
+        .next = &foreign_next,
+        .verbose = verbose,
+    };
+    const f_cpu = std.Thread.getCpuCount() catch 4;
+    const f_threads = @min(foreign_deps.items.len, @min(f_cpu, 8));
+    if (f_threads <= 1) {
+        ForeignResolveCtx.worker(&foreign_ctx);
+    } else {
+        const spawned = f_threads - 1;
+        var threads = try allocator.alloc(?std.Thread, spawned);
+        defer allocator.free(threads);
+        @memset(threads, null);
+        for (0..spawned) |t| {
+            threads[t] = std.Thread.spawn(.{}, ForeignResolveCtx.worker, .{&foreign_ctx}) catch null;
+        }
+        ForeignResolveCtx.worker(&foreign_ctx);
+        for (threads) |t| {
+            if (t) |thread| thread.join();
+        }
+    }
+
+    for (foreign_results, 0..) |maybe_pkg, idx| {
+        var resolved_pkg = maybe_pkg orelse {
+            if (verbose) std.debug.print("[verbose:pipeline] foreign transitive dep {s} not in registry — skipped\n", .{foreign_deps.items[idx].domain});
             continue;
         };
+        if (present.contains(resolved_pkg.name)) {
+            freeResolved(allocator, resolved_pkg);
+            continue;
+        }
         resolved_pkg.lock_only = true;
         present.put(resolved_pkg.name, {}) catch {};
         resolved.append(allocator, resolved_pkg) catch {
@@ -1166,6 +1290,10 @@ const DownloadThreadCtx = struct {
 
     fn worker(ctx: *DownloadThreadCtx) void {
         const alloc = ctx.installer.allocator;
+        // Per-worker keep-alive HTTP client avoids cross-thread contention on
+        // a shared pool while reusing TCP+TLS connections across tarballs.
+        var worker_client: std.http.Client = .{ .allocator = alloc, .io = io_helper.io };
+        defer worker_client.deinit();
         while (true) {
             const i = ctx.next.fetchAdd(1, .monotonic);
             if (i >= ctx.packages.len) break;
@@ -1361,7 +1489,7 @@ const DownloadThreadCtx = struct {
                 var downloaded: ?[]const u8 = null;
                 var dl_attempt: u32 = 0;
                 while (dl_attempt < 3) : (dl_attempt += 1) {
-                    downloaded = io_helper.httpGetWithClient(ctx.installer.http_client, ctx.installer.allocator, pkg.tarball_url) catch {
+                    downloaded = io_helper.httpGetWithClientTimeout(&worker_client, ctx.installer.allocator, pkg.tarball_url, &.{}, 120_000) catch {
                         if (dl_attempt < 2) {
                             io_helper.nanosleep(0, (dl_attempt + 1) * 200 * std.time.ns_per_ms);
                             continue;

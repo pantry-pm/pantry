@@ -2750,7 +2750,7 @@ fn httpRequestBodyOnBodilessMethod(
     var redirect_buffer: [8192]u8 = undefined;
     var response = req.receiveHead(&redirect_buffer) catch |err| return requestTransportError(&req, err);
     const status = @backingInt(response.head.status);
-    var transfer_buffer: [64]u8 = undefined;
+    var transfer_buffer: [16384]u8 = undefined;
     const reader = response.reader(&transfer_buffer);
     const response_body = reader.allocRemaining(allocator, std.Io.Limit.limited(4 * 1024 * 1024)) catch |err| return requestTransportError(&req, err);
     return .{ .status = status, .body = response_body };
@@ -2971,15 +2971,16 @@ fn httpGetAttemptWithClient(client: *std.http.Client, allocator: std.mem.Allocat
     }
     var req = try client.request(.GET, uri, .{
         .extra_headers = headers.items,
-        .keep_alive = false,
+        .keep_alive = true,
         .redirect_behavior = .unhandled,
-        .headers = .{ .accept_encoding = .{ .override = "identity" } },
+        .headers = .{ .accept_encoding = .default },
     });
     defer req.deinit();
     req.sendBodiless() catch |err| return requestTransportError(&req, err);
     var redirect_buffer: [8192]u8 = undefined;
     var response = req.receiveHead(&redirect_buffer) catch |err| return requestTransportError(&req, err);
     if (response.head.status.class() == .redirect) {
+        if (req.connection) |conn| conn.closing = true;
         const location = response.head.location orelse return error.InvalidUrl;
         var resolution_buffer: [16384]u8 = undefined;
         if (location.len > resolution_buffer.len) return error.InvalidUrl;
@@ -2993,13 +2994,17 @@ fn httpGetAttemptWithClient(client: *std.http.Client, allocator: std.mem.Allocat
         const retry = responseGetRetry(&response, retries + 1);
         if (retries < 2 and retry.fitsBudget()) {
             if (retryFitsDeadline(retry.delay, deadline_ms, getMilliTimestamp())) {
+                if (req.connection) |conn| conn.closing = true;
                 printGetStatus(uri, status, retry, retries + 1, 2, false);
                 return .{ .retry_status = .{ .status = status, .delay = retry.delay } };
             }
             printGetStatus(uri, status, retry, null, 2, true);
         } else printGetStatus(uri, status, retry, null, 2, false);
     }
-    if (status_only_errors and (status < 200 or status >= 300)) return .{ .response = .{ .status = status, .body = try allocator.alloc(u8, 0) } };
+    if (status_only_errors and (status < 200 or status >= 300)) {
+        if (req.connection) |conn| conn.closing = true;
+        return .{ .response = .{ .status = status, .body = try allocator.alloc(u8, 0) } };
+    }
     const decompress_buffer: []u8 = switch (response.head.content_encoding) {
         .identity => &.{},
         .zstd => try allocator.alloc(u8, std.compress.zstd.default_window_len),
@@ -3007,7 +3012,7 @@ fn httpGetAttemptWithClient(client: *std.http.Client, allocator: std.mem.Allocat
         .compress => return error.UnsupportedCompressionMethod,
     };
     defer allocator.free(decompress_buffer);
-    var transfer_buffer: [64]u8 = undefined;
+    var transfer_buffer: [16384]u8 = undefined;
     var decompress: std.http.Decompress = undefined;
     const reader = response.readerDecompressing(&transfer_buffer, &decompress, decompress_buffer);
     const body = reader.allocRemaining(allocator, std.Io.Limit.limited(32 * 1024 * 1024)) catch |err| return requestTransportError(&req, err);

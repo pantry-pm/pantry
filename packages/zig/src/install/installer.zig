@@ -1417,7 +1417,7 @@ pub const Installer = struct {
             var dl_attempt: u32 = 0;
             while (dl_attempt < 3) : (dl_attempt += 1) {
                 if (options.verbose) std.debug.print("[verbose:npm] download attempt {d}/3 for {s}\n", .{ dl_attempt + 1, spec.name });
-                downloaded = io_helper.httpGetWithClient(self.http_client, self.allocator, tarball_url) catch {
+                downloaded = io_helper.httpGetWithClientTimeout(self.http_client, self.allocator, tarball_url, &.{}, 120_000) catch {
                     if (options.verbose) std.debug.print("[verbose:npm] download attempt {d} FAILED for {s}\n", .{ dl_attempt + 1, spec.name });
                     if (dl_attempt < 2) {
                         io_helper.nanosleep(0, (dl_attempt + 1) * 200 * std.time.ns_per_ms);
@@ -2249,8 +2249,11 @@ pub const Installer = struct {
             // Uses shared HTTP client for connection pooling (reuses TCP/TLS connections)
             var response_body: ?[]const u8 = null;
             var attempt: u32 = 0;
+            const npm_accept_headers = [_]std.http.Header{
+                .{ .name = "Accept", .value = "application/vnd.npm.install-v1+json" },
+            };
             while (attempt < 3) : (attempt += 1) {
-                response_body = io_helper.httpGetTimeout(self.allocator, npm_url, &.{}, 10000) catch {
+                response_body = io_helper.httpGetTimeout(self.allocator, npm_url, &npm_accept_headers, 10000) catch {
                     if (attempt < 2) {
                         io_helper.nanosleep(0, (attempt + 1) * 50 * std.time.ns_per_ms);
                         continue;
