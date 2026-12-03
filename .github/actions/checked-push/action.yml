@@ -19,6 +19,18 @@ inputs:
     description: "Workflow dispatched to produce those checks."
     required: false
     default: 'ci.yml'
+  ci-scope:
+    description: "Optional scope input for ci.yml (required = branch-required checks only; all = full matrix)."
+    required: false
+    default: 'required'
+  max-attempts:
+    description: "Maximum stage-and-check passes if the default branch advances mid-run."
+    required: false
+    default: '3'
+  regenerate-command:
+    description: "Optional bash command to re-apply and regenerate the commit on top of origin/<base> when base moves."
+    required: false
+    default: ''
   timeout-minutes:
     description: "How long to wait for the checks before giving up."
     required: false
@@ -46,6 +58,9 @@ runs:
         PREFIX: ${{ inputs.branch-prefix }}
         CHECKS: ${{ inputs.checks }}
         WORKFLOW: ${{ inputs.workflow }}
+        CI_SCOPE: ${{ inputs.ci-scope }}
+        MAX_ATTEMPTS: ${{ inputs.max-attempts }}
+        REGENERATE_COMMAND: ${{ inputs.regenerate-command }}
         TIMEOUT_MIN: ${{ inputs.timeout-minutes }}
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -70,13 +85,17 @@ runs:
           git push origin --delete "$ref" >/dev/null 2>&1
         done
 
-        # Two passes, because the default branch can move while CI runs. A
-        # rebase produces a new commit, and a new commit has no checks on it,
-        # so the rebased commit has to be checked over again rather than
-        # pushed on the strength of the old one's result.
-        for attempt in 1 2; do
+        # Multiple passes, because the default branch can move while CI runs. A
+        # rebase or regeneration produces a new commit, and a new commit has no
+        # checks on it, so the new commit has to be checked over again rather
+        # than pushed on the strength of the old one's result.
+        ATTEMPT_LIMIT="${MAX_ATTEMPTS:-3}"
+        if ! [[ "$ATTEMPT_LIMIT" =~ ^[1-9][0-9]*$ ]]; then
+          ATTEMPT_LIMIT=3
+        fi
+        for attempt in $(seq 1 "$ATTEMPT_LIMIT"); do
           SHA="$(git rev-parse HEAD)"
-          echo "Attempt ${attempt}: staging ${SHA} at ${BRANCH}"
+          echo "Attempt ${attempt}/${ATTEMPT_LIMIT}: staging ${SHA} at ${BRANCH}"
 
           if ! git push --force origin "HEAD:refs/heads/${BRANCH}"; then
             echo "::error::could not stage ${BRANCH}"
@@ -90,7 +109,11 @@ runs:
             exit 1
           fi
 
-          if ! gh workflow run "$WORKFLOW" --repo "$REPO" --ref "$BRANCH"; then
+          DISPATCH_ARGS=(workflow run "$WORKFLOW" --repo "$REPO" --ref "$BRANCH")
+          if [ "$WORKFLOW" = "ci.yml" ] && [ -n "$CI_SCOPE" ]; then
+            DISPATCH_ARGS+=(-f "scope=${CI_SCOPE}")
+          fi
+          if ! gh "${DISPATCH_ARGS[@]}"; then
             echo "::error::could not dispatch ${WORKFLOW} at ${BRANCH}; nothing would report on ${SHA}"
             exit 1
           fi
@@ -104,14 +127,14 @@ runs:
           # required status checks are expected") while one 3.3s after landed.
           # Wait until the combined status shows every check, then push, and
           # retry a declined push while the base has not moved.
-          for _ in $(seq 1 12); do
+          for _ in $(seq 1 15); do
             seen="$(gh api "repos/${REPO}/commits/${SHA}/status" --jq '[.statuses[] | select(.state == "success") | .context] | join(",")' 2>/dev/null)"
             missing=0
             for check in ${CHECKS//,/ }; do
               case ",${seen}," in *",${check},"*) ;; *) missing=1 ;; esac
             done
             [ "$missing" -eq 0 ] && break
-            sleep 5
+            sleep 2
           done
 
           pushed=false
@@ -124,10 +147,10 @@ runs:
               echo "::error::could not read ${BASE} after the rejected push"
               exit 1
             fi
-            # The base moved: rebase and check again, below.
+            # The base moved: rebase or regenerate and check again, below.
             git merge-base --is-ancestor "origin/${BASE}" HEAD || break
             echo "Push ${push_attempt} declined although ${BASE} has not moved; retrying while the rule catches up"
-            sleep 10
+            sleep 4
           done
           if [ "$pushed" = true ]; then
             echo "landed=true" >> "$GITHUB_OUTPUT"
@@ -139,11 +162,28 @@ runs:
             echo "::error::push declined six times although ${BASE} has not moved; inspect the repository rule evaluation"
             exit 1
           fi
-          echo "${BASE} moved while the checks ran; rebasing and checking again"
-          if ! git rebase "origin/${BASE}"; then
-            git rebase --abort >/dev/null 2>&1
-            echo "::error::could not rebase onto ${BASE}"
-            exit 1
+          if [ "$attempt" -eq "$ATTEMPT_LIMIT" ]; then
+            break
+          fi
+          if [ -n "$REGENERATE_COMMAND" ]; then
+            echo "${BASE} moved while the checks ran; regenerating cleanly on top of origin/${BASE}"
+            if ! BASE_REF="origin/${BASE}" PREVIOUS_SHA="$SHA" bash -euo pipefail -c "$REGENERATE_COMMAND"; then
+              echo "::error::could not regenerate commit onto origin/${BASE}"
+              exit 1
+            fi
+            if [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${BASE}")" ]; then
+              echo "landed=true" >> "$GITHUB_OUTPUT"
+              git push origin --delete "$BRANCH" >/dev/null 2>&1
+              echo "origin/${BASE} already contains all generated updates; nothing left to push"
+              exit 0
+            fi
+          else
+            echo "${BASE} moved while the checks ran; rebasing and checking again"
+            if ! git rebase "origin/${BASE}"; then
+              git rebase --abort >/dev/null 2>&1
+              echo "::error::could not rebase onto ${BASE}"
+              exit 1
+            fi
           fi
         done
 

@@ -53,11 +53,23 @@ export async function verifyCheckedPushCi(options: CheckedCiOptions): Promise<nu
     if (now() >= deadline) throw new Error(`CI verification timed out for ${sha}`)
   }
   const remaining = (): number => Math.min(30_000, Math.max(1, deadline - now()))
+  const pollMs = 10_000
   const maxReruns = options.rerun ? Math.max(0, options.reruns ?? 1) : 0
   let reruns = 0
   // After asking for a re-run, the run still reads as the failed attempt for a
   // moment; only a later attempt's result counts.
   let staleAttempt = 0
+  const readFailedJobNames = async (runId: number): Promise<string[]> => {
+    try {
+      const result = await read(`repos/${repository}/actions/runs/${runId}/jobs?per_page=100&page=1`, remaining()) as { jobs?: CiJob[] }
+      return (result.jobs ?? [])
+        .filter(job => job.conclusion && job.conclusion !== 'success' && job.conclusion !== 'skipped')
+        .map(job => `${job.name} (${job.conclusion})`)
+    }
+    catch {
+      return []
+    }
+  }
   while (now() < deadline) {
     const response = await read(`repos/${repository}/actions/workflows/${workflow}/runs?branch=${encodeURIComponent(branch)}&event=workflow_dispatch&head_sha=${sha}&per_page=100`, remaining()) as { workflow_runs: CiRun[] }
     const run = response.workflow_runs.filter(run => run.id > afterRunId
@@ -66,15 +78,21 @@ export async function verifyCheckedPushCi(options: CheckedCiOptions): Promise<nu
       .sort((a, b) => b.id - a.id)[0]
     if (run?.status === 'completed' && (run.run_attempt ?? 1) > staleAttempt) {
       if (run.conclusion === 'failure' && reruns < maxReruns) {
+        const failedJobs = await readFailedJobNames(run.id)
+        const detail = failedJobs.length ? ` [${failedJobs.join(', ')}]` : ''
         await options.rerun!(run.id, remaining())
         reruns++
         staleAttempt = run.run_attempt ?? 1
-        console.log(`Staged CI failed (${run.html_url}); re-running its failed jobs (${reruns} of ${maxReruns})`)
+        console.log(`Staged CI failed (${run.html_url})${detail}; re-running its failed jobs (${reruns} of ${maxReruns})`)
         withinBudget()
-        await sleep(Math.min(15_000, Math.max(0, deadline - now())))
+        await sleep(Math.min(pollMs, Math.max(0, deadline - now())))
         continue
       }
-      if (run.conclusion !== 'success') throw new Error(`Staged CI concluded ${run.conclusion}: ${run.html_url}`)
+      if (run.conclusion !== 'success') {
+        const failedJobs = run.conclusion === 'failure' ? await readFailedJobNames(run.id) : []
+        const detail = failedJobs.length ? ` [${failedJobs.join(', ')}]` : ''
+        throw new Error(`Staged CI concluded ${run.conclusion}: ${run.html_url}${detail}`)
+      }
       const jobs: CiJob[] = []
       for (let page = 1; page <= 10; page++) {
         withinBudget()
@@ -99,7 +117,7 @@ export async function verifyCheckedPushCi(options: CheckedCiOptions): Promise<nu
       return run.id
     }
     withinBudget()
-    await sleep(Math.min(15_000, Math.max(0, deadline - now())))
+    await sleep(Math.min(pollMs, Math.max(0, deadline - now())))
   }
   throw new Error(`No successful staged CI for ${sha} within the wait budget`)
 }

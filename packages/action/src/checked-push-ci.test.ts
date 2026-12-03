@@ -152,4 +152,21 @@ describe('checked push CI attestation', () => {
     await expect(verifyCheckedPushCi({ ...f.options, rerun: async (id: number) => { reruns.push(id) } })).rejects.toThrow('concluded cancelled')
     expect(reruns).toEqual([])
   })
+
+  test('names failing jobs in the error message when staged CI fails', async () => {
+    const failedJobs = jobs.map(job => job.name === 'test' ? { ...job, conclusion: 'failure' } : job)
+    const f = fixture({ runs: [{ ...run, conclusion: 'failure' }], jobs: failedJobs })
+    await expect(verifyCheckedPushCi(f.options)).rejects.toThrow('test (failure)')
+    expect(f.reports).toEqual([])
+  })
+
+  test('ci.yml scope=required keeps all four branch-required jobs unconditional while gating non-required jobs', () => {
+    const ci = Bun.YAML.parse(readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8')) as any
+    expect(ci.on.workflow_dispatch.inputs.scope.default).toBe('all')
+    expect(ci.on.workflow_dispatch.inputs.scope.options).toEqual(['all', 'required'])
+    for (const required of checks)
+      expect(ci.jobs[required].if).toBeUndefined()
+    for (const optional of ['action-native-tools', 'action-native-services', 'native-browser', 'windows-source-build', 'native-toolchain-pins'])
+      expect(String(ci.jobs[optional].if)).toContain("inputs.scope != 'required'")
+  })
 })

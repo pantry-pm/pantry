@@ -2,6 +2,15 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 'CI scope: all runs the full matrix; required runs only branch-required checks (lint, typecheck, test, zig-tests)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - required
   push:
     branches:
       - main
@@ -154,6 +163,7 @@ jobs:
           bun test
 
   sdk-consumers:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -185,6 +195,7 @@ jobs:
           if-no-files-found: error
 
   source-cli-integrations:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -348,6 +359,7 @@ jobs:
           zig build test -j2 --summary all
 
   action-redis-service:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -379,6 +391,7 @@ jobs:
           test "$(redis-cli -u "$REDIS_URL" get pantry-action-contract)" = "ready"
 
   action-native-services:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -435,6 +448,7 @@ jobs:
           bun test packages/action/src/native-services.integration.test.ts packages/action/src/services.test.ts
 
   action-native-tools:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -460,6 +474,7 @@ jobs:
         run: bun test packages/action/src/native-openssh.integration.test.ts
 
   native-browser:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -537,6 +552,7 @@ jobs:
   # existing 600-second command budget inside its unchanged 20-minute job.
   native-publication:
     needs: native-browser
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -594,6 +610,7 @@ jobs:
 
   continuous-release:
     needs: [lint, typecheck, test, sdk-consumers, source-cli-integrations, action-redis-service, action-native-services, action-native-tools, native-browser, native-publication, windows-native-runtime, windows-git]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Best-effort commit-preview publishing. Don't fail the whole workflow
@@ -630,7 +647,7 @@ jobs:
     name: discord-failure-alert
     needs: [lint, typecheck, test, action-redis-service, continuous-release]
     # continuous-release is best-effort; only alert on gating job failures.
-    if: always() && (needs.lint.result == 'failure' || needs.typecheck.result == 'failure' || needs.test.result == 'failure' || needs.action-redis-service.result == 'failure')
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.scope != 'required') && (needs.lint.result == 'failure' || needs.typecheck.result == 'failure' || needs.test.result == 'failure' || needs.action-redis-service.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -653,6 +670,7 @@ jobs:
           webhook_url: ${{ secrets.DISCORD_WEBHOOK_URL }}
 
   windows-source-build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -691,6 +709,7 @@ jobs:
 
   windows-native-runtime:
     needs: windows-source-build
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -736,6 +755,7 @@ jobs:
           if-no-files-found: error
 
   windows-git:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -765,6 +785,7 @@ jobs:
 
   native-toolchain-pins:
     name: Explicit native toolchain pins (${{ matrix.os }})
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -836,6 +857,7 @@ jobs:
 
   runtime-environment-arm64:
     name: Package runtime environments (Linux arm64)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.scope != 'required' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
