@@ -161,7 +161,12 @@ process.exit(0)
     expect(requests.some(request => request.kind === 'metadata' && request.path === `/binaries/${domain}/metadata.json`), context).toBe(true)
     expect(JSON.parse(readFileSync(manifest, 'utf8')), context).toEqual({ ...declaration, system: { [domain]: '2.0.0' } })
     expect(state(policy)).toEqual(policyBefore); expect(state(hook)).toEqual(hookBefore); expect(state(hookSource)).toEqual(sourceBefore)
-    expect(state(environment).directory, context).toBe(true)
+    // A successful project-local install prunes the unused empty global env dir;
+    // an early failure before install completion leaves the newly created empty dir.
+    if (mode === 'success')
+      expect(state(environment).present, context).toBe(false)
+    else
+      expect(state(environment).directory, context).toBe(true)
     expect([present(globalPackage), present(systemPackage)], context).toEqual([false, false])
     expect([...archives.values()].map(archive => present(archive.partialPath)), context).toEqual([false, false])
     report.publicUpdatePrerequisitesPassed = true
