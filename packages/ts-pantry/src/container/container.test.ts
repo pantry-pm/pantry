@@ -202,8 +202,9 @@ CMD ["/app/run"]
       expect(result.config.config.ExposedPorts).toEqual({ '8080/tcp': {} })
       expect(result.config.config.WorkingDir).toBe('/app')
 
-      // Archive + layout exist.
+      // Archive + layout + persisted layer blob exist (so pushImage never hits ENOENT).
       expect(fs.existsSync(result.archivePath!)).toBe(true)
+      expect(fs.existsSync(result.layers[0].path)).toBe(true)
       expect(fs.existsSync(path.join(result.ociLayoutPath!, 'index.json'))).toBe(true)
       expect(fs.existsSync(path.join(result.ociLayoutPath!, 'oci-layout'))).toBe(true)
 
@@ -223,6 +224,53 @@ CMD ["/app/run"]
     finally {
       fs.rmSync(ctx, { recursive: true, force: true })
       fs.rmSync(out, { recursive: true, force: true })
+    }
+  })
+
+  it('supports ARG without default, OCI dotted LABEL keys, COPY --from=<index>, and confines traversal to rootfs', async () => {
+    const ctx = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-ctx-sec-'))
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-out-sec-'))
+    const escapedMarker = path.join(os.tmpdir(), `pantry-escape-${process.pid}-${Date.now()}`)
+    try {
+      fs.writeFileSync(path.join(ctx, 'hello.txt'), 'world')
+      fs.writeFileSync(path.join(ctx, 'Dockerfile'), `FROM scratch AS stage0
+ARG CUSTOM_VAL
+COPY hello.txt /../../../../etc/hello.txt
+LABEL org.opencontainers.image.source="https://github.com/pantry-pm/pantry"
+ENV SEEN=$CUSTOM_VAL
+
+FROM scratch
+WORKDIR /../../../../app
+COPY --from=0 /etc/hello.txt /app/hello.txt
+`)
+      const result = await buildImage({
+        context: ctx,
+        outputDir: out,
+        tags: ['sec:latest'],
+        buildArgs: { CUSTOM_VAL: 'injected-arg' },
+        quiet: true,
+        runMode: 'skip',
+      })
+      expect(result.config.config.WorkingDir).toBe('/app')
+      expect(fs.existsSync(escapedMarker)).toBe(false)
+      expect(fs.existsSync(result.layers[0].path)).toBe(true)
+
+      // Dotted OCI label + stage ARG preserved when targeting stage0
+      const stage0 = await buildImage({
+        context: ctx,
+        outputDir: out,
+        target: 'stage0',
+        buildArgs: { CUSTOM_VAL: 'from-cli' },
+        quiet: true,
+        runMode: 'skip',
+      })
+      expect(stage0.config.config.Env).toContain('SEEN=from-cli')
+      expect(stage0.config.config.Labels?.['org.opencontainers.image.source']).toBe('https://github.com/pantry-pm/pantry')
+    }
+    finally {
+      fs.rmSync(ctx, { recursive: true, force: true })
+      fs.rmSync(out, { recursive: true, force: true })
+      fs.rmSync(escapedMarker, { force: true })
     }
   })
 })

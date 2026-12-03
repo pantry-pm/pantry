@@ -11,6 +11,7 @@ import { loadFreezer } from './freezerignore'
 import {
   buildLayerFromRootfs,
   buildManifest,
+  digestHex,
   platformFields,
   serializeConfig,
   writeDockerArchive,
@@ -55,9 +56,9 @@ function expand(input: string, state: BuildState): string {
 /** Split an `ENV`/`LABEL` argument into key/value pairs (both syntaxes). */
 function parseKeyValues(args: string): Array<[string, string]> {
   const out: Array<[string, string]> = []
-  // `K=V K2=V2` form (supports quotes); fallback to `K V…` form.
-  if (/^\s*[A-Z0-9_]+=/i.test(args)) {
-    const re = /([A-Z0-9_]+)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi
+  // `K=V K2=V2` form (supports dotted/hyphenated OCI LABEL keys and quotes); fallback to `K V…` form.
+  if (/^\s*[A-Z0-9_.-]+=/i.test(args)) {
+    const re = /([A-Z0-9_.-]+)=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)/gi
     let m: RegExpExecArray | null = re.exec(args)
     while (m) {
       let v = m[2]
@@ -75,10 +76,37 @@ function parseKeyValues(args: string): Array<[string, string]> {
   return out
 }
 
-/** Resolve a path against the current WORKDIR. */
+/** Parse a Dockerfile `ARG name[=default]` instruction. */
+function parseArgSpec(raw: string): [string, string | undefined] | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const eq = trimmed.indexOf('=')
+  if (eq === -1) {
+    const name = trimmed.split(/\s+/)[0]
+    return name ? [name, undefined] : null
+  }
+  const name = trimmed.slice(0, eq).trim()
+  let val = trimmed.slice(eq + 1).trim()
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith('\'') && val.endsWith('\'')))
+    val = val.slice(1, -1)
+  return name ? [name, val] : null
+}
+
+/** Normalize a container POSIX path so `..` can never escape `/`. */
+function normalizeContainerPath(workdir: string, target: string): string {
+  const joined = target.startsWith('/') ? target : path.posix.join(workdir || '/', target)
+  return path.posix.resolve('/', joined)
+}
+
+/** Resolve a container path safely inside `rootfs`, throwing if it escapes. */
 function resolveInRootfs(rootfs: string, workdir: string, target: string): string {
-  const abs = target.startsWith('/') ? target : path.posix.join(workdir, target)
-  return path.join(rootfs, abs)
+  const rootResolved = path.resolve(rootfs)
+  const containerAbs = normalizeContainerPath(workdir, target)
+  const rel = containerAbs.replace(/^\/+/, '')
+  const resolved = path.resolve(rootResolved, rel)
+  if (resolved !== rootResolved && !resolved.startsWith(`${rootResolved}${path.sep}`))
+    throw new Error(`Container path escapes rootfs: ${target}`)
+  return resolved
 }
 
 /** Decide the effective RUN execution mode. */
@@ -133,133 +161,146 @@ export async function buildImage(options: BuildOptions): Promise<BuildResult> {
   const { os: imgOs, architecture } = platformFields(options.platform)
 
   const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-build-'))
-  const blobDir = path.join(workRoot, 'blobs')
-  fs.mkdirSync(blobDir, { recursive: true })
+  try {
+    const blobDir = path.join(workRoot, 'blobs')
+    fs.mkdirSync(blobDir, { recursive: true })
 
-  // Per-stage rootfs dirs so `COPY --from` can reference earlier stages.
-  const stageRootfs = new Map<string, string>()
-  const matcher = loadFreezer(context, path.dirname(dockerfilePath))
-  const contextEntries = collectBuildContext(context, matcher)
+    // Per-stage rootfs dirs so `COPY --from` can reference earlier stages by name or index.
+    const stageRootfs = new Map<string, string>()
+    const matcher = loadFreezer(context, path.dirname(dockerfilePath))
+    const contextEntries = collectBuildContext(context, matcher)
 
-  let finalState = emptyState()
-  let finalRootfs = ''
+    let finalState = emptyState()
+    let finalRootfs = ''
 
-  // Seed global ARGs.
-  const globalArgs = new Map<string, string>()
-  for (const a of parsed.globalArgs) {
-    const [k, v] = parseKeyValues(a.args)[0] ?? []
-    if (k)
-      globalArgs.set(k, options.buildArgs?.[k] ?? v ?? '')
-  }
-
-  for (const stage of stages) {
-    const state = emptyState()
-    for (const [k, v] of globalArgs)
-      state.args.set(k, v)
-
-    const rootfs = path.join(workRoot, `stage-${stage.index}`)
-    fs.mkdirSync(rootfs, { recursive: true })
-
-    const baseRef = expand(stage.baseImage, state)
-    log(`[stage ${stage.index}${stage.name ? ` ${stage.name}` : ''}] FROM ${baseRef}`)
-
-    if (baseRef === 'scratch') {
-      // Empty rootfs, default config.
-    }
-    else if (stageRootfs.has(baseRef)) {
-      fs.cpSync(stageRootfs.get(baseRef)!, rootfs, { recursive: true })
-    }
-    else {
-      const pulled = await pullImage(baseRef, blobDir, { platform: options.platform, quiet })
-      for (const layer of pulled.layers)
-        extractLayer(layer.path, rootfs)
-      // Inherit base image config defaults.
-      const bc = pulled.config.config || {}
-      for (const e of bc.Env || []) {
-        const eq = e.indexOf('=')
-        if (eq !== -1)
-          state.env.set(e.slice(0, eq), e.slice(eq + 1))
+    // Seed global ARGs (supports both `ARG FOO` and `ARG FOO=default`).
+    const globalArgs = new Map<string, string>()
+    for (const a of parsed.globalArgs) {
+      const parsedArg = parseArgSpec(a.args)
+      if (parsedArg) {
+        const [k, v] = parsedArg
+        globalArgs.set(k, options.buildArgs?.[k] ?? v ?? '')
       }
-      if (bc.WorkingDir)
-        state.workdir = bc.WorkingDir
-      if (bc.Entrypoint)
-        state.entrypoint = bc.Entrypoint
-      if (bc.Cmd)
-        state.cmd = bc.Cmd
-      if (bc.User)
-        state.user = bc.User
-      log(`  pulled base from ${pulled.source}`)
     }
 
-    for (const inst of stage.instructions)
-      applyInstruction(inst, state, rootfs, { context, contextEntries, stageRootfs, runMode, matcher, log })
+    for (const stage of stages) {
+      const state = emptyState()
+      for (const [k, v] of globalArgs)
+        state.args.set(k, v)
 
-    if (stage.name)
-      stageRootfs.set(stage.name, rootfs)
-    finalState = state
-    finalRootfs = rootfs
+      const rootfs = path.join(workRoot, `stage-${stage.index}`)
+      fs.mkdirSync(rootfs, { recursive: true })
+
+      const baseRef = expand(stage.baseImage, state)
+      log(`[stage ${stage.index}${stage.name ? ` ${stage.name}` : ''}] FROM ${baseRef}`)
+
+      if (baseRef === 'scratch') {
+        // Empty rootfs, default config.
+      }
+      else if (stageRootfs.has(baseRef)) {
+        fs.cpSync(stageRootfs.get(baseRef)!, rootfs, { recursive: true })
+      }
+      else {
+        const pulled = await pullImage(baseRef, blobDir, { platform: options.platform, quiet })
+        for (const layer of pulled.layers)
+          extractLayer(layer.path, rootfs)
+        // Inherit base image config defaults.
+        const bc = pulled.config.config || {}
+        for (const e of bc.Env || []) {
+          const eq = e.indexOf('=')
+          if (eq !== -1)
+            state.env.set(e.slice(0, eq), e.slice(eq + 1))
+        }
+        if (bc.WorkingDir)
+          state.workdir = normalizeContainerPath('/', bc.WorkingDir)
+        if (bc.Entrypoint)
+          state.entrypoint = bc.Entrypoint
+        if (bc.Cmd)
+          state.cmd = bc.Cmd
+        if (bc.User)
+          state.user = bc.User
+        log(`  pulled base from ${pulled.source}`)
+      }
+
+      for (const inst of stage.instructions)
+        applyInstruction(inst, state, rootfs, { context, contextEntries, stageRootfs, runMode, matcher, log, buildArgs: options.buildArgs })
+
+      stageRootfs.set(String(stage.index), rootfs)
+      if (stage.name)
+        stageRootfs.set(stage.name, rootfs)
+      finalState = state
+      finalRootfs = rootfs
+    }
+
+    // Flatten the final rootfs into a single layer (streaming tar + gzip).
+    log('packaging image layer...')
+    const layer = await buildLayerFromRootfs(finalRootfs, blobDir)
+
+    const created = new Date().toISOString()
+    const config: OciImageConfig = {
+      architecture,
+      os: imgOs,
+      created,
+      config: {
+        User: finalState.user,
+        ExposedPorts: finalState.exposed.size
+          ? Object.fromEntries([...finalState.exposed].map(p => [p, {}]))
+          : undefined,
+        Env: [...finalState.env].map(([k, v]) => `${k}=${v}`),
+        Entrypoint: finalState.entrypoint,
+        Cmd: finalState.cmd,
+        Volumes: finalState.volumes.size
+          ? Object.fromEntries([...finalState.volumes].map(v => [v, {}]))
+          : undefined,
+        WorkingDir: finalState.workdir !== '/' ? finalState.workdir : undefined,
+        Labels: finalState.labels.size ? Object.fromEntries(finalState.labels) : undefined,
+        StopSignal: finalState.stopSignal,
+      },
+      rootfs: { type: 'layers', diff_ids: [layer.diffId] },
+      history: [{ created, created_by: 'pantry build', comment: 'flattened image' }],
+    }
+
+    const { bytes: configBytes, digest: configDigest } = serializeConfig(config)
+    const { bytes: manifestBytes, digest: manifestDigest, manifest } = buildManifest(configDigest, configBytes.length, [layer])
+
+    const tags = options.tags ?? []
+    const outputDir = options.outputDir ? path.resolve(options.outputDir) : path.join(context, '.pantry', 'images')
+    fs.mkdirSync(outputDir, { recursive: true })
+
+    const ociLayoutPath = path.join(outputDir, 'oci-layout')
+    fs.mkdirSync(ociLayoutPath, { recursive: true })
+    writeOciLayout(ociLayoutPath, manifestBytes, manifestDigest, configBytes, configDigest, [layer], tags)
+
+    const archiveName = `${(tags[0] || 'image').replace(/[/:]/g, '_')}.tar`
+    const archivePath = path.join(outputDir, archiveName)
+    writeDockerArchive(archivePath, configBytes, configDigest, [layer], tags)
+
+    log(`built ${manifestDigest}`)
+
+    // Point returned layer.path at the persisted OCI layout blob (NOT the staging workRoot about to be deleted).
+    const persistedLayer = {
+      digest: layer.digest,
+      diffId: layer.diffId,
+      size: layer.size,
+      path: path.join(ociLayoutPath, 'blobs', 'sha256', digestHex(layer.digest)),
+    }
+
+    return {
+      imageId: manifestDigest,
+      tags,
+      archivePath,
+      ociLayoutPath,
+      config,
+      layers: [persistedLayer],
+      configBytes,
+      configDigest,
+      manifestBytes,
+      manifestMediaType: manifest.mediaType,
+    }
   }
-
-  // Flatten the final rootfs into a single layer.
-  log('packaging image layer...')
-  const layer = buildLayerFromRootfs(finalRootfs, blobDir)
-
-  const created = new Date().toISOString()
-  const config: OciImageConfig = {
-    architecture,
-    os: imgOs,
-    created,
-    config: {
-      User: finalState.user,
-      ExposedPorts: finalState.exposed.size
-        ? Object.fromEntries([...finalState.exposed].map(p => [p, {}]))
-        : undefined,
-      Env: [...finalState.env].map(([k, v]) => `${k}=${v}`),
-      Entrypoint: finalState.entrypoint,
-      Cmd: finalState.cmd,
-      Volumes: finalState.volumes.size
-        ? Object.fromEntries([...finalState.volumes].map(v => [v, {}]))
-        : undefined,
-      WorkingDir: finalState.workdir !== '/' ? finalState.workdir : undefined,
-      Labels: finalState.labels.size ? Object.fromEntries(finalState.labels) : undefined,
-      StopSignal: finalState.stopSignal,
-    },
-    rootfs: { type: 'layers', diff_ids: [layer.diffId] },
-    history: [{ created, created_by: 'pantry build', comment: 'flattened image' }],
-  }
-
-  const { bytes: configBytes, digest: configDigest } = serializeConfig(config)
-  const { bytes: manifestBytes, digest: manifestDigest, manifest } = buildManifest(configDigest, configBytes.length, [layer])
-
-  const tags = options.tags ?? []
-  const outputDir = options.outputDir ? path.resolve(options.outputDir) : path.join(context, '.pantry', 'images')
-  fs.mkdirSync(outputDir, { recursive: true })
-
-  const ociLayoutPath = path.join(outputDir, 'oci-layout')
-  fs.mkdirSync(ociLayoutPath, { recursive: true })
-  writeOciLayout(ociLayoutPath, manifestBytes, manifestDigest, configBytes, configDigest, [layer], tags)
-
-  const archiveName = `${(tags[0] || 'image').replace(/[/:]/g, '_')}.tar`
-  const archivePath = path.join(outputDir, archiveName)
-  writeDockerArchive(archivePath, configBytes, configDigest, [layer], tags)
-
-  log(`built ${manifestDigest}`)
-
-  // Best-effort cleanup of the staging rootfs (keep outputs).
-  try { fs.rmSync(workRoot, { recursive: true, force: true }) }
-  catch { /* ignore */ }
-
-  return {
-    imageId: manifestDigest,
-    tags,
-    archivePath,
-    ociLayoutPath,
-    config,
-    layers: [layer],
-    configBytes,
-    configDigest,
-    manifestBytes,
-    manifestMediaType: manifest.mediaType,
+  finally {
+    try { fs.rmSync(workRoot, { recursive: true, force: true }) }
+    catch { /* ignore */ }
   }
 }
 
@@ -270,6 +311,7 @@ interface ApplyCtx {
   runMode: 'chroot' | 'host' | 'skip'
   matcher: ReturnType<typeof loadFreezer>
   log: (m: string) => void
+  buildArgs?: Record<string, string>
 }
 
 function applyInstruction(inst: DockerInstruction, state: BuildState, rootfs: string, ctx: ApplyCtx): void {
@@ -281,9 +323,15 @@ function applyInstruction(inst: DockerInstruction, state: BuildState, rootfs: st
       break
     }
     case 'ARG': {
-      const [k, v] = parseKeyValues(inst.args)[0] ?? []
-      if (k && !state.args.has(k))
-        state.args.set(k, v ? expand(v, state) : '')
+      const parsedArg = parseArgSpec(inst.args)
+      if (parsedArg) {
+        const [k, v] = parsedArg
+        const supplied = ctx.buildArgs?.[k]
+        if (supplied !== undefined)
+          state.args.set(k, supplied)
+        else if (!state.args.has(k))
+          state.args.set(k, v !== undefined ? expand(v, state) : '')
+      }
       break
     }
     case 'LABEL': {
@@ -292,9 +340,9 @@ function applyInstruction(inst: DockerInstruction, state: BuildState, rootfs: st
       break
     }
     case 'WORKDIR': {
-      const wd = argsExpanded.startsWith('/') ? argsExpanded : path.posix.join(state.workdir, argsExpanded)
+      const wd = normalizeContainerPath(state.workdir, argsExpanded)
       state.workdir = wd
-      fs.mkdirSync(path.join(rootfs, wd), { recursive: true })
+      fs.mkdirSync(resolveInRootfs(rootfs, '/', wd), { recursive: true })
       break
     }
     case 'USER': {
@@ -363,14 +411,16 @@ function applyCopy(inst: DockerInstruction, state: BuildState, rootfs: string, c
   const destAbs = resolveInRootfs(rootfs, state.workdir, dest)
   const destIsDir = dest.endsWith('/') || srcs.length > 1
 
-  // `COPY --from=stage` (or another image) copies from that stage's rootfs and
-  // is not subject to the build-context freezer.
-  if (fromStage && ctx.stageRootfs.has(fromStage)) {
-    const srcRoot = ctx.stageRootfs.get(fromStage)!
+  // `COPY --from=stage` copies from an earlier build stage's rootfs and is not
+  // subject to the build-context freezer.
+  if (fromStage) {
+    const srcRoot = ctx.stageRootfs.get(fromStage)
+    if (!srcRoot)
+      throw new Error(`COPY --from=${fromStage}: unknown build stage`)
     if (destIsDir)
       fs.mkdirSync(destAbs, { recursive: true })
     for (const src of srcs) {
-      const srcAbs = path.join(srcRoot, src)
+      const srcAbs = resolveInRootfs(srcRoot, '/', src)
       if (!fs.existsSync(srcAbs)) {
         ctx.log(`  COPY --from: source not found, skipping: ${src}`)
         continue
@@ -423,14 +473,15 @@ function applyRun(inst: DockerInstruction, state: BuildState, rootfs: string, ct
 
   const execArr = parseExecForm(inst.args)
   const env = { ...process.env, ...Object.fromEntries(state.env) } as Record<string, string>
-  const workdirInRootfs = path.join(rootfs, state.workdir)
+  const workdirInRootfs = resolveInRootfs(rootfs, '/', state.workdir)
   fs.mkdirSync(workdirInRootfs, { recursive: true })
 
   if (ctx.runMode === 'chroot') {
-    // Isolated: run inside the rootfs. cd into WORKDIR first for shell form.
+    // Isolated: run inside the rootfs. Single-quote WORKDIR before cd.
+    const quotedWd = `'${state.workdir.replace(/'/g, '\'\\\'\'')}'`
     const command = execArr
       ? execArr
-      : [...state.shell, `cd ${state.workdir} 2>/dev/null; ${expand(inst.args, state)}`]
+      : [...state.shell, `cd ${quotedWd} 2>/dev/null; ${expand(inst.args, state)}`]
     ctx.log(`  RUN ${execArr ? execArr.join(' ') : inst.args}`)
     execFileSync('chroot', [rootfs, ...command], { stdio: 'inherit', env })
     return

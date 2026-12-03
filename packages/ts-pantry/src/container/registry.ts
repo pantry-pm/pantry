@@ -2,6 +2,7 @@ import type { ImageReference, OciImageConfig, OciManifest } from './types'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 import process from 'node:process'
@@ -68,35 +69,51 @@ interface RequestResult {
   body: Buffer
 }
 
-/** Low-level HTTPS request returning the buffered body (follows redirects). */
+function stripAuthorizationHeader(headers: Record<string, string>): Record<string, string> {
+  const next: Record<string, string> = {}
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() !== 'authorization')
+      next[k] = v
+  }
+  return next
+}
+
+/** Low-level HTTP/HTTPS request returning the buffered body (follows redirects). */
 function request(
   url: string,
-  opts: { method?: string, headers?: Record<string, string>, body?: Buffer, maxRedirects?: number } = {},
+  opts: { method?: string, headers?: Record<string, string>, body?: Buffer, bodyFilePath?: string, maxRedirects?: number } = {},
 ): Promise<RequestResult> {
-  const { method = 'GET', headers = {}, body, maxRedirects = 5 } = opts
+  const { method = 'GET', headers = {}, body, bodyFilePath, maxRedirects = 5 } = opts
   return new Promise((resolve, reject) => {
     const u = new URL(url)
-    const req = https.request(
+    const isHttp = u.protocol === 'http:'
+    const transport = isHttp ? http : https
+    const reqHeaders: Record<string, string> = { 'User-Agent': 'pantry-container', ...headers }
+    if (body && !Object.keys(reqHeaders).some(k => k.toLowerCase() === 'content-length'))
+      reqHeaders['Content-Length'] = String(body.length)
+    else if (bodyFilePath && !Object.keys(reqHeaders).some(k => k.toLowerCase() === 'content-length'))
+      reqHeaders['Content-Length'] = String(fs.statSync(bodyFilePath).size)
+
+    const req = transport.request(
       {
         method,
         hostname: u.hostname,
-        port: u.port || 443,
+        port: u.port || (isHttp ? 80 : 443),
         path: u.pathname + u.search,
-        headers: { 'User-Agent': 'pantry-container', ...headers },
+        headers: reqHeaders,
         timeout: 60000,
       },
       (res) => {
         const status = res.statusCode || 0
         if (status >= 300 && status < 400 && res.headers.location && maxRedirects > 0) {
-          const loc = new URL(res.headers.location, url).toString()
+          const locUrl = new URL(res.headers.location, url)
           res.resume()
-          // Drop auth on cross-origin redirect (blob CDNs reject foreign creds).
-          const nextHeaders = { ...headers }
-          if (new URL(loc).hostname !== u.hostname)
-            delete nextHeaders.Authorization
-          return request(loc, { method, headers: nextHeaders, body, maxRedirects: maxRedirects - 1 }).then(resolve, reject)
+          // Drop auth on cross-origin redirect (checks scheme, host, and port; case-insensitive).
+          const nextHeaders = locUrl.origin !== u.origin ? stripAuthorizationHeader(headers) : { ...headers }
+          return request(locUrl.toString(), { method, headers: nextHeaders, body, bodyFilePath, maxRedirects: maxRedirects - 1 }).then(resolve, reject)
         }
         const chunks: Buffer[] = []
+        res.on('error', reject)
         res.on('data', c => chunks.push(c))
         res.on('end', () => resolve({ status, headers: res.headers, body: Buffer.concat(chunks) }))
       },
@@ -106,20 +123,32 @@ function request(
       req.destroy()
       reject(new Error(`timeout: ${url}`))
     })
-    if (body)
-      req.write(body)
-    req.end()
+    if (bodyFilePath) {
+      const stream = fs.createReadStream(bodyFilePath, { highWaterMark: 64 * 1024 })
+      stream.on('error', (err) => {
+        req.destroy()
+        reject(err)
+      })
+      stream.pipe(req)
+    }
+    else {
+      if (body)
+        req.write(body)
+      req.end()
+    }
   })
 }
 
-/** Stream a URL to a file, following redirects. Returns bytes written. */
-function download(url: string, dest: string, headers: Record<string, string> = {}, maxRedirects = 5): Promise<number> {
+/** Stream a URL to a file, following redirects, while computing its SHA-256 digest. */
+function download(url: string, dest: string, headers: Record<string, string> = {}, maxRedirects = 5): Promise<{ bytes: number, sha256: string }> {
   return new Promise((resolve, reject) => {
     const u = new URL(url)
-    const req = https.get(
+    const isHttp = u.protocol === 'http:'
+    const transport = isHttp ? http : https
+    const req = transport.get(
       {
         hostname: u.hostname,
-        port: u.port || 443,
+        port: u.port || (isHttp ? 80 : 443),
         path: u.pathname + u.search,
         headers: { 'User-Agent': 'pantry-container', ...headers },
         timeout: 120000,
@@ -128,22 +157,30 @@ function download(url: string, dest: string, headers: Record<string, string> = {
         const status = res.statusCode || 0
         if (status >= 300 && status < 400 && res.headers.location && maxRedirects > 0) {
           res.resume()
-          const loc = new URL(res.headers.location, url).toString()
-          const nextHeaders = { ...headers }
-          if (new URL(loc).hostname !== u.hostname)
-            delete nextHeaders.Authorization
-          return download(loc, dest, nextHeaders, maxRedirects - 1).then(resolve, reject)
+          const locUrl = new URL(res.headers.location, url)
+          const nextHeaders = locUrl.origin !== u.origin ? stripAuthorizationHeader(headers) : { ...headers }
+          return download(locUrl.toString(), dest, nextHeaders, maxRedirects - 1).then(resolve, reject)
         }
         if (status < 200 || status >= 300) {
           res.resume()
           return reject(new Error(`HTTP ${status} downloading ${url}`))
         }
         const out = fs.createWriteStream(dest)
+        const hash = createHash('sha256')
         let written = 0
-        res.on('data', (c) => { written += c.length })
+        const fail = (err: Error) => {
+          out.destroy()
+          fs.rmSync(dest, { force: true })
+          reject(err)
+        }
+        res.on('error', fail)
+        res.on('data', (c: Buffer) => {
+          written += c.length
+          hash.update(c)
+        })
         res.pipe(out)
-        out.on('finish', () => out.close(() => resolve(written)))
-        out.on('error', reject)
+        out.on('finish', () => out.close(() => resolve({ bytes: written, sha256: `sha256:${hash.digest('hex')}` })))
+        out.on('error', fail)
       },
     )
     req.on('error', reject)
@@ -198,10 +235,14 @@ async function authToken(host: string, repository: string, actions: string): Pro
 /** Resolve which base URL + host-key to use, honoring pantry-first lookup. */
 function resolveHosts(ref: ImageReference): Array<{ base: string, hostKey: string }> {
   if (!ref.implicitRegistry && ref.registry) {
-    // Explicit registry — use it directly. If it's our own host, use the
-    // pantry token path.
-    const isPantry = PANTRY_REGISTRY.includes(ref.registry)
-    return [{ base: isPantry ? PANTRY_REGISTRY : `https://${ref.registry}`, hostKey: isPantry ? 'pantry' : ref.registry }]
+    // Explicit registry — exact host match so substrings like `pantry.dev`
+    // never match `registry.pantry.dev` and leak PANTRY_TOKEN.
+    let pantryHost = ''
+    try { pantryHost = new URL(PANTRY_REGISTRY).host }
+    catch { /* invalid PANTRY_REGISTRY */ }
+    const isPantry = pantryHost !== '' && ref.registry.toLowerCase() === pantryHost.toLowerCase()
+    const scheme = ref.registry.startsWith('localhost') || ref.registry.startsWith('127.0.0.1') ? 'http' : 'https'
+    return [{ base: isPantry ? PANTRY_REGISTRY : `${scheme}://${ref.registry}`, hostKey: isPantry ? 'pantry' : ref.registry }]
   }
   // Implicit registry: try the pantry registry first, then Docker Hub.
   return [
@@ -250,6 +291,9 @@ export async function pullImage(refStr: string, blobDir: string, opts: { platfor
       if (res.status !== 200)
         throw new Error(`${base}: manifest HTTP ${res.status}`)
 
+      if (ref.digest && digest(res.body) !== ref.digest)
+        throw new Error(`${base}: manifest digest mismatch (expected ${ref.digest}, got ${digest(res.body)})`)
+
       let manifest = JSON.parse(res.body.toString()) as any
       // Multi-arch index → select the matching platform manifest.
       if (manifest.manifests && Array.isArray(manifest.manifests)) {
@@ -261,20 +305,24 @@ export async function pullImage(refStr: string, blobDir: string, opts: { platfor
         res = await fetchManifest(base, ref.repository, pick.digest, token)
         if (res.status !== 200)
           throw new Error(`${base}: platform manifest HTTP ${res.status}`)
+        if (pick.digest && digest(res.body) !== pick.digest)
+          throw new Error(`${base}: platform manifest digest mismatch (expected ${pick.digest}, got ${digest(res.body)})`)
         manifest = JSON.parse(res.body.toString())
       }
 
       const manifestDigest = digest(res.body)
       const authHeader: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
 
-      // Config blob.
+      // Config blob (verified against its declared SHA-256 digest).
       const configDigest = manifest.config.digest
       const configRes = await request(`${base}/v2/${ref.repository}/blobs/${configDigest}`, { headers: authHeader })
       if (configRes.status !== 200)
         throw new Error(`${base}: config blob HTTP ${configRes.status}`)
+      if (digest(configRes.body) !== configDigest)
+        throw new Error(`${base}: config blob digest mismatch (expected ${configDigest}, got ${digest(configRes.body)})`)
       const config = JSON.parse(configRes.body.toString()) as OciImageConfig
 
-      // Layer blobs → stream to disk.
+      // Layer blobs → stream to disk and verify SHA-256 digest before accepting.
       const layers: PulledImage['layers'] = []
       const diffIds = config.rootfs?.diff_ids || []
       for (let i = 0; i < manifest.layers.length; i++) {
@@ -282,8 +330,12 @@ export async function pullImage(refStr: string, blobDir: string, opts: { platfor
         const dest = path.join(blobDir, `${digestHex(layer.digest)}.tar.gz`)
         if (!opts.quiet)
           console.error(`  ↓ layer ${i + 1}/${manifest.layers.length} ${layer.digest.slice(0, 19)}…`)
-        const size = await download(`${base}/v2/${ref.repository}/blobs/${layer.digest}`, dest, authHeader)
-        layers.push({ digest: layer.digest, diffId: diffIds[i] || '', path: dest, size })
+        const dl = await download(`${base}/v2/${ref.repository}/blobs/${layer.digest}`, dest, authHeader)
+        if (dl.sha256 !== layer.digest) {
+          fs.rmSync(dest, { force: true })
+          throw new Error(`${base}: layer blob digest mismatch (expected ${layer.digest}, got ${dl.sha256})`)
+        }
+        layers.push({ digest: layer.digest, diffId: diffIds[i] || '', path: dest, size: dl.bytes })
       }
 
       return { manifest, manifestDigest, config, layers, source: base }
@@ -315,7 +367,7 @@ export async function pushImage(opts: {
   const token = await authToken(hostKey, opts.repository, 'push,pull')
   const auth: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
 
-  const pushBlob = async (digestStr: string, data: Buffer): Promise<void> => {
+  const pushBlob = async (digestStr: string, source: { buffer?: Buffer, filePath?: string }): Promise<void> => {
     const head = await request(`${base}/v2/${opts.repository}/blobs/${digestStr}`, { method: 'HEAD', headers: auth })
     if (head.status === 200)
       return
@@ -328,20 +380,21 @@ export async function pushImage(opts: {
     const put = await request(putUrl.toString(), {
       method: 'PUT',
       headers: { ...auth, 'Content-Type': 'application/octet-stream' },
-      body: data,
+      body: source.buffer,
+      bodyFilePath: source.filePath,
     })
     if (put.status !== 201)
       throw new Error(`push: blob PUT HTTP ${put.status}`)
   }
 
-  // Config + layer blobs.
+  // Config + layer blobs (layer files are streamed with explicit Content-Length).
   if (!opts.quiet)
     console.error('  ↑ config')
-  await pushBlob(opts.configDigest, opts.configBytes)
+  await pushBlob(opts.configDigest, { buffer: opts.configBytes })
   for (let i = 0; i < opts.layers.length; i++) {
     if (!opts.quiet)
       console.error(`  ↑ layer ${i + 1}/${opts.layers.length}`)
-    await pushBlob(opts.layers[i].digest, fs.readFileSync(opts.layers[i].path))
+    await pushBlob(opts.layers[i].digest, { filePath: opts.layers[i].path })
   }
 
   // Manifest.
@@ -358,16 +411,32 @@ export async function pushImage(opts: {
 }
 
 /**
- * Verify a gzipped layer blob on disk matches its digest. Used after pulls.
+ * Verify a gzipped layer blob on disk matches its digest using 64 KB streaming reads.
  */
 export function verifyBlob(filePath: string, expectedDigest: string): boolean {
   const hash = createHash('sha256')
-  hash.update(fs.readFileSync(filePath))
+  const fd = fs.openSync(filePath, 'r')
+  try {
+    const buf = Buffer.allocUnsafe(64 * 1024)
+    let bytesRead = 0
+    while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0)
+      hash.update(buf.subarray(0, bytesRead))
+  }
+  finally {
+    fs.closeSync(fd)
+  }
   return `sha256:${hash.digest('hex')}` === expectedDigest
 }
 
-/** Extract a gzipped layer tarball into a rootfs dir (system tar). */
+/** Extract a gzipped layer tarball into a rootfs dir after validating entry paths. */
 export function extractLayer(layerGzPath: string, rootfsDir: string): void {
   fs.mkdirSync(rootfsDir, { recursive: true })
-  execFileSync('tar', ['xzf', layerGzPath, '-C', rootfsDir], { stdio: 'pipe', maxBuffer: 1024 * 1024 * 512 })
+  const listing = execFileSync('tar', ['tzf', layerGzPath], { encoding: 'utf8', maxBuffer: 1024 * 1024 * 64 })
+  for (const rawLine of listing.split('\n')) {
+    const entry = rawLine.trim()
+    if (!entry) continue
+    if (entry.startsWith('/') || entry.split('/').includes('..'))
+      throw new Error(`Refusing to extract unsafe layer tar entry: ${entry}`)
+  }
+  execFileSync('tar', ['xzf', layerGzPath, '--no-same-owner', '-C', rootfsDir], { stdio: 'pipe', maxBuffer: 1024 * 1024 * 64 })
 }

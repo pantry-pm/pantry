@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { gzipSync } from 'node:zlib'
+import { createGzip } from 'node:zlib'
 import { MEDIA_TYPE } from './types'
 
 /** Compute `sha256:<hex>` for a buffer. */
@@ -39,23 +39,71 @@ export function tarDirectory(rootfsDir: string): Buffer {
 }
 
 /**
- * Build a single OCI layer from a rootfs directory: produce the uncompressed
- * tar (→ diffId), gzip it (→ digest), and write the gzipped blob to `blobDir`.
- * Also writes the uncompressed tar next to it (needed for docker-archive).
+ * Build a single OCI layer from a rootfs directory using streaming I/O (never
+ * loads the full uncompressed or gzipped layer into RAM): produce the
+ * uncompressed tar (→ diffId), stream-gzip it (→ digest), and write both blobs
+ * into `blobDir`.
  */
-export function buildLayerFromRootfs(rootfsDir: string, blobDir: string): BuiltLayer & { tarPath: string } {
-  const tar = tarDirectory(rootfsDir)
-  const diffId = digest(tar)
-  const gz = gzipSync(tar, { level: 6 })
-  const blobDigest = digest(gz)
-
+export async function buildLayerFromRootfs(rootfsDir: string, blobDir: string): Promise<BuiltLayer & { tarPath: string }> {
   fs.mkdirSync(blobDir, { recursive: true })
-  const gzPath = path.join(blobDir, `${digestHex(blobDigest)}.tar.gz`)
-  const tarPath = path.join(blobDir, `${digestHex(diffId)}.tar`)
-  fs.writeFileSync(gzPath, gz)
-  fs.writeFileSync(tarPath, tar)
+  const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const tmpTar = path.join(blobDir, `.layer-${stamp}.tar`)
+  const tmpGz = path.join(blobDir, `.layer-${stamp}.tar.gz`)
 
-  return { digest: blobDigest, diffId, size: gz.length, path: gzPath, tarPath }
+  try {
+    execFileSync('tar', ['-cf', tmpTar, '--numeric-owner', '-C', rootfsDir, '.'], {
+      stdio: 'pipe',
+      maxBuffer: 1024 * 1024 * 64,
+    })
+
+    const tarHash = createHash('sha256')
+    const gzHash = createHash('sha256')
+    let gzSize = 0
+
+    await new Promise<void>((resolve, reject) => {
+      const src = fs.createReadStream(tmpTar, { highWaterMark: 64 * 1024 })
+      const gzip = createGzip({ level: 6 })
+      const dst = fs.createWriteStream(tmpGz)
+
+      const fail = (err: Error) => {
+        src.destroy()
+        gzip.destroy()
+        dst.destroy()
+        reject(err)
+      }
+
+      src.on('error', fail)
+      gzip.on('error', fail)
+      dst.on('error', fail)
+
+      src.on('data', (chunk: Buffer | string) => {
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+        tarHash.update(buf)
+      })
+      gzip.on('data', (chunk: Buffer | string) => {
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+        gzHash.update(buf)
+        gzSize += buf.length
+      })
+      dst.on('finish', () => resolve())
+
+      src.pipe(gzip).pipe(dst)
+    })
+
+    const diffId = `sha256:${tarHash.digest('hex')}`
+    const blobDigest = `sha256:${gzHash.digest('hex')}`
+    const tarPath = path.join(blobDir, `${digestHex(diffId)}.tar`)
+    const gzPath = path.join(blobDir, `${digestHex(blobDigest)}.tar.gz`)
+    fs.renameSync(tmpTar, tarPath)
+    fs.renameSync(tmpGz, gzPath)
+
+    return { digest: blobDigest, diffId, size: gzSize, path: gzPath, tarPath }
+  }
+  catch (err) {
+    fs.rmSync(tmpTar, { force: true })
+    fs.rmSync(tmpGz, { force: true })
+    throw err
+  }
 }
 
 /** Serialize an image config to canonical JSON bytes + its digest. */
