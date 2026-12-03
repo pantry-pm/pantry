@@ -72,39 +72,20 @@ fn copyDir(src: []const u8, dest: []const u8) !void {
     // Create destination directory
     try io_helper.makePath(dest);
 
-    // Iterate and copy
+    // Iterate and copy using stack path buffers (avoids per-entry heap/mmap allocations).
+    var src_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var dest_buf: [std.fs.max_path_bytes]u8 = undefined;
     var it = src_dir.iterate();
     while (it.next() catch null) |entry| {
         switch (entry.kind) {
             .file => {
-                // Build full paths for source and destination
-                const src_file = try std.fs.path.join(
-                    std.heap.page_allocator,
-                    &[_][]const u8{ src, entry.name },
-                );
-                defer std.heap.page_allocator.free(src_file);
-
-                const dest_file = try std.fs.path.join(
-                    std.heap.page_allocator,
-                    &[_][]const u8{ dest, entry.name },
-                );
-                defer std.heap.page_allocator.free(dest_file);
-
+                const src_file = try std.fmt.bufPrint(&src_buf, "{s}/{s}", .{ src, entry.name });
+                const dest_file = try std.fmt.bufPrint(&dest_buf, "{s}/{s}", .{ dest, entry.name });
                 try io_helper.copyFile(src_file, dest_file);
             },
             .directory => {
-                const src_subdir = try std.fs.path.join(
-                    std.heap.page_allocator,
-                    &[_][]const u8{ src, entry.name },
-                );
-                defer std.heap.page_allocator.free(src_subdir);
-
-                const dest_subdir = try std.fs.path.join(
-                    std.heap.page_allocator,
-                    &[_][]const u8{ dest, entry.name },
-                );
-                defer std.heap.page_allocator.free(dest_subdir);
-
+                const src_subdir = try std.fmt.bufPrint(&src_buf, "{s}/{s}", .{ src, entry.name });
+                const dest_subdir = try std.fmt.bufPrint(&dest_buf, "{s}/{s}", .{ dest, entry.name });
                 try copyDir(src_subdir, dest_subdir);
             },
             else => {},

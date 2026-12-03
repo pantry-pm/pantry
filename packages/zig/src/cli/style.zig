@@ -44,8 +44,7 @@ pub fn isCI() bool {
     // Check common CI environment variables
     const ci_vars = [_][]const u8{ "CI", "GITHUB_ACTIONS", "NO_COLOR", "BUILDKITE", "CIRCLECI", "GITLAB_CI" };
     for (ci_vars) |v| {
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, v) catch null) |val| {
-            std.heap.page_allocator.free(val);
+        if (io_helper.getenv(v) != null) {
             ci_detected = .yes;
             return true;
         }
@@ -61,8 +60,7 @@ pub fn isCI() bool {
 var gha_detected: enum { unknown, yes, no } = .unknown;
 pub fn isGitHubActions() bool {
     if (gha_detected != .unknown) return gha_detected == .yes;
-    if (io_helper.getEnvVarOwned(std.heap.page_allocator, "GITHUB_ACTIONS") catch null) |value| {
-        std.heap.page_allocator.free(value);
+    if (io_helper.getenv("GITHUB_ACTIONS") != null) {
         gha_detected = .yes;
         return true;
     }
@@ -115,19 +113,16 @@ var color_state: enum { unknown, on, off } = .unknown;
 
 pub fn colorsEnabled() bool {
     if (color_state != .unknown) return color_state == .on;
-    const a = std.heap.page_allocator;
     // NO_COLOR (any value) wins.
-    if (io_helper.getEnvVarOwned(a, "NO_COLOR")) |v| {
-        a.free(v);
+    if (io_helper.getenv("NO_COLOR") != null) {
         color_state = .off;
         return false;
-    } else |_| {}
+    }
     // FORCE_COLOR keeps color even when piped (useful for CI logs that render it).
-    if (io_helper.getEnvVarOwned(a, "FORCE_COLOR")) |v| {
-        a.free(v);
+    if (io_helper.getenv("FORCE_COLOR") != null) {
         color_state = .on;
         return true;
-    } else |_| {}
+    }
     // Otherwise: colorize only on a real terminal.
     const tty = io_helper.File.stdout().isTty(io_helper.io) catch false;
     color_state = if (tty) .on else .off;
@@ -478,10 +473,10 @@ pub fn printFailureReport() void {
     if (builtin.is_test) return;
     if (failure_report_printed) return;
     var buffer: [24 * 1024]u8 = undefined;
-    const annotate = if (io_helper.getEnvVarOwned(std.heap.page_allocator, "GITHUB_ACTIONS") catch null) |value| blk: {
-        defer std.heap.page_allocator.free(value);
-        break :blk std.mem.eql(u8, value, "true");
-    } else false;
+    const annotate = if (io_helper.getenv("GITHUB_ACTIONS")) |value|
+        std.mem.eql(u8, value, "true")
+    else
+        false;
     const report = formatFailureReport(&buffer, annotate);
     failure_report_printed = true;
     if (report.len == 0) return;

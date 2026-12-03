@@ -21,48 +21,32 @@ pub const Shell = enum {
     /// for PowerShell on Windows where `$SHELL` is unset.
     pub fn detect() Shell {
         // Explicit override
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "PANTRY_SHELL")) |forced| {
-            defer std.heap.page_allocator.free(forced);
+        if (io_helper.getenv("PANTRY_SHELL")) |forced| {
             if (std.mem.eql(u8, forced, "zsh")) return .zsh;
             if (std.mem.eql(u8, forced, "bash")) return .bash;
             if (std.mem.eql(u8, forced, "fish")) return .fish;
             if (std.mem.eql(u8, forced, "nushell") or std.mem.eql(u8, forced, "nu")) return .nushell;
             if (std.mem.eql(u8, forced, "powershell") or std.mem.eql(u8, forced, "pwsh")) return .powershell;
             if (std.mem.eql(u8, forced, "den")) return .den;
-        } else |_| {}
+        }
 
         // Active shell markers beat $SHELL because $SHELL names the login shell.
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "DEN_VERSION")) |den| {
-            std.heap.page_allocator.free(den);
-            return .den;
-        } else |_| {}
+        if (io_helper.getenv("DEN_VERSION") != null) return .den;
+        if (io_helper.getenv("NU_VERSION") != null) return .nushell;
+        if (io_helper.getenv("FISH_VERSION") != null) return .fish;
 
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "NU_VERSION")) |nu| {
-            std.heap.page_allocator.free(nu);
-            return .nushell;
-        } else |_| {}
-
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "FISH_VERSION")) |fish| {
-            std.heap.page_allocator.free(fish);
-            return .fish;
-        } else |_| {}
-
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "SHELL")) |shell_env| {
-            defer std.heap.page_allocator.free(shell_env);
+        if (io_helper.getenv("SHELL")) |shell_env| {
             if (std.mem.endsWith(u8, shell_env, "zsh")) return .zsh;
             if (std.mem.endsWith(u8, shell_env, "bash")) return .bash;
             if (std.mem.endsWith(u8, shell_env, "fish")) return .fish;
             if (std.mem.endsWith(u8, shell_env, "nu")) return .nushell;
             if (std.mem.endsWith(u8, shell_env, "den")) return .den;
             if (std.mem.endsWith(u8, shell_env, "pwsh") or std.mem.endsWith(u8, shell_env, "powershell")) return .powershell;
-        } else |_| {}
+        }
 
         // PowerShell sets $PSModulePath (checked after $SHELL so Unix users
         // who merely have pwsh installed aren't misdetected as PowerShell).
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "PSModulePath")) |ps| {
-            std.heap.page_allocator.free(ps);
-            return .powershell;
-        } else |_| {}
+        if (io_helper.getenv("PSModulePath") != null) return .powershell;
 
         return .unknown;
     }
@@ -309,16 +293,26 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
         \\#   back to a known non-project one test                     (~6ms)
         \\#   anywhere else               the above plus one fork      (~30ms)
         \\#
-        \\# PATH is rebuilt from a remembered base rather than edited, because
-        \\# removing an entry means either substitution or a split loop and both
-        \\# cost more per `cd` than assigning a string that is already built.
-        \\__PANTRY_BASE_PATH="$PATH"
-        \\[ -d "$HOME/.local/share/pantry/global/bin" ] && __PANTRY_BASE_PATH="$HOME/.local/share/pantry/global/bin:$PATH"
-        \\PATH="$__PANTRY_BASE_PATH"
-        \\export PATH
+        \\# Add global packages to PATH once without duplicating or clobbering user PATH edits.
+        \\__pg_p=":$PATH:"
+        \\__pg_g="$HOME/.local/share/pantry/global/bin"
+        \\[ -d "$__pg_g" ] && [ "${__pg_p#*":$__pg_g:"}" = "$__pg_p" ] && PATH="$__pg_g:$PATH" && export PATH
+        \\
+        \\__pantry_strip_entry() {
+        \\    [ -n "$1" ] || return 0
+        \\    __ps_p=":$PATH:"
+        \\    __ps_a="${__ps_p#*":$1:"}"
+        \\    [ "$__ps_a" = "$__ps_p" ] && return 0
+        \\    __ps_b="${__ps_p%%":$1:"*}"
+        \\    __ps_b="${__ps_b#:}"
+        \\    __ps_a="${__ps_a%:}"
+        \\    [ -n "$__ps_b" ] && [ -n "$__ps_a" ] && PATH="$__ps_b:$__ps_a" && return 0
+        \\    PATH="$__ps_b$__ps_a"
+        \\}
         \\
         \\__pantry_deactivate() {
-        \\    PATH="$__PANTRY_BASE_PATH"
+        \\    [ -n "$PANTRY_BIN_PATH" ] && __pantry_strip_entry "$PANTRY_BIN_PATH"
+        \\    [ -n "$PANTRY_ENV_BIN_PATH" ] && __pantry_strip_entry "$PANTRY_ENV_BIN_PATH"
         \\    export PATH
         \\    __PANTRY_PROJECT_SLASH=""
         \\    unset PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH PANTRY_BIN_PATH
@@ -331,20 +325,21 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
         \\    __pa_env="${1%%|*}"
         \\    __pa_proj="${1#*|}"
         \\    [ "$__pa_proj" = "$1" ] && __pa_proj="$2"
-        \\    __pa_path="$__PANTRY_BASE_PATH"
-        \\    [ -d "$__pa_env/bin" ] && __pa_path="$__pa_env/bin:$__pa_path"
-        \\    [ -d "$__pa_proj/pantry/.bin" ] && __pa_path="$__pa_proj/pantry/.bin:$__pa_path"
-        \\    [ "$__pa_path" = "$__PANTRY_BASE_PATH" ] && return 1
-        \\    PATH="$__pa_path"
+        \\    __pa_has_env=0
+        \\    __pa_has_local=0
+        \\    [ -d "$__pa_env/bin" ] && __pa_has_env=1
+        \\    [ -d "$__pa_proj/pantry/.bin" ] && __pa_has_local=1
+        \\    [ "$__pa_has_env" = 0 ] && [ "$__pa_has_local" = 0 ] && return 1
+        \\    __pantry_deactivate
+        \\    [ "$__pa_has_env" = 1 ] && __pantry_strip_entry "$__pa_env/bin" && PATH="$__pa_env/bin:$PATH" && PANTRY_ENV_BIN_PATH="$__pa_env/bin" && export PANTRY_ENV_BIN_PATH
+        \\    [ "$__pa_has_local" = 1 ] && __pantry_strip_entry "$__pa_proj/pantry/.bin" && PATH="$__pa_proj/pantry/.bin:$PATH" && PANTRY_BIN_PATH="$__pa_proj/pantry/.bin" && export PANTRY_BIN_PATH
         \\    export PATH
         \\    PANTRY_CURRENT_PROJECT="$__pa_proj"
         \\    PANTRY_ENV_DIR="$__pa_env"
-        \\    PANTRY_ENV_BIN_PATH="$__pa_env/bin"
-        \\    PANTRY_BIN_PATH="$__pa_proj/pantry/.bin"
         \\    # Precomputed here so the hot path below is a single strip and a
         \\    # single test, whatever the project path looks like.
         \\    __PANTRY_PROJECT_SLASH="$__pa_proj/"
-        \\    export PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH PANTRY_BIN_PATH
+        \\    export PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR
         \\    [ -n "$PANTRY_QUIET" ] || printf '\xe2\x9a\xa1 pantry env activated \xe2\x86\x92 %s\n' "${__pa_proj##*/}"
         \\    return 0
         \\}
@@ -363,7 +358,7 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
         \\    # installed by pantry; anything else belongs to its own package
         \\    # manager. Memoised above, per project, like the install itself.
         \\    pantry shell:route "${__ps_lookup#*|}" >/dev/null 2>&1 || return 0
-        \\    printf 'pantry: installing dependencies for %s\n' "${PWD##*/}"
+        \\    [ -n "$PANTRY_QUIET" ] || printf 'pantry: installing dependencies for %s\n' "${PWD##*/}"
         \\    pantry install
         \\    __ps_lookup="$(pantry shell:lookup "$PWD" 2>/dev/null)"
         \\    [ -n "$__ps_lookup" ] && __pantry_activate "$__ps_lookup" "$PWD" && __PANTRY_NOINSTALL=""
@@ -379,15 +374,17 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
         \\# inside /srv/app). With no project active the prefix is empty, nothing
         \\# strips, and it falls through.
         \\chpwd() {
+        \\    __cp_rc=$?
         \\    __cp_pwd="$PWD/"
         \\    __cp_rest="${__cp_pwd#$__PANTRY_PROJECT_SLASH}"
-        \\    [ "$__cp_rest" != "$__cp_pwd" ] && return 0
+        \\    [ "$__cp_rest" != "$__cp_pwd" ] && return $__cp_rc
         \\    # The remembered non-project directory only short-circuits when
         \\    # nothing is active. Checking it first meant stepping out of a
         \\    # project into a directory already known to have none skipped the
         \\    # switch entirely, and the project stayed on PATH.
-        \\    [ -z "$PANTRY_CURRENT_PROJECT" ] && [ "$PWD" = "$__PANTRY_LAST_NONE" ] && return 0
+        \\    [ -z "$PANTRY_CURRENT_PROJECT" ] && [ "$PWD" = "$__PANTRY_LAST_NONE" ] && return $__cp_rc
         \\    __pantry_switch
+        \\    return $__cp_rc
         \\}
         \\
         \\# Once at shell start: den fires chpwd on a change, not on the first
@@ -399,13 +396,12 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
 
 /// Generate zsh hook. Delegates to the full `dev:shellcode` template — the
 /// template registers its own chpwd hook, caching, opt-in gating and PATH
-/// repair. (A previous version eval'd `pantry shell:lookup` output directly,
-/// but lookup emits `env_dir|project_dir`, NOT shell code — eval parsed the
-/// `|` as a pipeline and tried to execute both paths as commands.)
+/// repair. Pins PANTRY_SHELL=zsh so login $SHELL (e.g. den/fish) can't cause
+/// zsh to receive another shell's code.
 fn generateZshHook(allocator: std.mem.Allocator) ![]const u8 {
     const hook =
         \\# pantry shell integration for zsh
-        \\command -v pantry >/dev/null 2>&1 && eval "$(pantry dev:shellcode)"
+        \\command -v pantry >/dev/null 2>&1 && eval "$(PANTRY_SHELL=zsh pantry dev:shellcode)"
     ;
     return try allocator.dupe(u8, hook);
 }
@@ -415,7 +411,7 @@ fn generateZshHook(allocator: std.mem.Allocator) ![]const u8 {
 fn generateBashHook(allocator: std.mem.Allocator) ![]const u8 {
     const hook =
         \\# pantry shell integration for bash
-        \\command -v pantry >/dev/null 2>&1 && eval "$(pantry dev:shellcode)"
+        \\command -v pantry >/dev/null 2>&1 && eval "$(PANTRY_SHELL=bash pantry dev:shellcode)"
     ;
     return try allocator.dupe(u8, hook);
 }
@@ -770,12 +766,12 @@ test "den: leaving a project is never short-circuited by the non-project memo" {
     try std.testing.expect(guard < memo);
 }
 
-test "den: PATH is rebuilt from the remembered base rather than edited" {
+test "den: PATH edits strip only pantry entries without ${PATH// substitution" {
     const allocator = std.testing.allocator;
     const hook = try generateHook(.den, allocator);
     defer allocator.free(hook);
 
-    try std.testing.expect(std.mem.indexOf(u8, hook, "__PANTRY_BASE_PATH") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hook, "__pantry_strip_entry") != null);
     // Substitution over PATH is both slow here and mis-evaluated by den when
     // the pattern holds a variable.
     try std.testing.expect(std.mem.indexOf(u8, hook, "${PATH//") == null);

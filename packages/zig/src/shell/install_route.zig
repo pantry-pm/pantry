@@ -526,3 +526,78 @@ test "den: cd runs pantry install only in pantry projects" {
     // The JS-only project was routed away before any install ran.
     try testing.expect(std.mem.indexOf(u8, log, "/js-only\ninstall") == null);
 }
+
+test "den: hook preserves mid-session PATH edits and command exit status" {
+    const allocator = testing.allocator;
+    if (!haveShell(allocator, "den")) return error.SkipZigTest;
+    const f = try Fixture.init(allocator);
+    defer f.deinit();
+
+    const hook = try integration.generateHook(.den, allocator);
+    defer allocator.free(hook);
+    try f.write("hook.sh", hook);
+    try f.write("proj-a/pantry/.bin/.keep", "");
+    try f.write("proj-b/pantry/.bin/.keep", "");
+    try f.write("plain/.keep", "");
+    try f.write("home/.keep", "");
+    try f.write("bin/pantry",
+        \\#!/bin/sh
+        \\case "$1" in
+        \\  shell:lookup)
+        \\    case "$2" in
+        \\      */proj-a*) echo "$2/env|$2"; exit 0 ;;
+        \\      */proj-b*) echo "$2/env|$2"; exit 0 ;;
+        \\      *) exit 1 ;;
+        \\    esac
+        \\    ;;
+        \\esac
+        \\exit 0
+        \\
+    );
+    const stub = try f.path("bin/pantry");
+    defer allocator.free(stub);
+    const chmod = try io_helper.childRun(allocator, &.{ "chmod", "+x", stub });
+    allocator.free(chmod.stdout);
+    allocator.free(chmod.stderr);
+
+    const script = try std.fmt.allocPrint(allocator,
+        \\HOME="{0s}/home"
+        \\export HOME
+        \\PATH="{0s}/bin:$PATH"
+        \\export PATH
+        \\PANTRY_QUIET=1
+        \\export PANTRY_QUIET
+        \\source "{0s}/hook.sh"
+        \\# Mid-session PATH edit must survive entering, switching, and leaving projects.
+        \\PATH="/custom/user/tools:$PATH"
+        \\export PATH
+        \\cd "{0s}/proj-a"
+        \\chpwd
+        \\case ":$PATH:" in *":/custom/user/tools:"*) ;; *) exit 21 ;; esac
+        \\case ":$PATH:" in *":{0s}/proj-a/pantry/.bin:"*) ;; *) exit 22 ;; esac
+        \\cd "{0s}/proj-b"
+        \\chpwd
+        \\case ":$PATH:" in *":/custom/user/tools:"*) ;; *) exit 23 ;; esac
+        \\case ":$PATH:" in *":{0s}/proj-a/pantry/.bin:"*) exit 24 ;; esac
+        \\case ":$PATH:" in *":{0s}/proj-b/pantry/.bin:"*) ;; *) exit 25 ;; esac
+        \\cd "{0s}/plain"
+        \\chpwd
+        \\case ":$PATH:" in *":/custom/user/tools:"*) ;; *) exit 26 ;; esac
+        \\case ":$PATH:" in *":{0s}/proj-b/pantry/.bin:"*) exit 27 ;; esac
+        \\(exit 37)
+        \\chpwd
+        \\[ "$?" -eq 37 ] || exit 28
+        \\
+    , .{f.root});
+    defer allocator.free(script);
+    try f.write("run.sh", script);
+    const run_path = try f.path("run.sh");
+    defer allocator.free(run_path);
+    const res = try io_helper.childRun(allocator, &.{ "den", "--norc", run_path });
+    defer allocator.free(res.stdout);
+    defer allocator.free(res.stderr);
+    if (res.term != .exited or res.term.exited != 0) {
+        std.debug.print("den PATH/exit-status test failed ({any}):\nstdout: {s}\nstderr: {s}\n", .{ res.term, res.stdout, res.stderr });
+        return error.ShellContractFailed;
+    }
+}
