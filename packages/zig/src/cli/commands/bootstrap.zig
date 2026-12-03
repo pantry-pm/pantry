@@ -175,14 +175,20 @@ fn installBun(allocator: std.mem.Allocator, install_path: []const u8, verbose: b
     const install_script = io_helper.httpGet(allocator, "https://bun.sh/install") catch return error.BunInstallFailed;
     defer allocator.free(install_script);
 
-    // Write script to temp file and execute with bash
+    // Write script to an exclusive, random, 0600 temp file to prevent /tmp symlink/TOCTOU races
     const tmp_dir = io_helper.getTempDir();
+    var random: [8]u8 = undefined;
+    io_helper.randomBytes(&random);
     var tmp_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const script_path = std.fmt.bufPrint(&tmp_buf, "{s}/pantry-bun-install.sh", .{tmp_dir}) catch return error.BunInstallFailed;
+    const script_path = std.fmt.bufPrint(&tmp_buf, "{s}/pantry-bun-install-{x}.sh", .{ tmp_dir, std.mem.readInt(u64, &random, .little) }) catch return error.BunInstallFailed;
     {
-        const script_file = io_helper.cwd().createFile(io_helper.io, script_path, .{}) catch return error.BunInstallFailed;
+        const script_file = io_helper.cwd().createFile(io_helper.io, script_path, .{
+            .exclusive = true,
+            .permissions = io_helper.File.Permissions.fromMode(0o600),
+        }) catch return error.BunInstallFailed;
         io_helper.writeAllToFile(script_file, install_script) catch {
             script_file.close(io_helper.io);
+            io_helper.deleteFile(script_path) catch {};
             return error.BunInstallFailed;
         };
         script_file.close(io_helper.io);

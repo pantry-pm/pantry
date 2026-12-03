@@ -632,6 +632,26 @@ pub const Installer = struct {
     }
 
     /// Batch install all packages from lockfile in parallel.
+    /// Validate a managed npm/JS package name against path traversal (`..`, `\`, NUL, extra `/`).
+    fn isSafeManagedPackageName(name: []const u8) bool {
+        if (name.len == 0 or name.len > 214) return false;
+        if (std.mem.indexOfAny(u8, name, "\\\x00") != null) return false;
+        if (name[0] == '/' or name[name.len - 1] == '/') return false;
+        if (name[0] == '@') {
+            const slash = std.mem.indexOfScalar(u8, name, '/') orelse return false;
+            if (slash <= 1 or slash + 1 >= name.len) return false;
+            if (std.mem.indexOfScalarPos(u8, name, slash + 1, '/') != null) return false;
+            const scope = name[1..slash];
+            const pkg = name[slash + 1 ..];
+            if (std.mem.eql(u8, scope, ".") or std.mem.eql(u8, scope, "..") or
+                std.mem.eql(u8, pkg, ".") or std.mem.eql(u8, pkg, "..")) return false;
+            return true;
+        }
+        if (std.mem.indexOfScalar(u8, name, '/') != null) return false;
+        if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return false;
+        return true;
+    }
+
     /// This is the fast path when lockfile exists but modules are missing:
     /// 1. Flatten lockfile → list of {name, version, tarball_url}
     /// 2. Filter to only packages not already on disk
@@ -659,7 +679,7 @@ pub const Installer = struct {
         var lf_iter = lf.packages.iterator();
         while (lf_iter.next()) |entry| {
             const pkg = entry.value_ptr.*;
-            if (pkg.name.len == 0 or !canRestoreLockTarball(pkg.version, pkg.resolved)) continue;
+            if (!isSafeManagedPackageName(pkg.name) or !canRestoreLockTarball(pkg.version, pkg.resolved)) continue;
 
             // Check if already installed on disk
             var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
@@ -667,13 +687,12 @@ pub const Installer = struct {
                 project_root, self.modules_dir, pkg.name,
             }) catch continue;
             io_helper.accessAbsolute(install_dir, .{}) catch {
-                // Not installed — need to extract
-
+                // Not installed — need to extract (always verify lockfile integrity when recorded)
                 to_install.append(self.allocator, .{
                     .name = pkg.name,
                     .version = pkg.version,
                     .tarball_url = pkg.resolved,
-                    .integrity = if (self.pinFor(pkg.name) != null) pkg.integrity else null,
+                    .integrity = pkg.integrity,
                 }) catch continue;
                 continue;
             };
@@ -738,8 +757,14 @@ pub const Installer = struct {
         defer self.allocator.free(threads);
         for (threads) |*t| t.* = null;
 
+        var spawned: usize = 0;
         for (0..thread_count) |t| {
             threads[t] = std.Thread.spawn(.{}, BatchCtx.worker, .{&ctx}) catch null;
+            if (threads[t] != null) spawned += 1;
+        }
+        // Never silently install 0 packages if all thread spawns fail.
+        if (spawned == 0) {
+            ctx.worker();
         }
 
         // Perf: Join threads directly instead of polling with nanosleep
@@ -1346,6 +1371,8 @@ pub const Installer = struct {
         const start_time = @as(i64, @intCast(start_ts_.sec)) * 1000 + @divFloor(@as(i64, @intCast(start_ts_.nsec)), 1_000_000);
 
         const tarball_url = spec.url orelse return error.NoTarballUrl;
+
+        if (!isSafeManagedPackageName(spec.name)) return error.InvalidPackageName;
 
         if (options.verbose) std.debug.print("[verbose:npm] installFromNpm: {s} @ {s} url={s}\n", .{ spec.name, spec.version, tarball_url });
 

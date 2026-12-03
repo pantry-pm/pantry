@@ -219,15 +219,18 @@ pub fn runScriptCommandWithOptions(
         }
     }
 
-    // Get current PATH and prepend pantry/.bin then node_modules/.bin chain
+    // Get current PATH and prepend pantry/.bin then node_modules/.bin chain (single-quoted to prevent shell injection)
     const current_path = io_helper.getEnvVarOwned(allocator, "PATH") catch try allocator.dupe(u8, "/usr/bin:/bin");
     defer allocator.free(current_path);
-    const wrapped_command = try std.fmt.allocPrint(
-        allocator,
-        "export PATH=\"{s}:{s}:{s}\" && {s}",
-        .{ pantry_bin, nm_path_buf.items, current_path, display_command },
-    );
-    defer allocator.free(wrapped_command);
+    const combined_path = try std.fmt.allocPrint(allocator, "{s}:{s}:{s}", .{ pantry_bin, nm_path_buf.items, current_path });
+    defer allocator.free(combined_path);
+    var wrapped_buf: std.ArrayList(u8) = .empty;
+    defer wrapped_buf.deinit(allocator);
+    try wrapped_buf.appendSlice(allocator, "export PATH=");
+    try lib.shell.integration.appendShellSingleQuoted(&wrapped_buf, allocator, combined_path);
+    try wrapped_buf.appendSlice(allocator, " && ");
+    try wrapped_buf.appendSlice(allocator, display_command);
+    const wrapped_command = wrapped_buf.items;
 
     // Stream the child's stdout/stderr straight through to the user's
     // terminal instead of buffering it in memory until exit. The

@@ -1824,25 +1824,38 @@ pub fn execCommand(allocator: std.mem.Allocator, args: []const []const u8) !Comm
     }
 
     // SERVICE_NAME
-    {
-        const name_export = try std.fmt.allocPrint(allocator, "export SERVICE_NAME={s} && ", .{config.name});
-        defer allocator.free(name_export);
-        try env_exports.appendSlice(allocator, name_export);
-    }
+    try env_exports.appendSlice(allocator, "export SERVICE_NAME=");
+    try lib.shell.integration.appendShellSingleQuoted(&env_exports, allocator, config.name);
+    try env_exports.appendSlice(allocator, " && ");
 
     // DATA_DIR
     if (home) |h| {
-        const data_dir_export = try std.fmt.allocPrint(allocator, "export DATA_DIR={s}/.local/share/pantry/data/{s} && ", .{ h, config.name });
-        defer allocator.free(data_dir_export);
-        try env_exports.appendSlice(allocator, data_dir_export);
+        const data_dir_val = try std.fmt.allocPrint(allocator, "{s}/.local/share/pantry/data/{s}", .{ h, config.name });
+        defer allocator.free(data_dir_val);
+        try env_exports.appendSlice(allocator, "export DATA_DIR=");
+        try lib.shell.integration.appendShellSingleQuoted(&env_exports, allocator, data_dir_val);
+        try env_exports.appendSlice(allocator, " && ");
     }
 
-    // Service env vars
+    // Service env vars (validate identifier keys and single-quote values)
     var it = config.env_vars.iterator();
     while (it.next()) |entry| {
-        const env_export = try std.fmt.allocPrint(allocator, "export {s}={s} && ", .{ entry.key_ptr.*, entry.value_ptr.* });
-        defer allocator.free(env_export);
-        try env_exports.appendSlice(allocator, env_export);
+        const key = entry.key_ptr.*;
+        var valid_key = key.len > 0 and (std.ascii.isAlphabetic(key[0]) or key[0] == '_');
+        if (valid_key) {
+            for (key[1..]) |ch| {
+                if (!(std.ascii.isAlphanumeric(ch) or ch == '_')) {
+                    valid_key = false;
+                    break;
+                }
+            }
+        }
+        if (!valid_key) continue;
+        try env_exports.appendSlice(allocator, "export ");
+        try env_exports.appendSlice(allocator, key);
+        try env_exports.append(allocator, '=');
+        try lib.shell.integration.appendShellSingleQuoted(&env_exports, allocator, entry.value_ptr.*);
+        try env_exports.appendSlice(allocator, " && ");
     }
 
     // Build combined command
@@ -1853,9 +1866,9 @@ pub fn execCommand(allocator: std.mem.Allocator, args: []const []const u8) !Comm
 
     // cd to working directory if specified
     if (config.working_directory) |wd| {
-        const cd_part = try std.fmt.allocPrint(allocator, "cd {s} && ", .{wd});
-        defer allocator.free(cd_part);
-        try combined.appendSlice(allocator, cd_part);
+        try combined.appendSlice(allocator, "cd ");
+        try lib.shell.integration.appendShellSingleQuoted(&combined, allocator, wd);
+        try combined.appendSlice(allocator, " && ");
     }
 
     try combined.appendSlice(allocator, user_cmd_parts.items);
@@ -2238,18 +2251,10 @@ fn ensurePostgresDataDir(allocator: std.mem.Allocator, project_root: ?[]const u8
 
         io_helper.deleteTree(backup_path) catch {};
 
-        const rename_cmd = std.fmt.allocPrint(allocator, "mv {s} {s}", .{ pgdata, backup_path }) catch return;
-        defer allocator.free(rename_cmd);
-        const rename_result = io_helper.childRun(allocator, &[_][]const u8{
-            "sh", "-c", rename_cmd,
-        }) catch return;
-        allocator.free(rename_result.stdout);
-        allocator.free(rename_result.stderr);
-
-        if (rename_result.term != .exited or rename_result.term.exited != 0) {
+        io_helper.rename(pgdata, backup_path) catch {
             style.print("  ✗ Failed to backup old data directory\n", .{});
             return;
-        }
+        };
 
         io_helper.makePath(pgdata) catch return;
         style.print("  📀 Initializing fresh PostgreSQL v{s} data directory...\n", .{binary_major});

@@ -692,7 +692,7 @@ pub const ShellCommands = struct {
         if (lib_join.len > 0) {
             try out.print(self.allocator, "\nexport {s}=", .{lib_var});
             try integration.appendShellSingleQuoted(&out, self.allocator, lib_join);
-            try out.print(self.allocator, ":\"${{{s}:-}}\"", .{lib_var});
+            try out.print(self.allocator, "${{{s}:+\":${s}\"}}", .{ lib_var, lib_var });
         }
 
         return out.toOwnedSlice(self.allocator);
@@ -2009,19 +2009,11 @@ pub const ShellCommands = struct {
             // Remove any existing backup with same name
             io_helper.deleteTree(backup_path) catch {};
 
-            // Rename current data dir to backup
-            const rename_cmd = try std.fmt.allocPrint(self.allocator, "mv {s} {s}", .{ pgdata, backup_path });
-            defer self.allocator.free(rename_cmd);
-            const rename_result = io_helper.childRun(self.allocator, &[_][]const u8{
-                "sh", "-c", rename_cmd,
-            }) catch return;
-            self.allocator.free(rename_result.stdout);
-            self.allocator.free(rename_result.stderr);
-
-            if (rename_result.term != .exited or rename_result.term.exited != 0) {
+            // Rename current data dir to backup atomically without invoking a shell
+            io_helper.rename(pgdata, backup_path) catch {
                 style.print("  ✗ Failed to backup old data directory\n", .{});
                 return;
-            }
+            };
 
             // Create fresh data dir and init
             io_helper.makePath(pgdata) catch return;
@@ -2375,16 +2367,22 @@ pub const ShellCommands = struct {
         };
     }
 
+    fn resolveProjectTool(self: *ShellCommands, project_root: []const u8, tool: []const u8) ![]u8 {
+        const local = try std.fmt.allocPrint(self.allocator, "{s}/pantry/.bin/{s}", .{ project_root, tool });
+        if (io_helper.accessAbsolute(local, .{})) |_| {
+            return local;
+        } else |_| {
+            self.allocator.free(local);
+            return self.allocator.dupe(u8, tool);
+        }
+    }
+
     fn ensurePostgresDatabase(self: *ShellCommands, project_root: []const u8, db_host: []const u8, db_port: []const u8, username: []const u8, database: []const u8) !void {
-        const check_cmd = try std.fmt.allocPrint(
-            self.allocator,
-            "export PATH=\"{s}/pantry/.bin:$PATH\"; psql -h '{s}' -p '{s}' -U '{s}' -d '{s}' -c 'SELECT 1' > /dev/null 2>&1",
-            .{ project_root, db_host, db_port, username, database },
-        );
-        defer self.allocator.free(check_cmd);
+        const psql_bin = try self.resolveProjectTool(project_root, "psql");
+        defer self.allocator.free(psql_bin);
 
         const check = io_helper.childRun(self.allocator, &[_][]const u8{
-            "sh", "-c", check_cmd,
+            psql_bin, "-h", db_host, "-p", db_port, "-U", username, "-d", database, "-c", "SELECT 1",
         }) catch return;
         self.allocator.free(check.stdout);
         self.allocator.free(check.stderr);
@@ -2393,15 +2391,11 @@ pub const ShellCommands = struct {
 
         style.print("📀 Creating database '{s}'...\n", .{database});
 
-        const create_cmd = try std.fmt.allocPrint(
-            self.allocator,
-            "export PATH=\"{s}/pantry/.bin:$PATH\"; createdb -h '{s}' -p '{s}' -U '{s}' '{s}'",
-            .{ project_root, db_host, db_port, username, database },
-        );
-        defer self.allocator.free(create_cmd);
+        const createdb_bin = try self.resolveProjectTool(project_root, "createdb");
+        defer self.allocator.free(createdb_bin);
 
         const create = io_helper.childRun(self.allocator, &[_][]const u8{
-            "sh", "-c", create_cmd,
+            createdb_bin, "-h", db_host, "-p", db_port, "-U", username, "--", database,
         }) catch return;
         defer self.allocator.free(create.stdout);
         defer self.allocator.free(create.stderr);
@@ -2416,16 +2410,33 @@ pub const ShellCommands = struct {
         }
     }
 
+    fn escapeMysqlIdentifier(allocator: std.mem.Allocator, ident: []const u8) ![]u8 {
+        var out = try std.ArrayList(u8).initCapacity(allocator, ident.len + 2);
+        errdefer out.deinit(allocator);
+        try out.append(allocator, '`');
+        for (ident) |ch| {
+            if (ch == '`') {
+                try out.appendSlice(allocator, "``");
+            } else {
+                try out.append(allocator, ch);
+            }
+        }
+        try out.append(allocator, '`');
+        return out.toOwnedSlice(allocator);
+    }
+
     fn ensureMysqlDatabase(self: *ShellCommands, project_root: []const u8, db_host: []const u8, db_port: []const u8, username: []const u8, database: []const u8) !void {
-        const check_cmd = try std.fmt.allocPrint(
-            self.allocator,
-            "export PATH=\"{s}/pantry/.bin:$PATH\"; mysql -h '{s}' -P '{s}' -u '{s}' -e \"USE `{s}`;\" > /dev/null 2>&1",
-            .{ project_root, db_host, db_port, username, database },
-        );
-        defer self.allocator.free(check_cmd);
+        const mysql_bin = try self.resolveProjectTool(project_root, "mysql");
+        defer self.allocator.free(mysql_bin);
+
+        const quoted_db = try escapeMysqlIdentifier(self.allocator, database);
+        defer self.allocator.free(quoted_db);
+
+        const use_sql = try std.fmt.allocPrint(self.allocator, "USE {s};", .{quoted_db});
+        defer self.allocator.free(use_sql);
 
         const check = io_helper.childRun(self.allocator, &[_][]const u8{
-            "sh", "-c", check_cmd,
+            mysql_bin, "-h", db_host, "-P", db_port, "-u", username, "-e", use_sql,
         }) catch return;
         self.allocator.free(check.stdout);
         self.allocator.free(check.stderr);
@@ -2434,15 +2445,11 @@ pub const ShellCommands = struct {
 
         style.print("📀 Creating MySQL database '{s}'...\n", .{database});
 
-        const create_cmd = try std.fmt.allocPrint(
-            self.allocator,
-            "export PATH=\"{s}/pantry/.bin:$PATH\"; mysql -h '{s}' -P '{s}' -u '{s}' -e \"CREATE DATABASE IF NOT EXISTS `{s}`;\"",
-            .{ project_root, db_host, db_port, username, database },
-        );
-        defer self.allocator.free(create_cmd);
+        const create_sql = try std.fmt.allocPrint(self.allocator, "CREATE DATABASE IF NOT EXISTS {s};", .{quoted_db});
+        defer self.allocator.free(create_sql);
 
         const create = io_helper.childRun(self.allocator, &[_][]const u8{
-            "sh", "-c", create_cmd,
+            mysql_bin, "-h", db_host, "-P", db_port, "-u", username, "-e", create_sql,
         }) catch return;
         defer self.allocator.free(create.stdout);
         defer self.allocator.free(create.stderr);

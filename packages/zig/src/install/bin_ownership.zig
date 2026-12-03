@@ -320,8 +320,10 @@ fn resolveBinCollisionsImpl(arena: std.mem.Allocator, proj_dir: []const u8, modu
     for (graph.nodes.keys(), graph.nodes.values()) |name, n| {
         if (n.depth == std.math.maxInt(u32) and !n.prod) continue;
         const m = graph.manifest(name) orelse continue;
+        const pkg_dir = try std.fmt.allocPrint(arena, "{s}/{s}", .{ graph.modules_root, name });
         for (m.bins) |bin| {
-            const target = try std.fmt.allocPrint(arena, "{s}/{s}/{s}", .{ graph.modules_root, name, bin.rel_path });
+            if (bin.name.len == 0 or std.mem.eql(u8, bin.name, ".") or std.mem.eql(u8, bin.name, "..") or std.mem.indexOfAny(u8, bin.name, "/\\\x00") != null) continue;
+            const target = (try symlink.resolveSafeBinPath(arena, pkg_dir, bin.rel_path)) orelse continue;
             const gop = try claims.getOrPut(arena, bin.name);
             if (!gop.found_existing) gop.value_ptr.* = .empty;
             try gop.value_ptr.append(arena, .{

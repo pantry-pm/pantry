@@ -184,7 +184,7 @@ pub fn generateEnvWrapper(
         };
         try buffer.print(allocator, "export {s}='", .{var_name});
         try shellEscapeSingleQuote(&buffer, allocator, path);
-        try buffer.print(allocator, "':\"${s}\"\n", .{var_name});
+        try buffer.print(allocator, "'${{{s}:+\":${s}\"}}\n", .{ var_name, var_name });
     }
 
     // Add additional environment variables (single-quoted for safety)

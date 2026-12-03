@@ -1041,21 +1041,23 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
         var lock_file = try lockfile_hooks.loadOrCreateLockfile(allocator, cwd);
         defer lock_file.deinit();
 
-        // Execute pre-install hook
-        if (try lockfile_hooks.executePreInstallHook(allocator, cwd, options.verbose)) |*pre_result| {
-            defer {
-                var r = pre_result.*;
-                r.deinit(allocator);
-            }
-            if (!pre_result.success) {
-                // Rollback on pre-install hook failure
-                checkpoint.rollback() catch |err| {
-                    style.print("Rollback failed: {}\n", .{err});
-                };
-                return .{
-                    .exit_code = 1,
-                    .message = try allocator.dupe(u8, "Pre-install hook failed"),
-                };
+        // Execute pre-install hook (skipped under --ignore-scripts)
+        if (!options.ignore_scripts) {
+            if (try lockfile_hooks.executePreInstallHook(allocator, cwd, options.verbose)) |*pre_result| {
+                defer {
+                    var r = pre_result.*;
+                    r.deinit(allocator);
+                }
+                if (!pre_result.success) {
+                    // Rollback on pre-install hook failure
+                    checkpoint.rollback() catch |err| {
+                        style.print("Rollback failed: {}\n", .{err});
+                    };
+                    return .{
+                        .exit_code = 1,
+                        .message = try allocator.dupe(u8, "Pre-install hook failed"),
+                    };
+                }
             }
         }
 
@@ -1562,15 +1564,17 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
         // Flush batched analytics (single HTTP request in background thread)
         install.flushAnalytics(allocator);
 
-        // Execute post-install hook
-        if (try lockfile_hooks.executePostInstallHook(allocator, cwd, options.verbose)) |*post_result| {
-            defer {
-                var r = post_result.*;
-                r.deinit(allocator);
-            }
-            if (!post_result.success) {
-                style.printWarn("Post-install hook failed\n", .{});
-                // Don't fail the install, just warn
+        // Execute post-install hook (skipped under --ignore-scripts)
+        if (!options.ignore_scripts) {
+            if (try lockfile_hooks.executePostInstallHook(allocator, cwd, options.verbose)) |*post_result| {
+                defer {
+                    var r = post_result.*;
+                    r.deinit(allocator);
+                }
+                if (!post_result.success) {
+                    style.printWarn("Post-install hook failed\n", .{});
+                    // Don't fail the install, just warn
+                }
             }
         }
 

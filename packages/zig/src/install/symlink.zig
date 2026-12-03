@@ -165,6 +165,25 @@ pub fn resolvedActivationTarget(allocator: std.mem.Allocator, path: []const u8) 
         defer allocator.free(target);
         return std.fs.path.resolve(allocator, &.{ std.fs.path.dirname(path) orelse ".", target }) catch null;
     }
+    const single_suffix = "' \"$@\"\n";
+    if (std.mem.endsWith(u8, content, single_suffix)) {
+        const rel_sq_prefix = "#!/bin/sh\n" ++ shim_locate_self ++ "exec \"$d\"/'";
+        const abs_sq_prefix = "#!/bin/sh\nexec '";
+        if (std.mem.startsWith(u8, content, rel_sq_prefix)) {
+            const raw_target = content[rel_sq_prefix.len .. content.len - single_suffix.len];
+            const target = unescapeShellSingleQuoted(allocator, raw_target) catch return null;
+            defer allocator.free(target);
+            const directory = std.fs.path.dirname(path) orelse ".";
+            return std.fs.path.resolve(allocator, &.{ directory, target }) catch null;
+        }
+        if (std.mem.startsWith(u8, content, abs_sq_prefix)) {
+            const raw_target = content[abs_sq_prefix.len .. content.len - single_suffix.len];
+            const target = unescapeShellSingleQuoted(allocator, raw_target) catch return null;
+            if (std.fs.path.isAbsolute(target)) return target;
+            allocator.free(target);
+            return null;
+        }
+    }
     const suffix = "\" \"$@\"\n";
     if (!std.mem.endsWith(u8, content, suffix)) return null;
     const relative_prefix = "#!/bin/sh\n" ++ shim_locate_self ++ "exec \"$d/";
@@ -179,6 +198,22 @@ pub fn resolvedActivationTarget(allocator: std.mem.Allocator, path: []const u8) 
         if (std.fs.path.isAbsolute(target)) return allocator.dupe(u8, target) catch null;
     }
     return null;
+}
+
+fn unescapeShellSingleQuoted(allocator: std.mem.Allocator, raw: []const u8) ![]u8 {
+    var out = try std.ArrayList(u8).initCapacity(allocator, raw.len);
+    errdefer out.deinit(allocator);
+    var i: usize = 0;
+    while (i < raw.len) {
+        if (std.mem.startsWith(u8, raw[i..], "'\"'\"'")) {
+            try out.append(allocator, '\'');
+            i += 5;
+        } else {
+            try out.append(allocator, raw[i]);
+            i += 1;
+        }
+    }
+    return out.toOwnedSlice(allocator);
 }
 
 /// Resolve an executable through filesystem links and Pantry's own activation
@@ -518,25 +553,39 @@ fn shimScript(allocator: std.mem.Allocator, prefix: []const u8, target: []const 
     return shimScriptWithArguments(allocator, prefix, target, &.{});
 }
 
-fn shimScriptWithArguments(allocator: std.mem.Allocator, prefix: []const u8, target: []const u8, arguments: []const []const u8) ![]u8 {
-    var suffix = try std.ArrayList(u8).initCapacity(allocator, 64);
-    defer suffix.deinit(allocator);
-    for (arguments) |argument| {
-        try suffix.appendSlice(allocator, " '");
-        for (argument) |character| {
-            if (character == 39) {
-                try suffix.appendSlice(allocator, "'\"'\"'");
-            } else try suffix.append(allocator, character);
+fn appendSingleQuoted(out: *std.ArrayList(u8), allocator: std.mem.Allocator, value: []const u8) !void {
+    try out.append(allocator, '\'');
+    for (value) |character| {
+        if (character == '\'') {
+            try out.appendSlice(allocator, "'\"'\"'");
+        } else {
+            try out.append(allocator, character);
         }
-        try suffix.append(allocator, 39);
     }
-    try suffix.appendSlice(allocator, " \"$@\"\n");
-    // Concatenated rather than formatted: the prelude's `${s%/*}` would read
-    // as a format placeholder.
+    try out.append(allocator, '\'');
+}
+
+fn shimScriptWithArguments(allocator: std.mem.Allocator, prefix: []const u8, target: []const u8, arguments: []const []const u8) ![]u8 {
+    var out = try std.ArrayList(u8).initCapacity(allocator, 128 + target.len);
+    errdefer out.deinit(allocator);
     if (std.fs.path.isAbsolute(target)) {
-        return std.mem.concat(allocator, u8, &.{ "#!/bin/sh\nexec ", prefix, "\"", target, "\"", suffix.items });
+        try out.appendSlice(allocator, "#!/bin/sh\nexec ");
+        try out.appendSlice(allocator, prefix);
+        try appendSingleQuoted(&out, allocator, target);
+    } else {
+        try out.appendSlice(allocator, "#!/bin/sh\n");
+        try out.appendSlice(allocator, shim_locate_self);
+        try out.appendSlice(allocator, "exec ");
+        try out.appendSlice(allocator, prefix);
+        try out.appendSlice(allocator, "\"$d\"/");
+        try appendSingleQuoted(&out, allocator, target);
     }
-    return std.mem.concat(allocator, u8, &.{ "#!/bin/sh\n", shim_locate_self, "exec ", prefix, "\"$d/", target, "\"", suffix.items });
+    for (arguments) |argument| {
+        try out.append(allocator, ' ');
+        try appendSingleQuoted(&out, allocator, argument);
+    }
+    try out.appendSlice(allocator, " \"$@\"\n");
+    return out.toOwnedSlice(allocator);
 }
 
 /// Write a tiny `#!/bin/sh` shim at `shim_path` that `exec`s `target_path "$@"`.
@@ -1250,17 +1299,39 @@ fn createScriptShim(
 }
 
 fn normalizeBinName(name: []const u8) []const u8 {
-    if (std.mem.lastIndexOfScalar(u8, name, '/')) |idx| {
-        if (idx + 1 < name.len) return name[idx + 1 ..];
-        return "";
+    const base = if (std.mem.lastIndexOfScalar(u8, name, '/')) |idx|
+        (if (idx + 1 < name.len) name[idx + 1 ..] else "")
+    else
+        name;
+    if (base.len == 0 or std.mem.eql(u8, base, ".") or std.mem.eql(u8, base, "..")) return "";
+    if (std.mem.indexOfAny(u8, base, "/\\\x00") != null) return "";
+    return base;
+}
+
+/// Resolve a package.json `bin` relative path and verify it stays strictly within `package_dir`.
+pub fn resolveSafeBinPath(allocator: std.mem.Allocator, package_dir: []const u8, bin_rel_path: []const u8) !?[]u8 {
+    if (bin_rel_path.len == 0 or std.fs.path.isAbsolute(bin_rel_path)) return null;
+    if (std.mem.indexOfAny(u8, bin_rel_path, "\\\x00") != null) return null;
+    const base_resolved = try std.fs.path.resolve(allocator, &.{package_dir});
+    defer allocator.free(base_resolved);
+    const candidate = try std.fs.path.resolve(allocator, &.{ base_resolved, bin_rel_path });
+    errdefer allocator.free(candidate);
+    if (candidate.len <= base_resolved.len or
+        !std.mem.startsWith(u8, candidate, base_resolved) or
+        candidate[base_resolved.len] != std.fs.path.sep)
+    {
+        allocator.free(candidate);
+        return null;
     }
-    return name;
+    return candidate;
 }
 
 test "normalizeBinName strips npm scope from executable names" {
     try std.testing.expectEqualStrings("tool", normalizeBinName("@scope/tool"));
     try std.testing.expectEqualStrings("tool", normalizeBinName("tool"));
     try std.testing.expectEqualStrings("", normalizeBinName("@scope/"));
+    try std.testing.expectEqualStrings("", normalizeBinName("."));
+    try std.testing.expectEqualStrings("", normalizeBinName(".."));
 }
 
 /// Create shims from a bin config (parsed from package.json)
@@ -1281,8 +1352,8 @@ pub fn createShimsFromBinConfig(
         if (entry.value_ptr.* != .string) continue;
         const bin_rel_path = entry.value_ptr.string;
 
-        // Build absolute path to the binary
-        const bin_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ package_dir, bin_rel_path });
+        // Validate and resolve path strictly inside package_dir
+        const bin_path = (try resolveSafeBinPath(allocator, package_dir, bin_rel_path)) orelse continue;
         defer allocator.free(bin_path);
 
         // Create shim
@@ -1303,8 +1374,8 @@ pub fn createShimFromBinString(
     const bin_name = normalizeBinName(package_name);
     if (bin_name.len == 0) return;
 
-    // Build absolute path
-    const full_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ package_dir, bin_path });
+    // Validate and resolve path strictly inside package_dir
+    const full_path = (try resolveSafeBinPath(allocator, package_dir, bin_path)) orelse return;
     defer allocator.free(full_path);
 
     try createShim(allocator, bin_name, full_path, shim_dir, tree_root);

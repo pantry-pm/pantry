@@ -597,13 +597,15 @@ pub fn completeEcosystemInstall(allocator: std.mem.Allocator, workspace_root: []
     if (old_lock) |*old| try js_ownership.removeLegacyShadows(workspace_root, options.modules_dir, old, false);
 
     install.flushAnalytics(allocator);
-    const lf_hooks = @import("lockfile_hooks.zig");
-    if (try lf_hooks.executePostInstallHook(allocator, workspace_root, options.verbose)) |*post_result| {
-        defer {
-            var result = post_result.*;
-            result.deinit(allocator);
+    if (!options.ignore_scripts) {
+        const lf_hooks = @import("lockfile_hooks.zig");
+        if (try lf_hooks.executePostInstallHook(allocator, workspace_root, options.verbose)) |*post_result| {
+            defer {
+                var result = post_result.*;
+                result.deinit(allocator);
+            }
+            if (!post_result.success) style.printWarn("Post-install hook failed\n", .{});
         }
-        if (!post_result.success) style.printWarn("Post-install hook failed\n", .{});
     }
     return null;
 }
@@ -914,16 +916,18 @@ pub fn installWorkspaceCommandWithOptions(
         // after companion runtimes are available.
     }
 
-    // Execute pre-install hook
-    const lf_hooks = @import("lockfile_hooks.zig");
-    if (try lf_hooks.executePreInstallHook(allocator, workspace_root, options.verbose)) |*pre_result| {
-        defer {
-            var r = pre_result.*;
-            r.deinit(allocator);
-        }
-        if (!pre_result.success) {
-            style.printWarn("Pre-install hook failed\n", .{});
-            return .{ .exit_code = 1, .message = try allocator.dupe(u8, "Pre-install hook failed") };
+    // Execute pre-install hook (skipped under --ignore-scripts)
+    if (!options.ignore_scripts) {
+        const lf_hooks = @import("lockfile_hooks.zig");
+        if (try lf_hooks.executePreInstallHook(allocator, workspace_root, options.verbose)) |*pre_result| {
+            defer {
+                var r = pre_result.*;
+                r.deinit(allocator);
+            }
+            if (!pre_result.success) {
+                style.printWarn("Pre-install hook failed\n", .{});
+                return .{ .exit_code = 1, .message = try allocator.dupe(u8, "Pre-install hook failed") };
+            }
         }
     }
 
