@@ -236,16 +236,23 @@ pub const EnvCache = struct {
         defer self.lock.unlock();
 
         if (self.cache.fetchRemove(hash)) |kv| {
+            // Clear matching fast_cache slots BEFORE destroying kv.value to prevent UAF.
+            for (&self.fast_cache) |*maybe_entry| {
+                if (maybe_entry.*) |entry| {
+                    if (entry == kv.value) {
+                        maybe_entry.* = null;
+                    }
+                }
+            }
             kv.value.deinit(self.allocator);
             self.allocator.destroy(kv.value);
             self.dirty = true;
-        }
-
-        // Clear from fast cache
-        for (&self.fast_cache) |*maybe_entry| {
-            if (maybe_entry.*) |entry| {
-                if (std.mem.eql(u8, &entry.hash, &hash)) {
-                    maybe_entry.* = null;
+        } else {
+            for (&self.fast_cache) |*maybe_entry| {
+                if (maybe_entry.*) |entry| {
+                    if (std.mem.eql(u8, &entry.hash, &hash)) {
+                        maybe_entry.* = null;
+                    }
                 }
             }
         }
@@ -268,13 +275,21 @@ pub const EnvCache = struct {
 
         for (to_remove.items) |hash| {
             if (self.cache.fetchRemove(hash)) |kv| {
+                // Clear matching fast_cache slots BEFORE destroying kv.value to prevent UAF.
+                for (&self.fast_cache) |*maybe_entry| {
+                    if (maybe_entry.*) |entry| {
+                        if (entry == kv.value) {
+                            maybe_entry.* = null;
+                        }
+                    }
+                }
                 kv.value.deinit(self.allocator);
                 self.allocator.destroy(kv.value);
                 self.dirty = true;
             }
         }
 
-        // Clear invalid entries from fast cache
+        // Clear any remaining invalid entries from fast cache
         for (&self.fast_cache) |*maybe_entry| {
             if (maybe_entry.*) |entry| {
                 if (!try entry.isValid(self.allocator)) {

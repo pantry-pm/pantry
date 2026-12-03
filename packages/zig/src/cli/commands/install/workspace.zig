@@ -252,6 +252,9 @@ fn installSingleWorkspaceDep(
 
     // Create package spec for pkgx/GitHub packages
     var repo_owned: ?[]const u8 = null;
+    var ref_owned: ?[]const u8 = null;
+    defer if (repo_owned) |r| allocator.free(r);
+    defer if (ref_owned) |r| allocator.free(r);
     const spec = if (pkg_source == .github and dep.github_ref != null) blk: {
         const gh_ref = dep.github_ref.?;
         repo_owned = std.fmt.allocPrint(allocator, "{s}/{s}", .{ gh_ref.owner, gh_ref.repo }) catch return .{
@@ -282,10 +285,11 @@ fn installSingleWorkspaceDep(
             };
         }
         const ref = gh_ref.?;
+        // Transfer ownership of ref.ref to ref_owned so it outlives blk: until install() returns.
+        ref_owned = ref.ref;
         defer {
             allocator.free(ref.owner);
             allocator.free(ref.repo);
-            allocator.free(ref.ref);
         }
         repo_owned = std.fmt.allocPrint(allocator, "{s}/{s}", .{ ref.owner, ref.repo }) catch return .{
             .name = clean_name,
@@ -315,7 +319,6 @@ fn installSingleWorkspaceDep(
             .url = if (pkg_source == .http) dep.version else null,
         };
     };
-    defer if (repo_owned) |r| allocator.free(r);
 
     var result = shared_installer.install(spec, .{
         .project_root = workspace_root,

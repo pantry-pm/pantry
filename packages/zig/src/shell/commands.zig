@@ -2083,7 +2083,8 @@ pub const ShellCommands = struct {
         defer if (env_content_owned) |content| self.allocator.free(content);
 
         // Source 1: pantry.config.ts services.database
-        const db_config = self.loadDatabaseConfig(project_root) catch null;
+        var db_config = self.loadDatabaseConfig(project_root) catch null;
+        defer if (db_config) |*cfg| cfg.deinit(self.allocator);
         if (db_config) |cfg| {
             if (cfg.connection) |c| {
                 db_connection = c;
@@ -2179,6 +2180,16 @@ pub const ShellCommands = struct {
         username: ?[]const u8 = null,
         host: ?[]const u8 = null,
         port_str: ?[]const u8 = null,
+
+        pub fn deinit(self: *DatabaseConfig, allocator: std.mem.Allocator) void {
+            if (self.connection) |s| allocator.free(s);
+            if (self.database) |s| allocator.free(s);
+            if (self.database_path) |s| allocator.free(s);
+            if (self.username) |s| allocator.free(s);
+            if (self.host) |s| allocator.free(s);
+            if (self.port_str) |s| allocator.free(s);
+            self.* = .{};
+        }
     };
 
     /// Load database config from pantry.config.ts services.database section
@@ -2310,31 +2321,32 @@ pub const ShellCommands = struct {
         if (database != .object) return null;
 
         var config = DatabaseConfig{};
+        errdefer config.deinit(self.allocator);
         const db_obj = database.object;
 
         if (db_obj.get("connection")) |v| {
-            if (v == .string) config.connection = v.string;
+            if (v == .string) config.connection = try self.allocator.dupe(u8, v.string);
         }
         if (db_obj.get("name")) |v| {
-            if (v == .string) config.database = v.string;
+            if (v == .string) config.database = try self.allocator.dupe(u8, v.string);
         }
         if (db_obj.get("database")) |v| {
-            if (v == .string) config.database_path = v.string;
+            if (v == .string) config.database_path = try self.allocator.dupe(u8, v.string);
         }
         if (db_obj.get("username")) |v| {
-            if (v == .string) config.username = v.string;
+            if (v == .string) config.username = try self.allocator.dupe(u8, v.string);
         }
         if (db_obj.get("password")) |_| {
             // Acknowledged but not used in createdb command (uses trust auth)
         }
         if (db_obj.get("host")) |v| {
-            if (v == .string) config.host = v.string;
+            if (v == .string) config.host = try self.allocator.dupe(u8, v.string);
         }
         if (db_obj.get("port")) |v| {
             if (v == .integer) {
-                config.port_str = std.fmt.allocPrint(self.allocator, "{d}", .{v.integer}) catch null;
+                config.port_str = try std.fmt.allocPrint(self.allocator, "{d}", .{v.integer});
             } else if (v == .string) {
-                config.port_str = v.string;
+                config.port_str = try self.allocator.dupe(u8, v.string);
             }
         }
         if (db_obj.get("authMethod")) |_| {

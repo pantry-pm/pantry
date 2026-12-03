@@ -91,8 +91,15 @@ fn executeScript(ctx: ExecutionContext) !ScriptResult {
 
     try command_list.appendSlice(ctx.allocator, script_command);
     for (ctx.script_args) |arg| {
-        try command_list.append(ctx.allocator, ' ');
-        try command_list.appendSlice(ctx.allocator, arg);
+        try command_list.appendSlice(ctx.allocator, " '");
+        for (arg) |ch| {
+            if (ch == '\'') {
+                try command_list.appendSlice(ctx.allocator, "'\\''");
+            } else {
+                try command_list.append(ctx.allocator, ch);
+            }
+        }
+        try command_list.append(ctx.allocator, '\'');
     }
 
     const full_command = command_list.items;
@@ -114,12 +121,16 @@ fn executeScript(ctx: ExecutionContext) !ScriptResult {
     };
 
     const duration = @as(u64, @intCast(@as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time));
-    const success = result.term.exited == 0;
+    const exit_code: u8 = switch (result.term) {
+        .exited => |code| code,
+        else => 1,
+    };
+    const success = exit_code == 0;
 
     return ScriptResult{
         .member_name = try ctx.allocator.dupe(u8, ctx.member.name),
         .success = success,
-        .exit_code = result.term.exited,
+        .exit_code = exit_code,
         .stdout = result.stdout,
         .stderr = result.stderr,
         .duration_ms = duration,

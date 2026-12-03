@@ -3052,12 +3052,10 @@ pub const Installer = struct {
                     defer io_helper.closeFile(src_file);
                     const src_stat = src_file.stat(io_helper.io) catch break :cached;
                     if (options.native_archive) |identity| {
-                        if (identity.size) |expected_size| {
-                            if (src_stat.size != expected_size) {
-                                io_helper.deleteFile(meta.cache_path) catch {};
-                                if (self.verbose) std.debug.print("[verbose:project] cached archive for {s} @ {s} size mismatch; downloading\n", .{ domain, spec.version });
-                                break :cached;
-                            }
+                        if (identity.size > 0 and src_stat.size != identity.size) {
+                            io_helper.deleteFile(meta.cache_path) catch {};
+                            if (self.verbose) std.debug.print("[verbose:project] cached archive for {s} @ {s} size mismatch; downloading\n", .{ domain, spec.version });
+                            break :cached;
                         }
                     }
                     const dst_file = io_helper.cwd().createFile(io_helper.io, temp_archive_path, .{}) catch break :blk false;
@@ -3082,7 +3080,7 @@ pub const Installer = struct {
                         var digest: [32]u8 = undefined;
                         hasher.final(&digest);
                         const hex_buf = std.fmt.bytesToHex(digest, .lower);
-                        if (!std.ascii.eqlIgnoreCase(&hex_buf, identity.sha256)) {
+                        if (!std.ascii.eqlIgnoreCase(&hex_buf, &identity.sha256)) {
                             io_helper.deleteFile(temp_archive_path) catch {};
                             io_helper.deleteFile(meta.cache_path) catch {};
                             if (self.verbose) std.debug.print("[verbose:project] cached archive for {s} @ {s} is not the registry's current artifact; downloading\n", .{ domain, spec.version });
