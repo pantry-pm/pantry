@@ -186,7 +186,7 @@ jobs:
 
       - name: Retain strict candidate and public SDK evidence
         if: always() && (steps.sdk-candidate.outcome != 'skipped' || steps.sdk-public.outcome != 'skipped')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pantry-sdk-release
           path: |
@@ -196,7 +196,7 @@ jobs:
 
       - name: Retain public npm publication evidence
         if: always() && steps.npm-readback.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: npm-publication-proof
           path: |

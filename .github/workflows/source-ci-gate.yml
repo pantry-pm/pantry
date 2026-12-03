@@ -17,7 +17,7 @@ jobs:
       - name: Set up the qualified managed runtime
         uses: ./packages/action
         with:
-          version: 0.11.120
+          version: 0.11.231
           install: 'false'
           packages: bun.com@1.4.4
       - name: Require every acceptance job for this exact main commit
@@ -25,7 +25,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Retain exact source CI read-back
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-ci-gate
           path: artifacts/source-ci-gate.json

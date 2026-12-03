@@ -29,7 +29,7 @@ jobs:
           packages: bun.com@1.4.4 gnu.org/tar@1.35
       - name: Compare actual parent dependency bindings with the normal Bun graph
         run: bun .github/scripts/verify-nested-js-graph.ts '${{ steps.pantry.outputs.pantry-path }}' '${{ matrix.project }}'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: nested-js-graph-original-proof-${{ matrix.project }}

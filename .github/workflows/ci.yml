@@ -188,7 +188,7 @@ jobs:
 
       - name: Retain installed SDK evidence
         if: always() && steps.sdk.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pantry-sdk-source
           path: ${{ runner.temp }}/pantry-sdk
@@ -277,7 +277,7 @@ jobs:
 
       - name: Retain JavaScript graph and migration evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-nested-js-graph
           path: artifacts/nested-js-graph
@@ -297,7 +297,7 @@ jobs:
 
       - name: Retain source Android tools verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-android-native-tools
           path: artifacts/android-native-tools
@@ -305,7 +305,7 @@ jobs:
 
       - name: Retain source Linux CLI verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-linux-native-tools
           path: artifacts/linux-native-tools
@@ -513,7 +513,7 @@ jobs:
           printf '{"sourceCommit":"%s","sha256":"%s","targetCPU":"baseline"}\n' "$GITHUB_SHA" "$pantry_source_cli_sha256" > artifacts/source-linux-cli/identity.json
           lscpu
       - name: Preserve the compiled source CLI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-linux-publication-cli
           path: artifacts/source-linux-cli
@@ -541,7 +541,7 @@ jobs:
         run: bun .github/scripts/linux-native-browser.ts
       - name: Preserve native browser installation diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-linux-native-browser
           path: |
@@ -566,7 +566,7 @@ jobs:
           install: 'false'
           packages: bun.com@1.4.4
       - run: bun install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: source-linux-publication-cli
           path: artifacts/source-linux-cli
@@ -604,7 +604,7 @@ jobs:
           bun .github/scripts/verify-npm-publication.ts artifacts/source-linux-cli/pantry 2>&1 | tee artifacts/canonical-pack/npm-publication.log
       - name: Preserve canonical publication diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-linux-native-publication
           path: artifacts/canonical-pack
@@ -697,7 +697,7 @@ jobs:
           zig test src/io_helper.zig -lc -target x86_64-windows-gnu --test-no-exec --test-filter "access checks" -femit-bin=../../artifacts/windows-source-cli/bin/access-tests.exe
 
       - name: Retain the source Windows CLI and Action
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-source-runtime
           path: |
@@ -723,7 +723,7 @@ jobs:
           version: 0.11.179
           install: 'false'
           packages: bun.com@1.4.4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: windows-source-runtime
           path: artifacts/windows-source-runtime
@@ -743,13 +743,13 @@ jobs:
         env:
           PANTRY_SOURCE_CLI: artifacts/windows-source-runtime/artifacts/windows-source-cli/bin/pantry.exe
         run: bun .github/scripts/canonical-pack.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: windows-canonical-pack
           path: artifacts/canonical-pack
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: windows-native-runtime-proof
@@ -778,7 +778,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PANTRY_TEST_ACTION: packages/action/dist/index.js
         run: bun .github/scripts/windows-git.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ always() && steps.windows_git.outcome != 'skipped' }}
         with:
           name: windows-git-proof
@@ -845,7 +845,7 @@ jobs:
         env:
           PANTRY_EXPECT_VERSION: 0.11.179
         run: bun .github/scripts/native-toolchain-pins.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: native-toolchain-pins-${{ matrix.os }}
@@ -877,7 +877,7 @@ jobs:
         run: bun .github/scripts/runtime-environment.acceptance.ts
       - name: Retain original source acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: runtime-environment-linux-arm64
           path: |

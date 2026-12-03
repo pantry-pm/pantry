@@ -55,7 +55,7 @@ jobs:
         run: bun --no-env-file .github/scripts/postgres-service-acceptance.ts
       - name: Retain actual service and SQL evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: postgres-user-service
           path: artifacts/postgres-user-service

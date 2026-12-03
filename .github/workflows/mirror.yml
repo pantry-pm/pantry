@@ -211,7 +211,7 @@ jobs:
       # took 148 of them".
       - name: Upload timings
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: timings-mirror-${{ matrix.name }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/timings.json
@@ -302,7 +302,7 @@ jobs:
 
       - name: Upload timings
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: timings-download-${{ matrix.name }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/timings.json

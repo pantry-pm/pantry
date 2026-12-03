@@ -91,7 +91,7 @@ jobs:
           mkdir -p artifacts/native-action-source
           git rev-parse HEAD > artifacts/native-action-source/source-commit.txt
           cp packages/action/dist/index.js packages/action/dist/post.js artifacts/native-action-source/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: native-action-${{ matrix.os }}-mysql-${{ matrix.mysql }}
@@ -112,7 +112,7 @@ jobs:
           ref: ${{ inputs.source-ref }}
       # Consume this exact source's normal build, before installing any runtime.
       # The bootstrap must run with the Action's Node24 host alone on Windows.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: native-action-ubuntu-latest-mysql-26.7.0
           path: packages/action/dist
@@ -161,7 +161,7 @@ jobs:
       - run: bun .github/scripts/native-toolchain-pins.ts
         env:
           PANTRY_EXPECT_VERSION: ${{ inputs.pantry-version }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: published-native-pins-${{ matrix.os }}

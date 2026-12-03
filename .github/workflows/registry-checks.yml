@@ -24,7 +24,7 @@ jobs:
       - name: Install the qualified bootstrap
         uses: ./packages/action
         with:
-          version: 0.11.178
+          version: 0.11.231
           install: 'false'
       - name: Generate and verify the lock with normal Pantry installs
         run: |
@@ -57,7 +57,7 @@ jobs:
       - name: Set up the published managed runtime
         uses: ./packages/action
         with:
-          version: 0.11.178
+          version: 0.11.231
           install: 'false'
           packages: bun.com@${{ matrix.bun }} ziglang.org@0.17.1
       - name: Install the locked workspace dependencies
@@ -94,7 +94,7 @@ jobs:
           bun run test:ui
       - name: Retain browser failure evidence
         if: ${{ failure() && matrix.bun == '1.4.4' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: registry-ui-failures
           path: |
@@ -117,7 +117,7 @@ jobs:
           docker run --rm --entrypoint sh pantry-registry:verification -c 'test "$("$(cat pantry/registry-zig-path)" version)" = "0.17.1"'
       - name: Retain registry verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: registry-availability-bun-${{ matrix.bun }}
           path: artifacts/registry-availability

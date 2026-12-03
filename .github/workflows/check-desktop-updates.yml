@@ -57,7 +57,7 @@ jobs:
       # almost every run, and publish-macos is gated on it being non-empty.
       macos_pending: ${{ steps.scan.outputs.macos_pending }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
@@ -79,7 +79,7 @@ jobs:
           macos_pending="$(bun scripts/check-desktop-updates.ts "${args[@]}")"
           echo "macos pending: ${macos_pending:-<none>}"
           echo "macos_pending=$macos_pending" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-update-plan
           path: ${{ runner.temp }}/desktop-plan.json
@@ -92,11 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-update-plan
           path: ${{ runner.temp }}
@@ -110,7 +110,7 @@ jobs:
             args+=("--force=$FORCE_DOMAINS")
           fi
           bun scripts/check-desktop-updates.ts "${args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-results-ubuntu
@@ -134,11 +134,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-update-plan
           path: ${{ runner.temp }}
@@ -152,7 +152,7 @@ jobs:
             args+=("--force=$FORCE_DOMAINS")
           fi
           bun scripts/check-desktop-updates.ts "${args[@]}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-results-macos
@@ -186,18 +186,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-update-plan
           path: ${{ runner.temp }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: desktop-results-*
           merge-multiple: true

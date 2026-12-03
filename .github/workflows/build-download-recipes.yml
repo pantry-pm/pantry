@@ -82,7 +82,7 @@ jobs:
       - name: Setup Pantry
         uses: ./packages/action
         with:
-          version: '0.11.93'
+          version: '0.11.231'
           install: 'false'
           packages: 'bun@1.4.1 darwinsys.com/file@5.47.0 nixos.org/patchelf@0.18.0 curl.se@8.23.0 gnu.org/tar@1.35.0'
 

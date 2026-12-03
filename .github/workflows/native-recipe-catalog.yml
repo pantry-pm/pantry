@@ -212,7 +212,7 @@ jobs:
           bun packages/ts-pantry/scripts/build-package.ts --package google.com/chrome --version 155.0.8059.84.1 --platform linux-x86-64 --build-dir "$RUNNER_TEMP/chrome-build" --prefix "$RUNNER_TEMP/chrome-install" --deps-dir "$RUNNER_TEMP/chrome-deps" --bucket "$S3_BUCKET" --region "$S3_REGION" 2>&1 | tee artifacts/native-catalog/chrome-native-build.log
       - name: Retain the generated source patch and registration evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-recipe-catalog
           path: artifacts/native-catalog
@@ -245,7 +245,7 @@ jobs:
         run: bun .github/scripts/verify-public-chrome-revision.ts
       - name: Preserve original public compatibility and clean-environment rendering evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: public-chrome-original-release-compatibility
           path: artifacts/public-chrome-revision
@@ -266,7 +266,7 @@ jobs:
           version: 0.11.179
           install: 'false'
           packages: bun.com@1.4.4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: native-recipe-catalog
           path: artifacts/native-catalog
@@ -282,7 +282,7 @@ jobs:
         run: bun .github/scripts/verify-registry-lookup.ts
       - name: Retain HTTP observations
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: registry-lookup-${{ matrix.segment }}
           path: artifacts/native-catalog/native-registry-lookup.json
@@ -300,7 +300,7 @@ jobs:
           version: 0.11.179
           install: 'false'
           packages: bun.com@1.4.4 gnu.org/tar@1.35
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: native-recipe-catalog
           path: artifacts/native-catalog
@@ -319,7 +319,7 @@ jobs:
           bun .github/scripts/verify-js-lifecycle.ts "$source_cli"
       - name: Retain actual dependency bindings and original migration locks
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: source-workspace-graph
           path: artifacts/nested-js-graph
@@ -341,7 +341,7 @@ jobs:
           version: 0.11.179
           install: 'false'
           packages: bun.com@1.4.4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: native-recipe-catalog
           path: artifacts/native-catalog

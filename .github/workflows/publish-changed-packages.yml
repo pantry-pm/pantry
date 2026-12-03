@@ -329,7 +329,7 @@ jobs:
 
       - name: Retain toolchain provenance and failed build diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: publisher-diagnostics-${{ matrix.platform.name }}
           path: ${{ runner.temp }}/pantry-build-diagnostics
@@ -434,7 +434,7 @@ jobs:
 
       - name: Retain toolchain provenance and failed build diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: publisher-diagnostics-darwin-native-${{ matrix.leg }}
           path: ${{ runner.temp }}/pantry-build-diagnostics
