@@ -131,15 +131,17 @@ export class BinaryDownloadRateLimiter {
 export function rateLimitClientKey(req: Request, env: NodeJS.ProcessEnv = process.env): string {
   const proxyMode = (env.PANTRY_TRUSTED_PROXY || 'auto').toLowerCase()
 
-  if (proxyMode === 'auto' || proxyMode === 'cloudflare') {
+  // Only trust CF-Connecting-IP when explicitly behind Cloudflare. Under
+  // nginx/rpx ('auto' / 'nginx'), Cloudflare headers are not stripped and are
+  // trivially spoofable by clients.
+  if (proxyMode === 'cloudflare') {
     const cloudflare = req.headers.get('cf-connecting-ip')?.trim()
-    if (cloudflare)
-      return cloudflare
+    return cloudflare || 'unknown'
   }
 
   // Set by nginx/rpx with `proxy_set_header`, which overwrites rather than
   // appends, so it cannot carry a client-supplied value when behind nginx/rpx.
-  if (proxyMode === 'auto' || proxyMode === 'cloudflare' || proxyMode === 'nginx') {
+  if (proxyMode === 'auto' || proxyMode === 'nginx') {
     const real = req.headers.get('x-real-ip')?.trim()
     if (real)
       return real

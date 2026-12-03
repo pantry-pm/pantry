@@ -168,6 +168,16 @@ async function main(): Promise<void> {
 
   const archive = join(directory, 'artifact.tar.gz')
   const startedAt = performance.now()
+  const removeScratch = () => {
+    try { rmSync(directory, { recursive: true, force: true }) }
+    catch { /* best-effort */ }
+  }
+  const onSignal = (signal: NodeJS.Signals) => {
+    removeScratch()
+    process.exit(signal === 'SIGTERM' ? 143 : 130)
+  }
+  process.once('SIGTERM', onSignal)
+  process.once('SIGINT', onSignal)
   try {
     const artifactSha256 = await writeVerifiedArtifact(
       responseStream,
@@ -201,7 +211,9 @@ async function main(): Promise<void> {
     process.stdout.write(JSON.stringify(result))
   }
   finally {
-    rmSync(directory, { recursive: true, force: true })
+    process.off('SIGTERM', onSignal)
+    process.off('SIGINT', onSignal)
+    removeScratch()
   }
 }
 

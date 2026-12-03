@@ -20,6 +20,7 @@
 
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
+import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import { extract } from 'tar-stream'
@@ -104,6 +105,11 @@ export async function scanArchiveEntries(
           return
         }
         if (header.type !== 'file' && header.type !== 'contiguous-file') {
+          // Count non-file headers (directories, symlinks, PAX headers) too so
+          // metadata-heavy archives cannot bypass maxEntries.
+          entries += 1
+          if (entries > maxEntries)
+            throw new Error(`archive exceeded ${maxEntries} entries`)
           stream.once('end', next)
           stream.resume()
           return
@@ -143,8 +149,23 @@ export async function scanArchiveEntries(
       })().catch(error => unpack.destroy(error as Error))
     })
 
+    let decompressedBytes = 0
+    // Bound raw gunzip output bytes too so tar headers, padding, or non-file
+    // entries cannot decompress unboundedly past maxUnpackedBytes.
+    const rawUnpackCap = maxUnpackedBytes + Math.min(maxEntries * 2048, 256 * 1024 * 1024)
+    const gunzipGuard = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        decompressedBytes += chunk.byteLength
+        if (decompressedBytes > rawUnpackCap) {
+          cb(new Error(`archive exceeded ${maxUnpackedBytes} unpacked bytes`))
+          return
+        }
+        cb(null, chunk)
+      },
+    })
+
     try {
-      await pipeline(createReadStream(archivePath), createGunzip(), unpack)
+      await pipeline(createReadStream(archivePath), createGunzip(), gunzipGuard, unpack)
     }
     catch (error) {
       if (error !== shortCircuit || !blocked)

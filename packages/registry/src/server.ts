@@ -973,18 +973,33 @@ export function createHandler(
             { status: 429, headers: { ...corsHeaders, 'Retry-After': '10' } },
           )
         }
-        _sseTotalConnections++
-        _ssePerIpConnections.set(clientIp, ipCount + 1)
 
         const store = await getReadyBuildStatus()
+        // Re-check limits and increment only after awaiting hydration so a
+        // hydration error can never leak SSE connection slots.
+        const currentIpCount = _ssePerIpConnections.get(clientIp) ?? 0
+        if (_sseTotalConnections >= SSE_MAX_GLOBAL_CONNECTIONS || currentIpCount >= SSE_MAX_PER_IP_CONNECTIONS) {
+          return Response.json(
+            { error: 'Too many active event stream connections' },
+            { status: _sseTotalConnections >= SSE_MAX_GLOBAL_CONNECTIONS ? 503 : 429, headers: { ...corsHeaders, 'Retry-After': '10' } },
+          )
+        }
+        _sseTotalConnections++
+        _ssePerIpConnections.set(clientIp, currentIpCount + 1)
+
         const encoder = new TextEncoder()
         const keepaliveFrame = encoder.encode(': keepalive\n\n')
         let unsubscribe: (() => void) | null = null
         let heartbeat: ReturnType<typeof setInterval> | null = null
+        let closeStream: (() => void) | null = null
         let cleanedUp = false
         const cleanup = () => {
           if (cleanedUp) return
           cleanedUp = true
+          if (closeStream) {
+            activeSseClosers.delete(closeStream)
+            closeStream = null
+          }
           _sseTotalConnections = Math.max(0, _sseTotalConnections - 1)
           const remaining = (_ssePerIpConnections.get(clientIp) ?? 1) - 1
           if (remaining <= 0) _ssePerIpConnections.delete(clientIp)
@@ -1000,6 +1015,14 @@ export function createHandler(
         }
         const stream = new ReadableStream({
           start(controller) {
+            closeStream = () => {
+              cleanup()
+              try {
+                controller.close()
+              }
+              catch { /* already closed */ }
+            }
+            activeSseClosers.add(closeStream)
             const sendFrame = (frame: Uint8Array): boolean => {
               try {
                 controller.enqueue(frame)
@@ -1033,11 +1056,7 @@ export function createHandler(
             }, 25_000)
             // Stop work the moment the client disconnects.
             req.signal?.addEventListener('abort', () => {
-              cleanup()
-              try {
-                controller.close()
-              }
-              catch { /* already closed */ }
+              closeStream?.()
             })
           },
           cancel() {
@@ -2262,6 +2281,7 @@ export function createHandler(
     }
   }
   const active = new Set<Promise<Response>>()
+  const activeSseClosers = new Set<() => void>()
   const handler = (req: Request): Promise<Response> => {
     if (drainingAdmission && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       return Promise.resolve(Response.json({ error: 'Registry is draining active publication work', code: 'REGISTRY_DRAINING', retryable: true, retryAfterSeconds: 30 }, { status: 503, headers: { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Retry-After': '30' } }))
@@ -2274,6 +2294,10 @@ export function createHandler(
   return Object.assign(handler, {
     drain: async () => {
       drainingAdmission = true
+      // Close open SSE streams immediately so Bun's server.stop(false) does not
+      // hang until shutdown timeout and skip snapshot flushes.
+      for (const close of [...activeSseClosers]) close()
+      activeSseClosers.clear()
       // Keep metadata reads serving while the already admitted work settles.
       await Promise.allSettled([...active])
       await binaryPublisher?.drain()
@@ -4460,11 +4484,22 @@ async function handlePublish(
 
   // Handle JSON with base64 tarball (alternative)
   if (contentType.includes('application/json')) {
+    const ceilingBytes = tierDefinition('team').maxArtifactBytes
+    const maxJsonBytes = Math.ceil(ceilingBytes * 4 / 3) + 2 * 1024 * 1024
+    if (contentLengthExceeds(req, maxJsonBytes)) {
+      return Response.json(
+        { error: 'Publish payload exceeds maximum size' },
+        { status: 413, headers: corsHeaders },
+      )
+    }
     let body: { metadata?: any, tarball?: string }
     try {
-      body = await req.json() as typeof body
+      body = await readBoundedJson<typeof body>(req, maxJsonBytes)
     }
-    catch {
+    catch (err) {
+      if (err instanceof RequestBodyTooLargeError) {
+        return Response.json({ error: 'Publish payload exceeds maximum size' }, { status: 413, headers: corsHeaders })
+      }
       return Response.json(
         { error: 'Invalid JSON body' },
         { status: 400, headers: corsHeaders },
@@ -4507,7 +4542,9 @@ async function handlePublish(
 
     let tarball: ArrayBuffer
     try {
-      tarball = Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length % 4 !== 0) throw new Error('invalid base64')
+      const buf = Buffer.from(encoded, 'base64')
+      tarball = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
     }
     catch {
       return Response.json(
@@ -4796,15 +4833,22 @@ async function handleCommitPublish(
   }
 
   if (contentType.includes('application/json')) {
+    const maxCommitJsonBytes = MAX_COMMIT_PACKAGES * MAX_COMMIT_BASE64_LENGTH + 2 * 1024 * 1024
+    if (contentLengthExceeds(req, maxCommitJsonBytes)) {
+      return Response.json({ error: 'Commit publish payload exceeds maximum size' }, { status: 413, headers: corsHeaders })
+    }
     let body: {
       sha: string
       repository?: string
       packages: Array<{ name: string, tarball: string, packageDir?: string, version?: string }>
     }
     try {
-      body = await req.json() as typeof body
+      body = await readBoundedJson<typeof body>(req, maxCommitJsonBytes)
     }
-    catch {
+    catch (err) {
+      if (err instanceof RequestBodyTooLargeError) {
+        return Response.json({ error: 'Commit publish payload exceeds maximum size' }, { status: 413, headers: corsHeaders })
+      }
       return Response.json(
         { error: 'Invalid JSON body' },
         { status: 400, headers: corsHeaders },
@@ -4861,7 +4905,10 @@ async function handleCommitPublish(
 
       let tarball: ArrayBuffer
       try {
-        tarball = Uint8Array.from(atob(pkg.tarball), c => c.charCodeAt(0)).buffer
+        const cleaned = pkg.tarball.replace(/[\t\n\r ]/g, '')
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length % 4 !== 0) throw new Error('invalid base64')
+        const buf = Buffer.from(cleaned, 'base64')
+        tarball = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
       }
       catch {
         return Response.json(
@@ -5209,6 +5256,9 @@ async function handleSiteAuth(
     if (req.method === 'POST') {
       const limited = checkAuthRateLimit(req, 'site-login', corsHeaders)
       if (limited) return limited
+      if (contentLengthExceeds(req, 32 * 1024)) {
+        return new Response('Payload Too Large', { status: 413, headers: htmlHeaders })
+      }
       let formData: Awaited<ReturnType<typeof req.formData>> | undefined
       try {
         formData = await req.formData()
@@ -5257,6 +5307,9 @@ async function handleSiteAuth(
     if (req.method === 'POST') {
       const limited = checkAuthRateLimit(req, 'site-signup', corsHeaders)
       if (limited) return limited
+      if (contentLengthExceeds(req, 32 * 1024)) {
+        return new Response('Payload Too Large', { status: 413, headers: htmlHeaders })
+      }
       let formData: Awaited<ReturnType<typeof req.formData>> | undefined
       try {
         formData = await req.formData()
@@ -6820,6 +6873,23 @@ async function handleBinaryProxy(
       activeRecord = await findActiveBinaryRecord(binaryStore, s3Key, kind, !storage)
       const parsed = parseBinaryKey(s3Key)
       if (!bodyless && !activeRecord && parsed && isPendingMaterialize(parsed.domain, parsed.version, parsed.platform)) {
+        _binaryRateLimiter ??= binaryRateLimiterFromEnv()
+        const preCheck = _binaryRateLimiter.check(rateLimitClientKey(req), 0)
+        if (!preCheck.allowed) {
+          return Response.json({
+            error: 'Too many binary downloads',
+            code: 'BINARY_DOWNLOAD_RATE_LIMITED',
+            limit: preCheck.limit,
+            retryAfterSeconds: preCheck.retryAfterSeconds,
+          }, {
+            status: 429,
+            headers: {
+              ...corsHeaders,
+              'Retry-After': String(preCheck.retryAfterSeconds),
+              'Cache-Control': 'no-store',
+            },
+          })
+        }
         const tarballKey = isTarball ? s3Key : s3Key.slice(0, -'.sha256'.length)
         _presignClient ??= createS3Client(resolveStorageProvider())
         if (getPublisher && await ensureBinaryAvailable(tarballKey, _presignClient, getPublisher())) {

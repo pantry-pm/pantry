@@ -19,7 +19,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { BoundedTtlCache } from './runtime-cache'
 
@@ -278,11 +278,46 @@ export async function augmentMetadataWithPkgx(
  * also removes the shell, so a path derived from a package name is never
  * interpreted by one.
  */
+const MAX_CONCURRENT_MATERIALIZATIONS = 2
+const MAX_PKGX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+const TAR_TIMEOUT_MS = 120_000
+
 export async function runTar(args: string[]): Promise<void> {
   const proc = Bun.spawn(['tar', ...args], { stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' })
-  const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
-  if (code !== 0)
-    throw new Error(`tar ${args[0]} exited ${code}: ${stderr.trim().slice(0, 500)}`)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    try { proc.kill() }
+    catch { /* already exited */ }
+  }, TAR_TIMEOUT_MS)
+  try {
+    const readStderr = async (): Promise<string> => {
+      const reader = proc.stderr.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          if (total < 4096) {
+            const take = value.subarray(0, 4096 - total)
+            chunks.push(take)
+            total += take.byteLength
+          }
+        }
+      }
+      catch { /* stream closed */ }
+      return Buffer.concat(chunks).toString('utf8')
+    }
+    const [code, stderr] = await Promise.all([proc.exited, readStderr()])
+    if (timedOut)
+      throw new Error(`tar ${args[0]} timed out after ${TAR_TIMEOUT_MS}ms`)
+    if (code !== 0)
+      throw new Error(`tar ${args[0]} exited ${code}: ${stderr.trim().slice(0, 500)}`)
+  }
+  finally {
+    clearTimeout(timer)
+  }
 }
 
 async function pathExists(path: string): Promise<boolean> {
@@ -321,6 +356,8 @@ export async function materializeFromPkgx(
   const existing = _inflight.get(key)
   if (existing)
     return existing
+  if (_inflight.size >= MAX_CONCURRENT_MATERIALIZATIONS)
+    throw new BinaryPublishError('Too many concurrent pkgx materializations', 503, 'PKGX_MATERIALIZE_BUSY')
 
   const job = (async (): Promise<MaterializeResult | null> => {
     const url = pkgxDistUrl(domain, version, platform)
@@ -328,7 +365,9 @@ export async function materializeFromPkgx(
       return null
     const safe = domain.replace(/\//g, '-')
     const tarballKey = tarballKeyFor(domain, version, platform)
-    const work = await mkdtemp(join(tmpdir(), `pkgx-${safe}-`))
+    const scratchBase = process.env.PANTRY_SCANNER_SCRATCH_DIR || tmpdir()
+    await mkdir(scratchBase, { recursive: true })
+    const work = await mkdtemp(join(scratchBase, `pkgx-${safe}-`))
     try {
       const xzPath = join(work, 'pkg.tar.xz')
       const res = await fetch(url, { signal: AbortSignal.timeout(120000) })
@@ -340,8 +379,25 @@ export async function materializeFromPkgx(
         await res.body?.cancel()
         throw new Error(`pkgx download unavailable: HTTP ${res.status}`)
       }
+      const declaredLength = Number.parseInt(res.headers.get('content-length') || '', 10)
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_PKGX_DOWNLOAD_BYTES) {
+        await res.body.cancel()
+        throw new Error(`pkgx archive exceeded maximum download size (${MAX_PKGX_DOWNLOAD_BYTES} bytes)`)
+      }
+      let downloadedBytes = 0
+      const byteCap = new Transform({
+        transform(chunk: Buffer, _enc, cb) {
+          downloadedBytes += chunk.byteLength
+          if (downloadedBytes > MAX_PKGX_DOWNLOAD_BYTES) {
+            cb(new Error(`pkgx archive exceeded maximum download size (${MAX_PKGX_DOWNLOAD_BYTES} bytes)`))
+            return
+          }
+          cb(null, chunk)
+        },
+      })
       await pipeline(
         Readable.fromWeb(res.body as never),
+        byteCap,
         createWriteStream(xzPath),
       )
       const exDir = join(work, 'ex')

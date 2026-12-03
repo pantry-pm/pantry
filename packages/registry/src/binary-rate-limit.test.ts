@@ -78,11 +78,16 @@ describe('BinaryDownloadRateLimiter', () => {
 describe('rateLimitClientKey', () => {
   const env = {} as NodeJS.ProcessEnv
 
-  it('prefers CF-Connecting-IP, which a client cannot forge', () => {
+  it('ignores spoofable CF-Connecting-IP in default auto mode and trusts it only when PANTRY_TRUSTED_PROXY=cloudflare', () => {
     const req = new Request('https://registry.example/binaries/a', {
-      headers: { 'cf-connecting-ip': '198.51.100.4', 'x-forwarded-for': '1.1.1.1, 198.51.100.4' },
+      headers: { 'cf-connecting-ip': '198.51.100.4', 'x-real-ip': '198.51.100.9', 'x-forwarded-for': '1.1.1.1, 198.51.100.9' },
     })
-    expect(rateLimitClientKey(req, env)).toBe('198.51.100.4')
+    expect(rateLimitClientKey(req, env)).toBe('198.51.100.9')
+    expect(rateLimitClientKey(req, { PANTRY_TRUSTED_PROXY: 'cloudflare' } as NodeJS.ProcessEnv)).toBe('198.51.100.4')
+    expect(rateLimitClientKey(
+      new Request('https://registry.example/binaries/a', { headers: { 'x-real-ip': '198.51.100.9' } }),
+      { PANTRY_TRUSTED_PROXY: 'cloudflare' } as NodeJS.ProcessEnv,
+    )).toBe('unknown')
   })
 
   it('prefers X-Real-IP over the forwarded list', () => {
