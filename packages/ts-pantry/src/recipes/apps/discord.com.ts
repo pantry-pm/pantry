@@ -21,11 +21,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://dl.discordapp.net/apps/osx/{{version}}/Discord.dmg" -o /tmp/discord.dmg',
-      'hdiutil attach /tmp/discord.dmg -mountpoint /tmp/discord-mount -nobrowse -quiet',
+      'curl -fSL "https://dl.discordapp.net/apps/osx/{{version}}/Discord.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/discord-mount/Discord.app" {{prefix}}/Discord.app',
-      'hdiutil detach /tmp/discord-mount -quiet || true',
+      'cp -R "$MOUNT/Discord.app" {{prefix}}/Discord.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Discord.app/Contents/MacOS/Discord" {{prefix}}/bin/discord',
     ],

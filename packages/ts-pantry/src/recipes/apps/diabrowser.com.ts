@@ -42,12 +42,14 @@ export const recipe: Recipe = {
   build: {
     // hdiutil → this recipe builds on the macOS runner.
     script: [
-      'curl -fSL -L "https://releases.diabrowser.com/release/Dia-latest.dmg" -o /tmp/dia.dmg',
-      'hdiutil attach /tmp/dia.dmg -mountpoint /tmp/dia-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L "https://releases.diabrowser.com/release/Dia-latest.dmg" -o "$PWD/dia.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/dia.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'src_app="$(find /tmp/dia-mount -maxdepth 1 -name "Dia.app" | head -1)" && cp -R "$src_app" {{prefix}}/Dia.app',
-      'hdiutil detach /tmp/dia-mount -quiet || true',
-      'rm -rf /tmp/dia.dmg',
+      'src_app="$(find "$MOUNT" -maxdepth 1 -name "Dia.app" -print -quit)" && cp -R "$src_app" {{prefix}}/Dia.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
+      'rm -rf "$PWD/dia.dmg"',
     ],
   },
 }

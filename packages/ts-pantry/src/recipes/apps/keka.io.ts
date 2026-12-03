@@ -12,11 +12,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://github.com/aonez/Keka/releases/download/v{{version}}/Keka-{{version}}.dmg" -o /tmp/keka.dmg',
-      'hdiutil attach /tmp/keka.dmg -mountpoint /tmp/keka-mount -nobrowse -quiet',
+      'curl -fSL -L "https://github.com/aonez/Keka/releases/download/v{{version}}/Keka-{{version}}.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/keka-mount/Keka.app" {{prefix}}/Keka.app',
-      'hdiutil detach /tmp/keka-mount -quiet || true',
+      'cp -R "$MOUNT/Keka.app" {{prefix}}/Keka.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Keka.app/Contents/MacOS/Keka" {{prefix}}/bin/keka',
     ],

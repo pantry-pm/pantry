@@ -14,10 +14,10 @@ export const recipe: Recipe = {
   build: {
     script: [
       'if test {{hw.arch}} = "aarch64"; then ARCH="mac-arm"; else ARCH="mac"; fi',
-      'curl -fSL "https://desktop.figma.com/${ARCH}/Figma-{{version}}.zip" -o /tmp/figma.zip',
-      'cd /tmp && unzip -qo figma.zip',
+      'curl -fSL "https://desktop.figma.com/${ARCH}/Figma-{{version}}.zip" -o "$PWD/figma.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/figma.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/Figma.app" {{prefix}}/Figma.app',
+      'mv "$PWD/unpacked/Figma.app" {{prefix}}/Figma.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Figma.app/Contents/MacOS/Figma" {{prefix}}/bin/figma',
     ],

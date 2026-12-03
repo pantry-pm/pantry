@@ -15,10 +15,10 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://github.com/p0deje/Maccy/releases/download/{{version}}/Maccy.app.zip" -o /tmp/maccy.zip',
-      'cd /tmp && unzip -qo maccy.zip',
+      'curl -fSL "https://github.com/p0deje/Maccy/releases/download/{{version}}/Maccy.app.zip" -o "$PWD/maccy.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/maccy.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/Maccy.app" {{prefix}}/Maccy.app',
+      'mv "$PWD/unpacked/Maccy.app" {{prefix}}/Maccy.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Maccy.app/Contents/MacOS/Maccy" {{prefix}}/bin/maccy',
     ],

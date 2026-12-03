@@ -33,12 +33,14 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L --retry 3 "https://download.documentfoundation.org/libreoffice/stable/{{version}}/mac/aarch64/LibreOffice_{{version}}_MacOS_aarch64.dmg" -o /tmp/libreoffice.dmg',
-      'hdiutil attach /tmp/libreoffice.dmg -mountpoint /tmp/libreoffice-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L --retry 3 "https://download.documentfoundation.org/libreoffice/stable/{{version}}/mac/aarch64/LibreOffice_{{version}}_MacOS_aarch64.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/libreoffice-mount/LibreOffice.app" {{prefix}}/LibreOffice.app 2>/dev/null || \\',
-      '  find /tmp/libreoffice-mount -maxdepth 1 -name "*.app" -exec cp -R {} {{prefix}}/ \\;',
-      'hdiutil detach /tmp/libreoffice-mount -quiet || true',
+      'cp -R "$MOUNT/LibreOffice.app" {{prefix}}/LibreOffice.app 2>/dev/null || \\',
+      '  find "$MOUNT" -maxdepth 1 -name "*.app" -exec cp -R {} {{prefix}}/ \\;',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../LibreOffice.app/Contents/MacOS/soffice" {{prefix}}/bin/libreoffice',
     ],

@@ -15,11 +15,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://github.com/HandBrake/HandBrake/releases/download/{{version}}/HandBrake-{{version}}.dmg" -o /tmp/handbrake.dmg',
-      'hdiutil attach /tmp/handbrake.dmg -mountpoint /tmp/handbrake-mount -nobrowse -quiet',
+      'curl -fSL "https://github.com/HandBrake/HandBrake/releases/download/{{version}}/HandBrake-{{version}}.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/handbrake-mount/HandBrake.app" {{prefix}}/HandBrake.app',
-      'hdiutil detach /tmp/handbrake-mount -quiet || true',
+      'cp -R "$MOUNT/HandBrake.app" {{prefix}}/HandBrake.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../HandBrake.app/Contents/MacOS/HandBrake" {{prefix}}/bin/handbrake',
     ],

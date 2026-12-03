@@ -12,7 +12,7 @@ export const recipe: Recipe = {
   versionSource: { type: 'github-releases', repo: 'stacksjs/launchpad', tagPattern: /^v(.+)$/ },
   build: {
     script: [
-      'curl -fSL "https://api.github.com/repos/stacksjs/launchpad/releases/tags/v{{version}}" -o launchpad-release.json',
+      'curl -fSL ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "https://api.github.com/repos/stacksjs/launchpad/releases/tags/v{{version}}" -o launchpad-release.json',
       'URL=$(jq -er \'.assets[] | select(.name | test("^Launchpad-.*-darwin-arm64\\\\.tar\\\\.gz$")) | .browser_download_url\' launchpad-release.json)',
       'curl -fSL "$URL" -o launchpad.tar.gz',
       'mkdir -p {{prefix}}',

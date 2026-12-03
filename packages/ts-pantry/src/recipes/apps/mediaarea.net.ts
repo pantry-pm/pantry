@@ -24,12 +24,14 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://mediaarea.net/download/binary/mediainfo-gui/{{version}}/MediaInfo_GUI_{{version}}_Mac.dmg" -o /tmp/mediainfo.dmg',
-      'hdiutil attach /tmp/mediainfo.dmg -mountpoint /tmp/mediainfo-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L "https://mediaarea.net/download/binary/mediainfo-gui/{{version}}/MediaInfo_GUI_{{version}}_Mac.dmg" -o "$PWD/mediainfo.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/mediainfo.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
       // Copy the .app from the mounted image (name is just "MediaInfo.app").
-      'src_app="$(find /tmp/mediainfo-mount -maxdepth 2 -name "MediaInfo.app" | head -1)" && cp -R "$src_app" {{prefix}}/MediaInfo.app',
-      'hdiutil detach /tmp/mediainfo-mount -quiet || true',
+      'src_app="$(find "$MOUNT" -maxdepth 2 -name "MediaInfo.app" -print -quit)" && cp -R "$src_app" {{prefix}}/MediaInfo.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
     ],
   },
 }

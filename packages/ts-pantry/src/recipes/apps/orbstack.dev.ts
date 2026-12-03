@@ -26,11 +26,13 @@ export const recipe: Recipe = {
       // now 404s; the stable "latest" endpoint 307-redirects to the current
       // versioned DMG (curl -L follows it). Keep the CDN URL as a fallback.
       'if test {{hw.arch}} = "aarch64"; then ARCH="arm64"; else ARCH="amd64"; fi',
-      'curl -fSL -L --retry 3 -H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" "https://orbstack.dev/download/stable/latest/${ARCH}" -o /tmp/orbstack.dmg || curl -fSL -L --retry 3 -H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" "https://cdn-updates.orbstack.dev/${ARCH}/OrbStack.dmg" -o /tmp/orbstack.dmg',
-      'hdiutil attach /tmp/orbstack.dmg -mountpoint /tmp/orbstack-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L --retry 3 -H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" "https://orbstack.dev/download/stable/latest/${ARCH}" -o "$PWD/app.dmg" || curl -fSL -L --retry 3 -H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36" "https://cdn-updates.orbstack.dev/${ARCH}/OrbStack.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/orbstack-mount/OrbStack.app" {{prefix}}/OrbStack.app',
-      'hdiutil detach /tmp/orbstack-mount -quiet || true',
+      'cp -R "$MOUNT/OrbStack.app" {{prefix}}/OrbStack.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../OrbStack.app/Contents/MacOS/OrbStack" {{prefix}}/bin/orbstack',
     ],

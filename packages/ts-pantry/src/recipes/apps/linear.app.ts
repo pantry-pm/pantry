@@ -32,11 +32,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://releases.linear.app/Linear-{{version}}-universal.dmg" -o /tmp/linear.dmg',
-      'hdiutil attach /tmp/linear.dmg -mountpoint /tmp/linear-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L "https://releases.linear.app/Linear-{{version}}-universal.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/linear-mount/Linear.app" {{prefix}}/Linear.app',
-      'hdiutil detach /tmp/linear-mount -quiet || true',
+      'cp -R "$MOUNT/Linear.app" {{prefix}}/Linear.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Linear.app/Contents/MacOS/Linear" {{prefix}}/bin/linear',
     ],

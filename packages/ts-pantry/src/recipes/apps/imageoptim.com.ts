@@ -22,10 +22,10 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://imageoptim.com/ImageOptim.tbz2" -o /tmp/imageoptim.tbz2',
-      'cd /tmp && tar xjf imageoptim.tbz2',
+      'curl -fSL -L "https://imageoptim.com/ImageOptim.tbz2" -o "$PWD/imageoptim.tbz2"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && tar xjf "$PWD/imageoptim.tbz2" -C "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/ImageOptim.app" {{prefix}}/ImageOptim.app',
+      'mv "$PWD/unpacked/ImageOptim.app" {{prefix}}/ImageOptim.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../ImageOptim.app/Contents/MacOS/ImageOptim" {{prefix}}/bin/imageoptim',
     ],

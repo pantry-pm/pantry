@@ -14,10 +14,10 @@ export const recipe: Recipe = {
   build: {
     script: [
       'if test {{hw.arch}} = "aarch64"; then ARCH="aarch64"; else ARCH="x86_64"; fi',
-      'curl -fSL "https://downloads.1password.com/mac/1Password-{{version}}-${ARCH}.zip" -o /tmp/1password.zip',
-      'cd /tmp && unzip -qo 1password.zip',
+      'curl -fSL "https://downloads.1password.com/mac/1Password-{{version}}-${ARCH}.zip" -o "$PWD/1password.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/1password.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/1Password.app" {{prefix}}/1Password.app',
+      'mv "$PWD/unpacked/1Password.app" {{prefix}}/1Password.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../1Password.app/Contents/MacOS/1Password" {{prefix}}/bin/1password',
     ],

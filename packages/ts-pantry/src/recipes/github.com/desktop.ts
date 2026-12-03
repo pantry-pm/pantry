@@ -13,10 +13,12 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://central.github.com/deployments/desktop/desktop/latest/darwin-arm64" -o /tmp/ghdesktop.zip',
-      'cd /tmp && unzip -qo ghdesktop.zip',
+      'if test {{hw.arch}} = "aarch64"; then ARCH="darwin-arm64"; else ARCH="darwin-x64"; fi',
+      'curl -fSL -L "https://central.github.com/deployments/desktop/desktop/latest/${ARCH}" -o "$PWD/ghdesktop.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked"',
+      'unzip -qo "$PWD/ghdesktop.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/GitHub Desktop.app" "{{prefix}}/GitHub Desktop.app"',
+      'mv "$PWD/unpacked/GitHub Desktop.app" "{{prefix}}/GitHub Desktop.app"',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../GitHub Desktop.app/Contents/MacOS/GitHub Desktop" {{prefix}}/bin/github-desktop',
     ],

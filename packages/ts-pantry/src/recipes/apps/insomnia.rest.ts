@@ -20,11 +20,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://github.com/Kong/insomnia/releases/download/core%40{{version}}/Insomnia.Core-{{version}}.dmg" -o /tmp/insomnia.dmg',
-      'hdiutil attach /tmp/insomnia.dmg -mountpoint /tmp/insomnia-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L "https://github.com/Kong/insomnia/releases/download/core%40{{version}}/Insomnia.Core-{{version}}.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/insomnia-mount/Insomnia.app" {{prefix}}/Insomnia.app',
-      'hdiutil detach /tmp/insomnia-mount -quiet || true',
+      'cp -R "$MOUNT/Insomnia.app" {{prefix}}/Insomnia.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Insomnia.app/Contents/MacOS/Insomnia" {{prefix}}/bin/insomnia',
     ],

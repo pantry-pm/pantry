@@ -12,11 +12,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://tableplus.com/release/osx/tableplus_latest" -o /tmp/tableplus.dmg',
-      'hdiutil attach /tmp/tableplus.dmg -mountpoint /tmp/tableplus-mount -nobrowse -quiet',
+      'curl -fSL "https://tableplus.com/release/osx/tableplus_latest" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/tableplus-mount/TablePlus.app" {{prefix}}/TablePlus.app',
-      'hdiutil detach /tmp/tableplus-mount -quiet || true',
+      'cp -R "$MOUNT/TablePlus.app" {{prefix}}/TablePlus.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../TablePlus.app/Contents/MacOS/TablePlus" {{prefix}}/bin/tableplus',
     ],

@@ -31,7 +31,7 @@ export const recipe: Recipe = {
       // pip installs pycparser into {{prefix}}/lib/pythonX.Y/site-packages; the test
       // runner doesn't set PYTHONPATH, so discover the dir and export it inline before
       // running the example (which does `import pycparser`).
-      'export PYTHONPATH="$(dirname "$(find {{prefix}}/lib -name "c_lexer.py" -path "*pycparser*" | head -1)")/.."',
+      'export PYTHONPATH="$(dirname "$(find {{prefix}}/lib -name "c_lexer.py" -path "*pycparser*" -print -quit)")/.."',
       'python {{prefix}}/pkgshare/examples/c-to-c.py {{prefix}}/pkgshare/examples/c_files/basic.c',
     ],
   },

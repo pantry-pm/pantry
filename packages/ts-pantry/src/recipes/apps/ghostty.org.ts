@@ -36,11 +36,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://release.files.ghostty.org/{{version}}/Ghostty.dmg" -o /tmp/ghostty.dmg',
-      'hdiutil attach /tmp/ghostty.dmg -mountpoint /tmp/ghostty-mount -nobrowse -quiet',
+      'curl -fSL "https://release.files.ghostty.org/{{version}}/Ghostty.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/ghostty-mount/Ghostty.app" {{prefix}}/Ghostty.app',
-      'hdiutil detach /tmp/ghostty-mount -quiet || true',
+      'cp -R "$MOUNT/Ghostty.app" {{prefix}}/Ghostty.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Ghostty.app/Contents/MacOS/ghostty" {{prefix}}/bin/ghostty',
     ],

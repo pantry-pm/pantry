@@ -16,11 +16,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://releases.warp.dev/stable/v{{version}}/Warp.dmg" -L -o /tmp/warp.dmg',
-      'hdiutil attach /tmp/warp.dmg -mountpoint /tmp/warp-mount -nobrowse -quiet',
+      'curl -fSL "https://releases.warp.dev/stable/v{{version}}/Warp.dmg" -L -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/warp-mount/Warp.app" {{prefix}}/Warp.app',
-      'hdiutil detach /tmp/warp-mount -quiet || true',
+      'cp -R "$MOUNT/Warp.app" {{prefix}}/Warp.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Warp.app/Contents/MacOS/stable" {{prefix}}/bin/warp',
     ],

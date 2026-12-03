@@ -13,11 +13,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://download.mozilla.org/?product=firefox-{{version}}-ssl&os=osx&lang=en-US" -o /tmp/firefox.dmg',
-      'hdiutil attach /tmp/firefox.dmg -mountpoint /tmp/firefox-mount -nobrowse -quiet',
+      'curl -fSL "https://download.mozilla.org/?product=firefox-{{version}}-ssl&os=osx&lang=en-US" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p "{{prefix}}"',
-      'cp -R "/tmp/firefox-mount/Firefox.app" "{{prefix}}/Firefox.app"',
-      'hdiutil detach /tmp/firefox-mount -quiet || true',
+      'cp -R "$MOUNT/Firefox.app" "{{prefix}}/Firefox.app"',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p "{{prefix}}/bin"',
       'ln -sf "../Firefox.app/Contents/MacOS/firefox" "{{prefix}}/bin/firefox"',
     ],

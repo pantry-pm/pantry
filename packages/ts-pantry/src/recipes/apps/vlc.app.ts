@@ -23,11 +23,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L --retry 3 "https://get.videolan.org/vlc/{{version}}/macosx/vlc-{{version}}-universal.dmg" -o /tmp/vlc.dmg',
-      'hdiutil attach /tmp/vlc.dmg -mountpoint /tmp/vlc-mount -nobrowse -quiet',
+      'curl -fSL -L --retry 3 "https://get.videolan.org/vlc/{{version}}/macosx/vlc-{{version}}-universal.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/vlc-mount/VLC.app" {{prefix}}/VLC.app',
-      'hdiutil detach /tmp/vlc-mount -quiet || true',
+      'cp -R "$MOUNT/VLC.app" {{prefix}}/VLC.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../VLC.app/Contents/MacOS/VLC" {{prefix}}/bin/vlc',
     ],

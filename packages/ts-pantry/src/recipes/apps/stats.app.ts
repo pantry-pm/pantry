@@ -16,11 +16,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://github.com/exelban/stats/releases/download/v{{version}}/Stats.dmg" -o /tmp/stats.dmg',
-      'hdiutil attach /tmp/stats.dmg -mountpoint /tmp/stats-mount -nobrowse -quiet',
+      'curl -fSL "https://github.com/exelban/stats/releases/download/v{{version}}/Stats.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/stats-mount/Stats.app" {{prefix}}/Stats.app',
-      'hdiutil detach /tmp/stats-mount -quiet || true',
+      'cp -R "$MOUNT/Stats.app" {{prefix}}/Stats.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Stats.app/Contents/MacOS/Stats" {{prefix}}/bin/stats',
     ],

@@ -16,10 +16,10 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://github.com/lwouis/alt-tab-macos/releases/download/v{{version}}/AltTab-{{version}}.zip" -o /tmp/alttab.zip',
-      'cd /tmp && unzip -qo alttab.zip',
+      'curl -fSL "https://github.com/lwouis/alt-tab-macos/releases/download/v{{version}}/AltTab-{{version}}.zip" -o "$PWD/alttab.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/alttab.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/AltTab.app" {{prefix}}/AltTab.app',
+      'mv "$PWD/unpacked/AltTab.app" {{prefix}}/AltTab.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../AltTab.app/Contents/MacOS/AltTab" {{prefix}}/bin/alttab',
     ],

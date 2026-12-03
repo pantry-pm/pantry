@@ -12,10 +12,10 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://github.com/ollama/ollama/releases/download/v{{version}}/Ollama-darwin.zip" -o /tmp/ollama.zip',
-      'cd /tmp && unzip -qo ollama.zip',
+      'curl -fSL -L "https://github.com/ollama/ollama/releases/download/v{{version}}/Ollama-darwin.zip" -o "$PWD/ollama.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/ollama.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/Ollama.app" {{prefix}}/Ollama.app',
+      'mv "$PWD/unpacked/Ollama.app" {{prefix}}/Ollama.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Ollama.app/Contents/MacOS/Ollama" {{prefix}}/bin/ollama',
     ],

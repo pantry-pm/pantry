@@ -34,12 +34,10 @@ export const recipe: Recipe = {
       // product family's ChatGPT prefix. Keep this aligned with appcast.xml.
       'URL="https://persistent.oaistatic.com/codex-app-prod/ChatGPT-darwin-arm64-{{version}}.zip"',
       'echo "Downloading Codex from $URL"',
-      'curl -fSL -L --retry 3 "$URL" -o /tmp/codex-app.zip',
-      'rm -rf /tmp/codex-extract && mkdir -p /tmp/codex-extract',
-      'cd /tmp/codex-extract && unzip -qo /tmp/codex-app.zip',
-      // Glob in the physical CWD; `find /tmp` is unreliable (macOS /tmp symlink).
-      'cd "$(pwd -P)"',
-      'APP=""; for a in *.app; do [ -d "$a" ] && APP="$a" && break; done',
+      'curl -fSL -L --retry 3 "$URL" -o "$PWD/codex-app.zip"',
+      'rm -rf "$PWD/codex-extract" && mkdir -p "$PWD/codex-extract"',
+      'unzip -qo "$PWD/codex-app.zip" -d "$PWD/codex-extract"',
+      'APP=""; for a in "$PWD/codex-extract"/*.app; do [ -d "$a" ] && APP="$a" && break; done',
       '[ -n "$APP" ] || { echo "ERROR: Codex.app was not produced"; exit 1; }',
       'mkdir -p {{prefix}}',
       'mv "$APP" "{{prefix}}/Codex.app"',
@@ -52,7 +50,7 @@ export const recipe: Recipe = {
       // build check and project-style installs.
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Codex.app/Contents/MacOS/Codex" {{prefix}}/bin/codex-app',
-      'rm -f /tmp/codex-app.zip',
+      'rm -f "$PWD/codex-app.zip"',
     ],
     // Codex.app is notarized & signed by OpenAI. The default post-build
     // fix-machos pass rewrites Mach-O rpaths, which BREAKS the code signature

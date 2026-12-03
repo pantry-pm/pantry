@@ -16,11 +16,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://github.com/rxhanson/Rectangle/releases/download/v{{version}}/Rectangle{{version}}.dmg" -o /tmp/rectangle.dmg',
-      'hdiutil attach /tmp/rectangle.dmg -mountpoint /tmp/rectangle-mount -nobrowse -quiet',
+      'curl -fSL "https://github.com/rxhanson/Rectangle/releases/download/v{{version}}/Rectangle{{version}}.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/rectangle-mount/Rectangle.app" {{prefix}}/Rectangle.app',
-      'hdiutil detach /tmp/rectangle-mount -quiet || true',
+      'cp -R "$MOUNT/Rectangle.app" {{prefix}}/Rectangle.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Rectangle.app/Contents/MacOS/Rectangle" {{prefix}}/bin/rectangle',
     ],

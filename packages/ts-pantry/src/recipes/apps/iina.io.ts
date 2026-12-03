@@ -18,11 +18,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L "https://github.com/iina/iina/releases/download/v{{version}}/IINA.v{{version}}.dmg" -o /tmp/iina.dmg',
-      'hdiutil attach /tmp/iina.dmg -mountpoint /tmp/iina-mount -nobrowse -quiet',
+      'curl -fSL -L "https://github.com/iina/iina/releases/download/v{{version}}/IINA.v{{version}}.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p "{{prefix}}"',
-      'cp -R "/tmp/iina-mount/IINA.app" "{{prefix}}/IINA.app"',
-      'hdiutil detach /tmp/iina-mount -quiet || true',
+      'cp -R "$MOUNT/IINA.app" "{{prefix}}/IINA.app"',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p "{{prefix}}/bin"',
       'ln -sf "../IINA.app/Contents/MacOS/IINA" "{{prefix}}/bin/iina"',
     ],

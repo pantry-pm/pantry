@@ -27,11 +27,13 @@ export const recipe: Recipe = {
       // darwin-arm64 artifact ended up holding an Intel binary. Map our arch to
       // the matching single-arch build so each platform's artifact is native.
       'if test {{hw.arch}} = "aarch64"; then BUILD="arm64"; else BUILD="x86"; fi',
-      'curl -fSL "https://releases.raycast.com/releases/{{version}}/download?build=${BUILD}" -o /tmp/raycast.dmg',
-      'hdiutil attach /tmp/raycast.dmg -mountpoint /tmp/raycast-mount -nobrowse -quiet',
+      'curl -fSL "https://releases.raycast.com/releases/{{version}}/download?build=${BUILD}" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/raycast-mount/Raycast.app" {{prefix}}/Raycast.app',
-      'hdiutil detach /tmp/raycast-mount -quiet || true',
+      'cp -R "$MOUNT/Raycast.app" {{prefix}}/Raycast.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Raycast.app/Contents/MacOS/Raycast" {{prefix}}/bin/raycast',
     ],

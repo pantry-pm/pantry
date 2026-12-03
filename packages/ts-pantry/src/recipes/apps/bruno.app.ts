@@ -13,11 +13,13 @@ export const recipe: Recipe = {
   build: {
     script: [
       'if test {{hw.arch}} = "aarch64"; then ARCH="arm64"; else ARCH="x64"; fi',
-      'curl -fSL -L "https://github.com/usebruno/bruno/releases/download/v{{version}}/bruno_{{version}}_${ARCH}_mac.dmg" -o /tmp/bruno.dmg',
-      'hdiutil attach /tmp/bruno.dmg -mountpoint /tmp/bruno-mount -nobrowse -quiet',
+      'curl -fSL -L "https://github.com/usebruno/bruno/releases/download/v{{version}}/bruno_{{version}}_${ARCH}_mac.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/bruno-mount/Bruno.app" {{prefix}}/Bruno.app',
-      'hdiutil detach /tmp/bruno-mount -quiet || true',
+      'cp -R "$MOUNT/Bruno.app" {{prefix}}/Bruno.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Bruno.app/Contents/MacOS/Bruno" {{prefix}}/bin/bruno',
     ],

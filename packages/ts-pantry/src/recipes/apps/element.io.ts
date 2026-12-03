@@ -22,11 +22,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL -L --retry 3 "https://packages.element.io/desktop/install/macos/Element-{{version}}-universal.dmg" -o /tmp/element.dmg',
-      'hdiutil attach /tmp/element.dmg -mountpoint /tmp/element-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L --retry 3 "https://packages.element.io/desktop/install/macos/Element-{{version}}-universal.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/element-mount/Element.app" {{prefix}}/Element.app',
-      'hdiutil detach /tmp/element-mount -quiet || true',
+      'cp -R "$MOUNT/Element.app" {{prefix}}/Element.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Element.app/Contents/MacOS/Element" {{prefix}}/bin/element',
     ],

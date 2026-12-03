@@ -23,11 +23,13 @@ export const recipe: Recipe = {
 
   build: {
     script: [
-      'curl -fSL "https://downloads.slack-edge.com/desktop-releases/mac/universal/{{version}}/Slack-{{version}}-macOS.dmg" -o /tmp/slack.dmg',
-      'hdiutil attach /tmp/slack.dmg -mountpoint /tmp/slack-mount -nobrowse -quiet',
+      'curl -fSL "https://downloads.slack-edge.com/desktop-releases/mac/universal/{{version}}/Slack-{{version}}-macOS.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/slack-mount/Slack.app" {{prefix}}/Slack.app',
-      'hdiutil detach /tmp/slack-mount -quiet || true',
+      'cp -R "$MOUNT/Slack.app" {{prefix}}/Slack.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Slack.app/Contents/MacOS/Slack" {{prefix}}/bin/slack',
     ],

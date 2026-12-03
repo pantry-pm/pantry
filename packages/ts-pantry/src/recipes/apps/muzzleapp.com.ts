@@ -29,13 +29,15 @@ export const recipe: Recipe = {
     script: [
       'set -e',
       // Resolve the build-numbered download URL from the official appcast.
-      'url=$(curl -fsSL "https://muzzleapp.com/api/1/appcast.xml" | grep -oE "https://muzzleapp\\.com/binaries/muzzle-[0-9]+\\.zip" | head -1)',
+      'APPCAST=$(curl -fsSL "https://muzzleapp.com/api/1/appcast.xml")',
+      'URLS=$(printf \'%s\\n\' "$APPCAST" | grep -oE "https://muzzleapp\\.com/binaries/muzzle-[0-9]+\\.zip" || true)',
+      'url="${URLS%%$\'\\n\'*}"',
       '[ -n "$url" ] || { echo "could not resolve Muzzle download URL from appcast"; exit 1; }',
-      'curl -fSL -L "$url" -o /tmp/muzzle.zip',
-      'cd /tmp && rm -rf muzzle-x && mkdir -p muzzle-x && unzip -qo muzzle.zip -d muzzle-x',
+      'curl -fSL -L "$url" -o "$PWD/muzzle.zip"',
+      'rm -rf "$PWD/muzzle-x" && mkdir -p "$PWD/muzzle-x" && unzip -qo "$PWD/muzzle.zip" -d "$PWD/muzzle-x"',
       'mkdir -p {{prefix}}',
-      'src_app="$(find /tmp/muzzle-x -maxdepth 2 -name "Muzzle.app" -not -path "*/__MACOSX/*" | head -1)" && cp -R "$src_app" {{prefix}}/Muzzle.app',
-      'rm -rf /tmp/muzzle.zip /tmp/muzzle-x',
+      'src_app="$(find "$PWD/muzzle-x" -maxdepth 2 -name "Muzzle.app" -not -path "*/__MACOSX/*" -print -quit)" && cp -R "$src_app" {{prefix}}/Muzzle.app',
+      'rm -rf "$PWD/muzzle.zip" "$PWD/muzzle-x"',
     ],
   },
 }

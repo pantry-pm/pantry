@@ -11,7 +11,7 @@ export const recipe: Recipe = {
   build: {
     script: [
       'make install prefix={{prefix}} datadir={{prefix}}/lib pkgdatadir={{prefix}}/share/poppler',
-      'ln -s {{prefix}}/lib/pkgconfig {{prefix}}/share/',
+      'ln -s ../lib/pkgconfig {{prefix}}/share/pkgconfig',
     ],
   },
   test: {

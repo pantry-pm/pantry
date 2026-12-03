@@ -15,10 +15,10 @@ export const recipe: Recipe = {
     script: [
       '# iTerm2 version format: 3_5_6 for URL (dots → underscores)',
       'URL_VERSION=$(echo {{version}} | tr "." "_")',
-      'curl -fSL "https://iterm2.com/downloads/stable/iTerm2-${URL_VERSION}.zip" -o /tmp/iterm2.zip',
-      'cd /tmp && unzip -qo iterm2.zip',
+      'curl -fSL "https://iterm2.com/downloads/stable/iTerm2-${URL_VERSION}.zip" -o "$PWD/iterm2.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/iterm2.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/iTerm.app" {{prefix}}/iTerm.app',
+      'mv "$PWD/unpacked/iTerm.app" {{prefix}}/iTerm.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../iTerm.app/Contents/MacOS/iTerm2" {{prefix}}/bin/iterm2',
     ],

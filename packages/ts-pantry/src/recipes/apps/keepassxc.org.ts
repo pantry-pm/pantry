@@ -13,11 +13,13 @@ export const recipe: Recipe = {
   build: {
     script: [
       'if test {{hw.arch}} = "aarch64"; then ARCH="arm64"; else ARCH="x86_64"; fi',
-      'curl -fSL -L "https://github.com/keepassxreboot/keepassxc/releases/download/{{version}}/KeePassXC-{{version}}-${ARCH}.dmg" -o /tmp/keepassxc.dmg',
-      'hdiutil attach /tmp/keepassxc.dmg -mountpoint /tmp/keepassxc-mount -nobrowse -quiet',
+      'curl -fSL -L "https://github.com/keepassxreboot/keepassxc/releases/download/{{version}}/KeePassXC-{{version}}-${ARCH}.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/keepassxc-mount/KeePassXC.app" {{prefix}}/KeePassXC.app',
-      'hdiutil detach /tmp/keepassxc-mount -quiet || true',
+      'cp -R "$MOUNT/KeePassXC.app" {{prefix}}/KeePassXC.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../KeePassXC.app/Contents/MacOS/KeePassXC" {{prefix}}/bin/keepassxc',
     ],

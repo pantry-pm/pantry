@@ -25,11 +25,13 @@ export const recipe: Recipe = {
   build: {
     script: [
       'set -e',
-      'curl -fSL -L --retry 3 "https://dl.devmate.com/com.macpaw.site.theunarchiver/TheUnarchiver.dmg" -o /tmp/unarchiver.dmg',
-      'hdiutil attach /tmp/unarchiver.dmg -mountpoint /tmp/unarchiver-mount -nobrowse -noverify -quiet',
+      'curl -fSL -L --retry 3 "https://dl.devmate.com/com.macpaw.site.theunarchiver/TheUnarchiver.dmg" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -noverify -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/unarchiver-mount/The Unarchiver.app" "{{prefix}}/The Unarchiver.app"',
-      'hdiutil detach /tmp/unarchiver-mount -quiet || true',
+      'cp -R "$MOUNT/The Unarchiver.app" "{{prefix}}/The Unarchiver.app"',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../The Unarchiver.app/Contents/MacOS/unar" {{prefix}}/bin/unar',
       'ln -sf "../The Unarchiver.app/Contents/MacOS/lsar" {{prefix}}/bin/lsar',

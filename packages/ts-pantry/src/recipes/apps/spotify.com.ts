@@ -13,11 +13,13 @@ export const recipe: Recipe = {
   build: {
     script: [
       'if test {{hw.arch}} = "aarch64"; then DMG="SpotifyARM64.dmg"; else DMG="Spotify.dmg"; fi',
-      'curl -fSL "https://download.scdn.co/${DMG}" -o /tmp/spotify.dmg',
-      'hdiutil attach /tmp/spotify.dmg -mountpoint /tmp/spotify-mount -nobrowse -quiet',
+      'curl -fSL "https://download.scdn.co/${DMG}" -o "$PWD/app.dmg"',
+      'MOUNT="$PWD/mount"; mkdir -p "$MOUNT"',
+      'trap \'hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 || hdiutil detach -force "$MOUNT" -quiet >/dev/null 2>&1 || true\' EXIT',
+      'hdiutil attach "$PWD/app.dmg" -mountpoint "$MOUNT" -readonly -nobrowse -quiet',
       'mkdir -p {{prefix}}',
-      'cp -R "/tmp/spotify-mount/Spotify.app" {{prefix}}/Spotify.app',
-      'hdiutil detach /tmp/spotify-mount -quiet || true',
+      'cp -R "$MOUNT/Spotify.app" {{prefix}}/Spotify.app',
+      'hdiutil detach "$MOUNT" -quiet || hdiutil detach -force "$MOUNT" -quiet || true; trap - EXIT',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Spotify.app/Contents/MacOS/Spotify" {{prefix}}/bin/spotify',
     ],

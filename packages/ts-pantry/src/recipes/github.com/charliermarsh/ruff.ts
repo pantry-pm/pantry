@@ -41,7 +41,7 @@ export const recipe: Recipe = {
       'tar xf ruff.tar.gz',
       '',
       '# Binary is either at top-level (older eras) or inside ruff-<target>/ (>=0.5.0).',
-      'BIN=$(find . -name ruff -type f -perm -u+x | head -1)',
+      'BIN=$(find . -name ruff -type f -perm -u+x -print -quit)',
       'install -Dm755 "$BIN" {{prefix}}/bin/ruff',
     ],
   },

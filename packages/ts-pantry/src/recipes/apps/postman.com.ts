@@ -14,10 +14,10 @@ export const recipe: Recipe = {
   build: {
     script: [
       'if test {{hw.arch}} = "aarch64"; then ARCH="osx_arm64"; else ARCH="osx64"; fi',
-      'curl -fSL -L "https://dl.pstmn.io/download/version/{{version}}/${ARCH}" -o /tmp/postman.zip',
-      'cd /tmp && unzip -qo postman.zip',
+      'curl -fSL -L "https://dl.pstmn.io/download/version/{{version}}/${ARCH}" -o "$PWD/postman.zip"',
+      'rm -rf "$PWD/unpacked" && mkdir -p "$PWD/unpacked" && unzip -qo "$PWD/postman.zip" -d "$PWD/unpacked"',
       'mkdir -p {{prefix}}',
-      'mv "/tmp/Postman.app" {{prefix}}/Postman.app',
+      'mv "$PWD/unpacked/Postman.app" {{prefix}}/Postman.app',
       'mkdir -p {{prefix}}/bin',
       'ln -sf "../Postman.app/Contents/MacOS/Postman" {{prefix}}/bin/postman',
     ],
