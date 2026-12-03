@@ -109,7 +109,7 @@ async function build() {
   // dependency of another entry point, so these multi-entry JavaScript files
   // are replaced by isolated runtime builds below.
   const declarationResult = await Bun.build({
-    entrypoints: ['src/index.ts', 'bin/cli.ts', 'bin/desktop.ts', 'src/testing/index.ts', 'src/native/index.ts', 'src/native/release.ts', 'src/catalog/client.ts', 'src/desktop/client.ts', 'src/desktop/service.ts'],
+    entrypoints: ['src/index.ts', 'src/installer.ts', 'bin/cli.ts', 'bin/desktop.ts', 'src/testing/index.ts', 'src/native/index.ts', 'src/native/release.ts', 'src/catalog/client.ts', 'src/desktop/client.ts', 'src/desktop/service.ts'],
     outdir: './dist',
     target: 'node',
     splitting: false,
@@ -131,7 +131,7 @@ async function build() {
   // emitted paths exactly where the export map already points, and the shared
   // half moves into chunks both of them import.
   const runtimeResult = await Bun.build({
-    entrypoints: ['src/index.ts', 'src/testing/index.ts', 'src/native/index.ts', 'src/native/release.ts', 'src/catalog/client.ts', 'src/desktop/client.ts', 'src/desktop/service.ts', 'bin/cli.ts', 'bin/desktop.ts'],
+    entrypoints: ['src/index.ts', 'src/installer.ts', 'src/testing/index.ts', 'src/native/index.ts', 'src/native/release.ts', 'src/catalog/client.ts', 'src/desktop/client.ts', 'src/desktop/service.ts', 'bin/cli.ts', 'bin/desktop.ts'],
     outdir: './dist',
     root: '.',
     target: 'node',

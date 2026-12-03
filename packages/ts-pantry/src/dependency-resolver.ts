@@ -84,7 +84,7 @@ export function parseDependencyFile(filePath: string): Dependency[] {
     }
 
     // Detect dependencies section
-    if (line.match(/^(dependencies|deps):\s*$/)) {
+    if (line.match(/^(dependencies|deps):\s*(?:#.*)?$/)) {
       inDepsSection = true
       inGlobalSection = false
       currentIndent = line.search(/\S/)
@@ -92,28 +92,36 @@ export function parseDependencyFile(filePath: string): Dependency[] {
     }
 
     // Detect global dependencies (for cases where deps are at root level)
-    if (line.match(/^global:\s*true\s*$/) || (line.match(/^global:\s*$/) && !inDepsSection)) {
+    if (line.match(/^global:\s*true\s*(?:#.*)?$/) || (line.match(/^global:\s*(?:#.*)?$/) && !inDepsSection)) {
       inGlobalSection = true
       continue
     }
 
-    // If we encounter another top-level section, exit dependencies
-    if (line.match(/^\w+:/) && !line.includes('  ') && inDepsSection && currentIndent === 0) {
+    // If we encounter another top-level section at column 0, exit dependencies
+    if (line.match(/^\S+:/) && inDepsSection && currentIndent === 0) {
       inDepsSection = false
       continue
     }
 
     if (inDepsSection || inGlobalSection) {
       // Skip the "dependencies:" line if it appears under global
-      if (line.match(/^\s+(dependencies|deps):\s*$/)) {
+      if (line.match(/^\s+(dependencies|deps):\s*(?:#.*)?$/)) {
         continue
       }
 
-      // Parse dependency lines like "  package.name: ^1.2.3"
+      // Parse dependency lines like "  package.name: ^1.2.3 # comment"
       const colonIndex = line.indexOf(':')
       if (colonIndex > 0) {
         const beforeColon = line.substring(0, colonIndex).trim()
-        const afterColon = line.substring(colonIndex + 1).trim()
+        const rawAfter = line.substring(colonIndex + 1).trim()
+        // Strip inline YAML comments outside single/double quotes
+        const afterColon = (
+          rawAfter.startsWith('"')
+            ? (rawAfter.match(/^"([^"]*)"/)?.[1] ?? rawAfter)
+            : rawAfter.startsWith('\'')
+              ? (rawAfter.match(/^'([^']*)'/)?.[1] ?? rawAfter)
+              : rawAfter.replace(/\s+#.*$/, '')
+        ).trim()
 
         if (beforeColon && afterColon) {
           const packageName = beforeColon

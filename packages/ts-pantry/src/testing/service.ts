@@ -4,7 +4,7 @@
  * Wraps the `pantry` CLI to start/stop/inspect services programmatically.
  * Tracks started services and cleans them up on process exit.
  */
-import { execSync, type ExecSyncOptions } from 'node:child_process'
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 
 export interface TestServiceConfig {
   /** Service name as known by pantry (e.g. 'postgres', 'redis', 'mysql') */
@@ -37,7 +37,7 @@ function registerCleanup(): void {
   const cleanup = () => {
     for (const name of startedServices) {
       try {
-        execSync(`pantry stop ${name}`, { stdio: 'ignore', timeout: 10000 })
+        execFileSync('pantry', ['stop', name], { stdio: 'ignore', timeout: 10000 })
       }
       catch {
         // Best-effort on exit
@@ -51,13 +51,13 @@ function registerCleanup(): void {
   process.on('SIGTERM', () => { cleanup(); process.exit(143) })
 }
 
-function pantryExec(cmd: string, quiet = false): string {
-  const opts: ExecSyncOptions = {
+function pantryExec(args: string[], quiet = false): string {
+  const opts: ExecFileSyncOptionsWithStringEncoding = {
     encoding: 'utf-8',
     timeout: 30000,
     stdio: quiet ? 'pipe' : ['pipe', 'pipe', 'pipe'],
   }
-  return execSync(`pantry ${cmd}`, opts) as string
+  return execFileSync('pantry', args, opts)
 }
 
 function parsePantryInspect(output: string): TestServiceStatus {
@@ -104,7 +104,7 @@ export class PantryService {
   /** Check if the pantry CLI is available */
   static isAvailable(): boolean {
     try {
-      execSync('pantry --version', { stdio: 'ignore', timeout: 5000 })
+      execFileSync('pantry', ['--version'], { stdio: 'ignore', timeout: 5000 })
       return true
     }
     catch {
@@ -115,7 +115,7 @@ export class PantryService {
   /** Get current service status via `pantry inspect` */
   status(): TestServiceStatus {
     try {
-      const output = pantryExec(`inspect ${this.config.name}`, true)
+      const output = pantryExec(['inspect', this.config.name], true)
       return parsePantryInspect(output)
     }
     catch {
@@ -140,18 +140,17 @@ export class PantryService {
   async start(): Promise<TestServiceStatus> {
     registerCleanup()
 
-    if (this.isRunning()) {
-      return this.status()
+    const current = this.status()
+    if (current.running) {
+      return current
     }
 
-    pantryExec(`start ${this.config.name}`, this.config.quiet)
+    pantryExec(['start', this.config.name], this.config.quiet)
     this._startedByUs = true
     startedServices.add(this.config.name)
 
-    // Wait for service to become ready
-    await this.waitReady()
-
-    return this.status()
+    // Wait for service to become ready and return observed status directly
+    return this.waitReady()
   }
 
   /**
@@ -162,7 +161,7 @@ export class PantryService {
     if (!this._startedByUs) return
 
     try {
-      pantryExec(`stop ${this.config.name}`, this.config.quiet)
+      pantryExec(['stop', this.config.name], this.config.quiet)
     }
     catch {
       // Service may already be stopped
@@ -177,7 +176,7 @@ export class PantryService {
    */
   async forceStop(): Promise<void> {
     try {
-      pantryExec(`stop ${this.config.name}`, this.config.quiet)
+      pantryExec(['stop', this.config.name], this.config.quiet)
     }
     catch {
       // Ignore
@@ -191,17 +190,19 @@ export class PantryService {
    * Returns connection info.
    */
   async ensureRunning(): Promise<TestServiceStatus> {
-    if (this.isRunning()) return this.status()
+    const current = this.status()
+    if (current.running) return current
     return this.start()
   }
 
   /**
    * Wait for the service to become healthy (port responding).
    */
-  private async waitReady(): Promise<void> {
+  private async waitReady(): Promise<TestServiceStatus> {
     const deadline = Date.now() + this.config.readyTimeoutMs
     while (Date.now() < deadline) {
-      if (this.isRunning()) return
+      const current = this.status()
+      if (current.running) return current
       await new Promise(r => setTimeout(r, this.config.pollIntervalMs))
     }
     throw new Error(`Service '${this.config.name}' did not become ready within ${this.config.readyTimeoutMs}ms`)

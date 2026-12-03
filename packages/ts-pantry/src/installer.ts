@@ -15,8 +15,11 @@ import * as path from 'node:path'
 import * as os from 'node:os'
 import * as https from 'node:https'
 import * as http from 'node:http'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { compareVersions } from './generate-zig'
@@ -237,7 +240,8 @@ const resolvers: Record<string, PackageResolver> = {
         'windows-x86_64': 'windows-x64',
       }
       const key = `${platform.os}-${platform.arch}`
-      const platStr = platformMap[key] || 'linux-x64'
+      const platStr = platformMap[key]
+      if (!platStr) throw new Error(`Unsupported platform for bun: ${key}`)
       return `https://github.com/oven-sh/bun/releases/download/bun-v${version}/bun-${platStr}.zip`
     },
     getArchiveFormat() {
@@ -616,13 +620,26 @@ export async function installPackage(
       }
     }
 
-    // Publish only a complete candidate. A stale/dangling installed tree is
-    // retained until the verified archive has been fully materialized.
+    // Stage candidate on the same filesystem as pkgDir. When sourceDir is on the
+    // same filesystem, rename it into place directly instead of synchronously
+    // copying 15,000+ files (e.g. Zig).
     fs.mkdirSync(path.dirname(pkgDir), { recursive: true })
     const candidate = fs.mkdtempSync(path.join(path.dirname(pkgDir), '.pantry-install-'))
     try {
-      copyDirRecursive(sourceDir, candidate)
-      fs.chmodSync(candidate, fs.statSync(sourceDir).mode & 0o777)
+      const sourceMode = fs.statSync(sourceDir).mode & 0o777
+      let moved = false
+      try {
+        fs.rmSync(candidate, { recursive: true, force: true })
+        fs.renameSync(sourceDir, candidate)
+        moved = true
+      }
+      catch {
+        fs.mkdirSync(candidate, { recursive: true })
+      }
+      if (!moved) {
+        copyDirRecursive(sourceDir, candidate)
+      }
+      fs.chmodSync(candidate, sourceMode)
 
       // A registry package's binaries are known only now, from what it shipped.
       const binaries = declared ?? installedRegistryBinaries(candidate)
@@ -872,19 +889,55 @@ function validateRegistryMetadata(value: unknown, domain: string): RegistryMetad
   return value as RegistryMetadata
 }
 
+const _metadataInflight = new Map<string, Promise<RegistryMetadata | null>>()
+const _metadataCache = new Map<string, { at: number, value: RegistryMetadata | null }>()
+const METADATA_MEMO_TTL_MS = 30_000
+
+function isLocalRegistryBase(base: string): boolean {
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(base)
+}
+
 /**
  * Read and validate registry metadata using the installer's bounded GET retries.
  * Only a confirmed 404 reports absence; availability and malformed data fail.
+ * Coalesces concurrent fetches and briefly memoizes remote registry responses.
  */
 export async function registryMetadata(domain: string, retryOptions: NetworkRetryOptions = {}): Promise<RegistryMetadata | null> {
-  try {
-    const metadata = await fetchJSON(`${registryBase()}/binaries/${encodeURI(domain)}/metadata.json`, 5, retryOptions)
-    return validateRegistryMetadata(metadata, domain)
+  const base = registryBase()
+  const key = `${base}|${domain}`
+  const cacheable = !isLocalRegistryBase(base)
+  if (cacheable) {
+    const cached = _metadataCache.get(key)
+    if (cached && Date.now() - cached.at < METADATA_MEMO_TTL_MS)
+      return cached.value
+    const inflight = _metadataInflight.get(key)
+    if (inflight)
+      return inflight
   }
-  catch (error) {
-    if (errorStatus(error) === 404) return null
-    throw error
+
+  const task = (async (): Promise<RegistryMetadata | null> => {
+    try {
+      const metadata = await fetchJSON(`${base}/binaries/${encodeURI(domain)}/metadata.json`, 5, retryOptions)
+      const validated = validateRegistryMetadata(metadata, domain)
+      if (cacheable) _metadataCache.set(key, { at: Date.now(), value: validated })
+      return validated
+    }
+    catch (error) {
+      if (errorStatus(error) === 404) {
+        if (cacheable) _metadataCache.set(key, { at: Date.now(), value: null })
+        return null
+      }
+      throw error
+    }
+  })()
+
+  if (cacheable) {
+    _metadataInflight.set(key, task)
+    task.finally(() => {
+      if (_metadataInflight.get(key) === task) _metadataInflight.delete(key)
+    }).catch(() => {})
   }
+  return task
 }
 
 async function registryVersions(domain: string, platform: Platform, retryOptions: NetworkRetryOptions = {}): Promise<string[]> {
@@ -1002,15 +1055,18 @@ export function zigRegistryMirror(
   )
   if (!mirrored) return null
 
+  const direct = registryDownloadSource(metadata, mirrored, platform)
+  if (direct) return direct
+
+  const published = metadata.versions?.[mirrored]?.platforms?.[platformKey]
   // `+` is a legal path character, so leave it unescaped: that spelling also
   // resolves on registries deployed before the proxy learned to percent-decode.
   const encoded = encodeURIComponent(mirrored).replace(/%2B/gi, '+')
   return {
     url: `${registryBase()}/binaries/ziglang.org/${encoded}/${platformKey}/ziglang.org-${encoded}.tar.gz`,
     format: 'tar.gz',
-    // Registry tarballs extract straight to the package root (`bin/`, `lib/`),
-    // with no `zig-<arch>-<os>-<version>/` wrapper to strip.
     prefix: '',
+    ...(published?.sha256 ? { sha256: published.sha256.toLowerCase() } : {}),
   }
 }
 
@@ -1533,7 +1589,19 @@ export function archiveCachePath(url: string, format: string, env: Record<string
 }
 
 function fileSha256(file: string): string {
-  return createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  const hash = createHash('sha256')
+  const fd = fs.openSync(file, 'r')
+  try {
+    const buf = Buffer.allocUnsafe(64 * 1024)
+    let bytesRead = 0
+    while ((bytesRead = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      hash.update(buf.subarray(0, bytesRead))
+    }
+  }
+  finally {
+    fs.closeSync(fd)
+  }
+  return hash.digest('hex')
 }
 
 /** Copy a cached archive into place when it is present and still matches the published digest. */
@@ -1586,29 +1654,34 @@ export function windowsSystemTar(env: Record<string, string | undefined> = proce
 export async function extractArchive(archivePath: string, destDir: string, format: string): Promise<void> {
   if (format === 'zip') {
     if (process.platform === 'win32') {
-      // Not PowerShell's Expand-Archive. Windows PowerShell resolves that
-      // cmdlet through PSModulePath, and a pwsh 7 parent (every GitHub Actions
-      // `run:` step on Windows) puts its own module directory first. Runner
-      // image 20261116 ships pwsh's Microsoft.PowerShell.Archive 1.2.7, which
-      // calls a .NET Core overload of ExtractToDirectory that Windows
-      // PowerShell's .NET Framework lacks: it printed a MethodException, exited
-      // 0 and left the destination empty, so a fresh Windows install of Bun
-      // failed as "unpacked without bun.exe". tar takes its paths as argv
-      // entries, with no command string or module lookup in between.
       const tar = windowsSystemTar()
       if (!fs.existsSync(tar))
         throw new Error(`Cannot extract ${archivePath}: ${tar} is missing (it ships with Windows 10 1803 and later)`)
-      execFileSync(tar, ['-xf', archivePath, '-C', destDir], { stdio: 'pipe' })
+      await execFileAsync(tar, ['-xf', archivePath, '-C', destDir])
     }
     else {
-      execFileSync('unzip', ['-o', '-q', archivePath, '-d', destDir], { stdio: 'pipe' })
+      // Try unzip first; fall back to bsdtar or python3 -m zipfile on minimal
+      // Linux containers/cloud images that don't preinstall unzip.
+      try {
+        await execFileAsync('unzip', ['-o', '-q', archivePath, '-d', destDir])
+      }
+      catch (err: any) {
+        if (err?.code !== 'ENOENT') throw err
+        try {
+          await execFileAsync('bsdtar', ['-xf', archivePath, '-C', destDir])
+        }
+        catch (bsdErr: any) {
+          if (bsdErr?.code !== 'ENOENT') throw bsdErr
+          await execFileAsync('python3', ['-m', 'zipfile', '-e', archivePath, destDir])
+        }
+      }
     }
   }
   else if (format === 'tar.xz') {
-    execFileSync('tar', ['xJf', archivePath, '-C', destDir], { stdio: 'pipe' })
+    await execFileAsync('tar', ['xJf', archivePath, '-C', destDir])
   }
   else if (format === 'tar.gz') {
-    execFileSync('tar', ['xzf', archivePath, '-C', destDir], { stdio: 'pipe' })
+    await execFileAsync('tar', ['xzf', archivePath, '-C', destDir])
   }
   else {
     throw new Error(`Unsupported archive format: ${format}`)
@@ -1758,11 +1831,11 @@ function fetchJSONOnce(url: string, maxRedirects: number, deadline = Date.now() 
         }))
       }
       res.once('aborted', () => reject(new Error(`Incomplete JSON response: ${url}`)))
-      let data = ''
-      res.on('data', chunk => data += chunk)
+      const chunks: Buffer[] = []
+      res.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
       res.once('end', () => {
         clearTimeout(timer)
-        try { resolve(JSON.parse(data)) }
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) }
         catch (error) { reject(error) }
       })
     })

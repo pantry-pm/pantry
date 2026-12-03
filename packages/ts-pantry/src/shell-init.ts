@@ -74,22 +74,27 @@ export function renderShellSnippet(opts: ShellInitOptions = {}): string {
   const dir = opts.globalBin ?? globalBinDir()
   const shell = opts.shell ?? detectShell()
 
+  const escapedDir = dir.replace(/([\\"$`])/g, '\\$1')
+
   if (shell === 'fish') {
     return [
       MARKER_BEGIN,
-      `if test -d "${dir}"`,
-      `    set -gx PATH "${dir}" $PATH`,
+      `if test -d "${escapedDir}"`,
+      `    set -gx PATH "${escapedDir}" $PATH`,
       `end`,
       MARKER_END,
       '',
     ].join('\n')
   }
 
-  // POSIX (zsh/bash/sh) — guard against double-prepending.
+  // POSIX (zsh/bash/sh) — pure POSIX case avoids bashisms (`[[`) on /bin/sh & dash.
   return [
     MARKER_BEGIN,
-    `if [ -d "${dir}" ] && [[ ":$PATH:" != *":${dir}:"* ]]; then`,
-    `    export PATH="${dir}:$PATH"`,
+    `if [ -d "${escapedDir}" ]; then`,
+    `    case ":$PATH:" in`,
+    `        *":${escapedDir}:"*) ;;`,
+    `        *) export PATH="${escapedDir}:$PATH" ;;`,
+    `    esac`,
     `fi`,
     MARKER_END,
     '',

@@ -291,7 +291,8 @@ export function readProjectDependencies(projectRoot: string): ProjectDependencie
   try {
     const entries = fs.readdirSync(pantryDir, { withFileTypes: true })
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue
+      if (entry.name.startsWith('.')) continue
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
 
       // Handle scoped packages (@scope/name)
       if (entry.name.startsWith('@')) {
@@ -299,14 +300,18 @@ export function readProjectDependencies(projectRoot: string): ProjectDependencie
         try {
           const scopedEntries = fs.readdirSync(scopeDir, { withFileTypes: true })
           for (const scopedEntry of scopedEntries) {
-            if (!scopedEntry.isDirectory()) continue
+            if (scopedEntry.name.startsWith('.')) continue
+            if (!scopedEntry.isDirectory() && !scopedEntry.isSymbolicLink()) continue
+            const pkgDir = path.join(scopeDir, scopedEntry.name)
+            const pkgJsonPath = path.join(pkgDir, 'package.json')
+            if (!fs.existsSync(pkgJsonPath)) continue
             const pkgName = `${entry.name}/${scopedEntry.name}`
-            const pkgJsonPath = path.join(scopeDir, scopedEntry.name, 'package.json')
             const version = readPackageVersion(pkgJsonPath)
+            const isWorkspace = scopedEntry.isSymbolicLink() || pkgName.startsWith('@stacksjs/')
             packages.push({
               name: pkgName,
               version,
-              isWorkspace: pkgName.startsWith('@stacksjs/'),
+              isWorkspace,
               isScoped: true,
             })
           }
@@ -316,12 +321,15 @@ export function readProjectDependencies(projectRoot: string): ProjectDependencie
         }
       }
       else {
-        const pkgJsonPath = path.join(pantryDir, entry.name, 'package.json')
+        const pkgDir = path.join(pantryDir, entry.name)
+        const pkgJsonPath = path.join(pkgDir, 'package.json')
+        // Skip system-tool domain directories (e.g. bun.sh, ziglang.org) that lack package.json
+        if (!fs.existsSync(pkgJsonPath)) continue
         const version = readPackageVersion(pkgJsonPath)
         packages.push({
           name: entry.name,
           version,
-          isWorkspace: false,
+          isWorkspace: entry.isSymbolicLink(),
           isScoped: false,
         })
       }
