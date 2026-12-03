@@ -78,6 +78,8 @@ async function objectReadError(response: Response, operation: 'GET' | 'HEAD' = '
   return new S3RequestError(operation, response.status, code)
 }
 
+const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+
 /**
  * Lightweight S3 client using AWS Signature V4 authentication
  */
@@ -87,12 +89,26 @@ export class S3Client {
   private forcePathStyle: boolean
   private explicitCredentials?: AWSCredentials
   private cachedCredentials: AWSCredentials | null = null
+  private signingKeyCache: { dateStamp: string, secretKey: string, key: Buffer } | null = null
 
   constructor(region = 'us-east-1', options: S3ClientOptions = {}) {
     this.region = region
     this.endpoint = options.endpoint
     this.forcePathStyle = options.forcePathStyle ?? false
     this.explicitCredentials = options.credentials
+  }
+
+  private getSigningKey(secretAccessKey: string, dateStamp: string): Buffer {
+    const cached = this.signingKeyCache
+    if (cached && cached.dateStamp === dateStamp && cached.secretKey === secretAccessKey) {
+      return cached.key
+    }
+    const kDate = crypto.createHmac('sha256', `AWS4${secretAccessKey}`).update(dateStamp).digest()
+    const kRegion = crypto.createHmac('sha256', kDate).update(this.region).digest()
+    const kService = crypto.createHmac('sha256', kRegion).update('s3').digest()
+    const kSigning = crypto.createHmac('sha256', kService).update('aws4_request').digest()
+    this.signingKeyCache = { dateStamp, secretKey: secretAccessKey, key: kSigning }
+    return kSigning
   }
 
   private getCredentials(): AWSCredentials {
@@ -149,9 +165,9 @@ export class S3Client {
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
     const dateStamp = amzDate.slice(0, 8)
 
-    const payloadHash = crypto.createHash('sha256')
-      .update(payload)
-      .digest('hex')
+    const payloadHash = payload.length === 0
+      ? EMPTY_SHA256
+      : crypto.createHash('sha256').update(payload).digest('hex')
 
     const signedHeaders: Record<string, string> = {
       ...headers,
@@ -197,16 +213,7 @@ export class S3Client {
       crypto.createHash('sha256').update(canonicalRequest).digest('hex'),
     ].join('\n')
 
-    // Calculate signature
-    const getSignatureKey = (key: string, dateStamp: string, region: string, service: string) => {
-      const kDate = crypto.createHmac('sha256', `AWS4${key}`).update(dateStamp).digest()
-      const kRegion = crypto.createHmac('sha256', kDate).update(region).digest()
-      const kService = crypto.createHmac('sha256', kRegion).update(service).digest()
-      const kSigning = crypto.createHmac('sha256', kService).update('aws4_request').digest()
-      return kSigning
-    }
-
-    const signingKey = getSignatureKey(credentials.secretAccessKey, dateStamp, this.region, 's3')
+    const signingKey = this.getSigningKey(credentials.secretAccessKey, dateStamp)
     const signature = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex')
 
     const authHeader = `${algorithm} Credential=${credentials.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeadersList}, Signature=${signature}`
@@ -246,6 +253,7 @@ export class S3Client {
           method: 'PUT',
           headers: this.sign('PUT', path, host, headers, payload ?? ''),
           body: payload === null ? undefined : new Uint8Array(payload),
+          signal: AbortSignal.timeout(60_000),
         })
       }
       catch (error) {
@@ -284,6 +292,7 @@ export class S3Client {
     const response = await fetch(`https://${host}${path}`, {
       method: 'GET',
       headers,
+      signal: AbortSignal.timeout(60_000),
     })
 
     if (!response.ok) {
@@ -322,6 +331,7 @@ export class S3Client {
     const response = await fetch(`https://${host}${path}`, {
       method: 'HEAD',
       headers,
+      signal: AbortSignal.timeout(30_000),
     })
 
     if (!response.ok) {
@@ -344,6 +354,7 @@ export class S3Client {
     const response = await fetch(`https://${host}${path}`, {
       method: 'DELETE',
       headers,
+      signal: AbortSignal.timeout(30_000),
     })
 
     if (!response.ok && response.status !== 404) {
@@ -390,6 +401,7 @@ export class S3Client {
       const response = await fetch(`https://${host}${path}`, {
         method: 'GET',
         headers,
+        signal: AbortSignal.timeout(30_000),
       })
 
       if (!response.ok) {
@@ -490,14 +502,7 @@ export class S3Client {
       crypto.createHash('sha256').update(canonicalRequest).digest('hex'),
     ].join('\n')
 
-    const getSignatureKey = (key: string, dateStamp: string, region: string, service: string) => {
-      const kDate = crypto.createHmac('sha256', `AWS4${key}`).update(dateStamp).digest()
-      const kRegion = crypto.createHmac('sha256', kDate).update(region).digest()
-      const kService = crypto.createHmac('sha256', kRegion).update(service).digest()
-      return crypto.createHmac('sha256', kService).update('aws4_request').digest()
-    }
-
-    const signingKey = getSignatureKey(credentials.secretAccessKey, dateStamp, this.region, 's3')
+    const signingKey = this.getSigningKey(credentials.secretAccessKey, dateStamp)
     const signature = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex')
 
     sortedParams.set('X-Amz-Signature', signature)

@@ -39,9 +39,23 @@ export interface AttributeDefinition {
  */
 export class DynamoDBClient {
   private region: string
+  private signingKeyCache: { dateStamp: string, secretKey: string, key: Buffer } | null = null
 
   constructor(region = 'us-east-1') {
     this.region = region
+  }
+
+  private getSigningKey(secretAccessKey: string, dateStamp: string): Buffer {
+    const cached = this.signingKeyCache
+    if (cached && cached.dateStamp === dateStamp && cached.secretKey === secretAccessKey) {
+      return cached.key
+    }
+    const kDate = crypto.createHmac('sha256', `AWS4${secretAccessKey}`).update(dateStamp).digest()
+    const kRegion = crypto.createHmac('sha256', kDate).update(this.region).digest()
+    const kService = crypto.createHmac('sha256', kRegion).update('dynamodb').digest()
+    const kSigning = crypto.createHmac('sha256', kService).update('aws4_request').digest()
+    this.signingKeyCache = { dateStamp, secretKey: secretAccessKey, key: kSigning }
+    return kSigning
   }
 
   private getCredentials(): AWSCredentials {
@@ -106,15 +120,7 @@ export class DynamoDBClient {
       crypto.createHash('sha256').update(canonicalRequest).digest('hex'),
     ].join('\n')
 
-    // Calculate signature
-    const getSignatureKey = (key: string, dateStamp: string, region: string, service: string) => {
-      const kDate = crypto.createHmac('sha256', `AWS4${key}`).update(dateStamp).digest()
-      const kRegion = crypto.createHmac('sha256', kDate).update(region).digest()
-      const kService = crypto.createHmac('sha256', kRegion).update(service).digest()
-      return crypto.createHmac('sha256', kService).update('aws4_request').digest()
-    }
-
-    const signingKey = getSignatureKey(credentials.secretAccessKey, dateStamp, this.region, 'dynamodb')
+    const signingKey = this.getSigningKey(credentials.secretAccessKey, dateStamp)
     const signature = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex')
 
     const authHeader = `${algorithm} Credential=${credentials.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeadersList}, Signature=${signature}`
@@ -140,6 +146,7 @@ export class DynamoDBClient {
       method: 'POST',
       headers,
       body: payload,
+      signal: AbortSignal.timeout(30_000),
     })
 
     if (!response.ok) {
@@ -245,7 +252,7 @@ export class DynamoDBClient {
     Count: number
     LastEvaluatedKey?: Record<string, AttributeValue>
   }> {
-    let allItems: Array<Record<string, AttributeValue>> = []
+    const allItems: Array<Record<string, AttributeValue>> = []
     // Honor caller-supplied cursor; if absent, start fresh.
     let lastKey: Record<string, AttributeValue> | undefined = params.ExclusiveStartKey
     let pages = 0
@@ -259,7 +266,7 @@ export class DynamoDBClient {
         LastEvaluatedKey?: Record<string, AttributeValue>
       }>('Scan', scanParams)
 
-      allItems = allItems.concat(result.Items || [])
+      if (result.Items?.length) allItems.push(...result.Items)
       lastKey = result.LastEvaluatedKey
       pages++
     } while (lastKey && pages < maxPages)

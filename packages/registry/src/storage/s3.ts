@@ -93,6 +93,9 @@ export class S3Storage implements TarballStorage {
     if (!buffer || buffer.byteLength === 0) {
       throw new Error(`S3 download returned empty data for key: ${key}`)
     }
+    if (buffer.byteOffset === 0 && buffer.byteLength === buffer.buffer.byteLength) {
+      return buffer.buffer as ArrayBuffer
+    }
     return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer
   }
 
@@ -150,7 +153,7 @@ export class S3Storage implements TarballStorage {
    * List all versions of a package
    */
   async listPackageVersions(name: string): Promise<string[]> {
-    const safeName = name.replaceAll('@', '').replaceAll('/', '-')
+    const safeName = sanitizePackageName(name)
     const prefix = `packages/pantry/${safeName}/`
 
     const objects = await this.s3.list({

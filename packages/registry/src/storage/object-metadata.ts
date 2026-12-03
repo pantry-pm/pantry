@@ -17,6 +17,7 @@ import { InMemoryMetadataStorage } from './metadata'
  */
 export class ObjectMetadataStorage extends InMemoryMetadataStorage {
   private hydrated = false
+  private dirty = false
   private s3: S3Client
   private bucket: string
   private key: string
@@ -52,6 +53,7 @@ export class ObjectMetadataStorage extends InMemoryMetadataStorage {
 
   // Persist after every mutation, debounced.
   protected onMutate(): void {
+    this.dirty = true
     if (this.saveTimeout)
       clearTimeout(this.saveTimeout)
     this.saveTimeout = setTimeout(() => {
@@ -65,6 +67,7 @@ export class ObjectMetadataStorage extends InMemoryMetadataStorage {
       throw new Error(`Snapshot not hydrated: ${this.key}`)
     // Serialize saves so a slow upload can't be overtaken by a newer one.
     while (this.savePromise) await this.savePromise
+    if (!this.dirty) return
     this.savePromise = this._doSave()
     try {
       await this.savePromise
@@ -75,13 +78,22 @@ export class ObjectMetadataStorage extends InMemoryMetadataStorage {
   }
 
   private async _doSave(): Promise<void> {
+    // Clear dirty before the async PUT so any mutation landing mid-upload
+    // re-arms `dirty = true` and won't be skipped by the next save/flush.
+    this.dirty = false
     const payload = JSON.stringify(this.captureState())
-    await this.s3.putObject({
-      bucket: this.bucket,
-      key: this.key,
-      body: payload,
-      contentType: 'application/json',
-    })
+    try {
+      await this.s3.putObject({
+        bucket: this.bucket,
+        key: this.key,
+        body: payload,
+        contentType: 'application/json',
+      })
+    }
+    catch (err) {
+      this.dirty = true
+      throw err
+    }
   }
 
   /** Flush any pending save immediately (e.g. before shutdown). */
@@ -91,6 +103,8 @@ export class ObjectMetadataStorage extends InMemoryMetadataStorage {
       clearTimeout(this.saveTimeout)
       this.saveTimeout = null
     }
-    await this.save()
+    if (this.dirty || this.savePromise) {
+      await this.save()
+    }
   }
 }

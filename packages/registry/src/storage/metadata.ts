@@ -128,33 +128,53 @@ export class InMemoryMetadataStorage implements MetadataStorage {
   }
 
   async search(query: string, limit = 20): Promise<SearchResult[]> {
-    const results: SearchResult[] = []
-    const lowerQuery = query.toLowerCase()
+    const scored: Array<{ score: number, result: SearchResult }> = []
+    const lowerQuery = query.trim().toLowerCase()
 
     for (const pkg of this.packages.values()) {
-      const matchesName = pkg.name.toLowerCase().includes(lowerQuery)
-      const matchesDesc = pkg.description?.toLowerCase().includes(lowerQuery) || false
-      const matchesKeywords = pkg.keywords?.some(k => k.toLowerCase().includes(lowerQuery)) || false
+      const lowerName = pkg.name.toLowerCase()
+      let score = 0
+      if (!lowerQuery) {
+        score = 1
+      }
+      else if (lowerName === lowerQuery) {
+        score = 100
+      }
+      else if (lowerName.startsWith(lowerQuery)) {
+        score = 70
+      }
+      else if (lowerName.includes(lowerQuery)) {
+        score = 40
+      }
+      else if (pkg.keywords?.some(k => k.toLowerCase() === lowerQuery)) {
+        score = 30
+      }
+      else if (pkg.keywords?.some(k => k.toLowerCase().includes(lowerQuery))) {
+        score = 20
+      }
+      else if (pkg.description?.toLowerCase().includes(lowerQuery)) {
+        score = 10
+      }
 
-      if (matchesName || matchesDesc || matchesKeywords) {
-        results.push({
-          name: pkg.name,
-          version: pkg.latestVersion,
-          description: pkg.description,
-          keywords: pkg.keywords,
-          author: pkg.author,
-          downloads: pkg.totalDownloads,
-          ...(pkg.settings?.visibility === 'private' ? { private: true } : {}),
+      if (score > 0) {
+        scored.push({
+          score,
+          result: {
+            name: pkg.name,
+            version: pkg.latestVersion,
+            description: pkg.description,
+            keywords: pkg.keywords,
+            author: pkg.author,
+            downloads: pkg.totalDownloads,
+            ...(pkg.settings?.visibility === 'private' ? { private: true } : {}),
+          },
         })
-
-        if (results.length >= limit)
-          break
       }
     }
 
-    // Sort by downloads (popularity)
-    results.sort((a, b) => b.downloads - a.downloads)
-    return results
+    // Rank by match relevance first, then popularity (downloads) — before truncating to limit.
+    scored.sort((a, b) => b.score - a.score || b.result.downloads - a.result.downloads)
+    return scored.slice(0, limit).map(entry => entry.result)
   }
 
   async listVersions(name: string): Promise<string[]> {
