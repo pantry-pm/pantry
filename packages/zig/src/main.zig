@@ -2101,9 +2101,12 @@ fn shellActivateAction(ctx: *cli.BaseCommand.ParseContext) !void {
     std.process.exit(result.exit_code);
 }
 
-fn envAction(ctx: *cli.BaseCommand.ParseContext) !void {
-    const allocator = ctx.allocator;
-
+fn executeEnvCommand(
+    allocator: std.mem.Allocator,
+    json: bool,
+    dir_opt: ?[]const u8,
+    install: bool,
+) !void {
     // stdout is consumed by `eval "$(pantry env)"`, so it must contain ONLY the
     // shell code. Route every diagnostic (install/download progress, service
     // start messages, errors) to stderr instead — the user still sees it, but
@@ -2111,17 +2114,15 @@ fn envAction(ctx: *cli.BaseCommand.ParseContext) !void {
     // stdout below, bypassing this toggle.
     style.setDiagnosticsToStderr(true);
 
-    // Get current working directory
     const cwd = io_helper.getCwdAlloc(allocator) catch {
         style.print("Error: Could not get current directory\n", .{});
         std.process.exit(1);
     };
     defer allocator.free(cwd);
 
-    const json = ctx.hasOption("json");
     // `--dir` activates another project than the one the shell is in; a
     // relative one is read against it.
-    const dir = if (ctx.getOption("dir")) |given|
+    const dir = if (dir_opt) |given|
         try std.fs.path.resolve(allocator, &.{ cwd, given })
     else
         try allocator.dupe(u8, cwd);
@@ -2129,14 +2130,11 @@ fn envAction(ctx: *cli.BaseCommand.ParseContext) !void {
 
     const result = try lib.commands.shellActivateCommandWithOptions(allocator, dir, .{
         .json = json,
-        // Installing is what activation does; `--install` says so out loud.
-        .install = !ctx.hasOption("no-install"),
+        .install = install,
     });
     defer result.deinit(allocator);
 
     if (json) {
-        // A report always prints, including the one that says why nothing
-        // was installed; the exit code carries the verdict.
         const stdout_file = std.Io.File.stdout();
         if (result.message) |msg| io_helper.writeAllToFile(stdout_file, msg) catch {};
         io_helper.writeAllToFile(stdout_file, "\n") catch {};
@@ -2145,12 +2143,11 @@ fn envAction(ctx: *cli.BaseCommand.ParseContext) !void {
 
     if (result.message) |msg| {
         if (msg.len > 0) {
-            // Output shell code to stdout (for eval to capture)
             const stdout_file = std.Io.File.stdout();
             io_helper.writeAllToFile(stdout_file, msg) catch |err| {
                 style.print("Error writing to stdout: {}\n", .{err});
             };
-            io_helper.writeAllToFile(stdout_file, "\n") catch {}; // newline best-effort
+            io_helper.writeAllToFile(stdout_file, "\n") catch {};
         } else {
             style.print("No project detected in current directory\n", .{});
         }
@@ -2159,6 +2156,15 @@ fn envAction(ctx: *cli.BaseCommand.ParseContext) !void {
     }
 
     std.process.exit(result.exit_code);
+}
+
+fn envAction(ctx: *cli.BaseCommand.ParseContext) !void {
+    try executeEnvCommand(
+        ctx.allocator,
+        ctx.hasOption("json"),
+        ctx.getOption("dir"),
+        !ctx.hasOption("no-install"),
+    );
 }
 
 fn devShellcodeAction(ctx: *cli.BaseCommand.ParseContext) !void {
@@ -3436,17 +3442,129 @@ test "forwards the App Store and native release commands to ts-pantry" {
     try std.testing.expect(!isTsPantryCommand("publish:commit"));
 }
 
+const FastEnvArgs = struct {
+    json: bool = false,
+    dir: ?[]const u8 = null,
+    install: bool = true,
+};
+
+/// Parse `pantry env [flags]` for fast-path dispatch. Returns `null` on `--help`,
+/// `-h`, positional args, or any unrecognized option so the full CLI handles them.
+fn parseFastEnvArgs(rest: []const []const u8) ?FastEnvArgs {
+    var out = FastEnvArgs{};
+    var i: usize = 0;
+    while (i < rest.len) : (i += 1) {
+        const arg = rest[i];
+        if (std.mem.eql(u8, arg, "--json")) {
+            out.json = true;
+        } else if (std.mem.eql(u8, arg, "--no-install")) {
+            out.install = false;
+        } else if (std.mem.eql(u8, arg, "--install")) {
+            out.install = true;
+        } else if (std.mem.eql(u8, arg, "--dir")) {
+            if (i + 1 >= rest.len) return null;
+            i += 1;
+            out.dir = rest[i];
+        } else if (std.mem.startsWith(u8, arg, "--dir=")) {
+            out.dir = arg["--dir=".len..];
+        } else {
+            return null;
+        }
+    }
+    return out;
+}
+
+const FastWhichArgs = struct {
+    program: []const u8,
+    resolve: bool = false,
+};
+
+/// Parse `pantry which [--resolve] <program>` for ultra-fast dispatch.
+/// Returns `null` on `--help`, `-h`, unknown flags, or missing/extra args.
+fn parseFastWhichArgs(rest: []const []const u8) ?FastWhichArgs {
+    var program: ?[]const u8 = null;
+    var resolve = false;
+    for (rest) |arg| {
+        if (std.mem.eql(u8, arg, "--resolve")) {
+            resolve = true;
+        } else if (arg.len == 0 or arg[0] == '-') {
+            return null;
+        } else if (program != null) {
+            return null;
+        } else {
+            program = arg;
+        }
+    }
+    return .{ .program = program orelse return null, .resolve = resolve };
+}
+
+fn isSimpleRunArgs(rest: []const []const u8) bool {
+    if (rest.len == 0 or rest[0].len == 0 or rest[0][0] == '-') return false;
+    for (rest[1..]) |arg| {
+        if (std.mem.eql(u8, arg, "-h") or
+            std.mem.eql(u8, arg, "--help") or
+            std.mem.eql(u8, arg, "--filter") or
+            std.mem.startsWith(u8, arg, "--filter=") or
+            std.mem.eql(u8, arg, "--parallel") or
+            std.mem.eql(u8, arg, "--sequential") or
+            std.mem.eql(u8, arg, "--changed") or
+            std.mem.startsWith(u8, arg, "--changed=") or
+            std.mem.eql(u8, arg, "--watch") or
+            std.mem.eql(u8, arg, "--timeout") or
+            std.mem.startsWith(u8, arg, "--timeout="))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+test "fast-path argument parsers accept hot shapes and fall through on help/unknown flags" {
+    const e1 = parseFastEnvArgs(&.{ "--json", "--no-install", "--dir=/tmp/a" }) orelse return error.TestUnexpectedResult;
+    try std.testing.expect(e1.json);
+    try std.testing.expect(!e1.install);
+    try std.testing.expectEqualStrings("/tmp/a", e1.dir.?);
+
+    const e2 = parseFastEnvArgs(&.{ "--dir", "/tmp/b" }) orelse return error.TestUnexpectedResult;
+    try std.testing.expect(!e2.json);
+    try std.testing.expect(e2.install);
+    try std.testing.expectEqualStrings("/tmp/b", e2.dir.?);
+
+    try std.testing.expect(parseFastEnvArgs(&.{"--help"}) == null);
+    try std.testing.expect(parseFastEnvArgs(&.{"--dir"}) == null);
+    try std.testing.expect(parseFastEnvArgs(&.{"--unknown"}) == null);
+
+    const w1 = parseFastWhichArgs(&.{"bun"}) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("bun", w1.program);
+    try std.testing.expect(!w1.resolve);
+
+    const w2 = parseFastWhichArgs(&.{ "--resolve", "git" }) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("git", w2.program);
+    try std.testing.expect(w2.resolve);
+
+    try std.testing.expect(parseFastWhichArgs(&.{"--help"}) == null);
+    try std.testing.expect(parseFastWhichArgs(&.{}) == null);
+    try std.testing.expect(parseFastWhichArgs(&.{ "a", "b" }) == null);
+
+    try std.testing.expect(isSimpleRunArgs(&.{ "test", "--bail" }));
+    try std.testing.expect(!isSimpleRunArgs(&.{"--help"}));
+    try std.testing.expect(!isSimpleRunArgs(&.{ "build", "--filter", "web" }));
+    try std.testing.expect(!isSimpleRunArgs(&.{ "dev", "--watch" }));
+}
+
 /// Ultra-fast direct dispatch for lightweight read/print commands (`--version`,
-/// `dev:shellcode`, `shell:lookup`, `shell:route`, `dev:find-project-root`).
+/// `version`, `dev:shellcode`, `shell:lookup`, `shell:route`,
+/// `dev:find-project-root`, `which`).
 /// Runs BEFORE `io_helper.initializeIo()` (no thread-pool init), BEFORE
 /// `registry.endpoint.install()`, and BEFORE building the ~50-command CLI tree.
 /// Writes directly to stdout so `pantry --version` (called by `buddy`,
-/// `bootstrap`, and CI) and `pantry shell:lookup`/`dev:shellcode` run in ~1ms.
+/// `bootstrap`, and CI) and `pantry shell:lookup`/`dev:shellcode`/`which` run
+/// with minimal startup overhead.
 fn maybeUltraFastDispatch(allocator: std.mem.Allocator) void {
     const args = io_helper.argsAlloc(allocator) catch return;
     defer io_helper.argsFree(allocator, args);
 
-    if (args.len == 2 and (std.mem.eql(u8, args[1], "--version") or std.mem.eql(u8, args[1], "-V"))) {
+    if (args.len == 2 and (std.mem.eql(u8, args[1], "--version") or std.mem.eql(u8, args[1], "-V") or std.mem.eql(u8, args[1], "version"))) {
         const stdout = std.Io.File.stdout();
         io_helper.writeAllToFile(stdout, "pantry " ++ version_options.version ++ " (" ++ version_options.commit_hash ++ ")\n") catch std.process.exit(1);
         std.process.exit(0);
@@ -3498,6 +3616,16 @@ fn maybeUltraFastDispatch(allocator: std.mem.Allocator) void {
         io_helper.writeAllToFile(stdout, "\n") catch std.process.exit(1);
         std.process.exit(0);
     }
+
+    if (args.len >= 3 and std.mem.eql(u8, args[1], "which")) {
+        if (parseFastWhichArgs(args[2..])) |parsed| {
+            var result = lib.commands.whichCommand(allocator, parsed.program, parsed.resolve) catch return;
+            defer result.deinit(allocator);
+            if (result.exit_code != 0) style.setDiagnosticsToStderr(true);
+            if (result.message) |message| style.printForced("{s}\n", .{message});
+            std.process.exit(result.exit_code);
+        }
+    }
 }
 
 fn maybeFastPathShellDispatch(allocator: std.mem.Allocator) void {
@@ -3519,6 +3647,26 @@ fn maybeFastPathShellDispatch(allocator: std.mem.Allocator) void {
     // half implements it, or reach for `pantry px ts-pantry`.
     if (args.len >= 2 and isTsPantryCommand(args[1])) {
         forwardToTsPantry(allocator, args[1..]);
+    }
+
+    // Fast path for `pantry env` (`--json`, `--dir`, `--install`, `--no-install`)
+    // — avoids constructing the ~50-command CLI tree on every activation.
+    if (args.len >= 2 and std.mem.eql(u8, args[1], "env")) {
+        if (parseFastEnvArgs(args[2..])) |parsed| {
+            executeEnvCommand(allocator, parsed.json, parsed.dir, parsed.install) catch return;
+        }
+    }
+
+    // Fast path for `pantry run <script> [args...]` without workspace filter/watch flags.
+    if (args.len >= 3 and std.mem.eql(u8, args[1], "run") and isSimpleRunArgs(args[2..])) {
+        var result = lib.commands.runScriptCommandWithOptions(allocator, args[2..], .{
+            .timeout_ms = 0,
+        }) catch return;
+        defer result.deinit(allocator);
+        if (result.message) |msg| {
+            style.print("{s}\n", .{msg});
+        }
+        std.process.exit(result.exit_code);
     }
 }
 
