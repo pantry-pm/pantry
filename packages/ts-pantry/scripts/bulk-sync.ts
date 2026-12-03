@@ -10,10 +10,57 @@
  *   bun scripts/bulk-sync.ts -b pantry-registry --start 50 -n 20
  */
 
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { execSync } from 'node:child_process'
-import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { parseArgs } from 'node:util'
+
+function isSafeDomain(value: string): boolean {
+  if (!value || value.includes('..') || value.startsWith('/') || value.endsWith('/') || value.includes('\\'))
+    return false
+  return /^[a-z0-9][a-z0-9._/-]*$/i.test(value)
+}
+
+function isSafeVersion(value: string): boolean {
+  if (!value || value.includes('..') || value.includes('/') || value.includes('\\'))
+    return false
+  return /^[a-z0-9][a-z0-9._+-]*$/i.test(value)
+}
+
+function isSafeProgramName(value: string): boolean {
+  return /^[a-z0-9][a-z0-9._-]*$/i.test(value)
+}
+
+function findExecutableInDir(rootDir: string, targetName: string): string | null {
+  const stack = [rootDir]
+  while (stack.length > 0) {
+    const dir = stack.pop()!
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    }
+    catch {
+      continue
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        stack.push(full)
+      }
+      else if (entry.isFile() && entry.name === targetName) {
+        try {
+          if ((statSync(full).mode & 0o111) !== 0)
+            return full
+        }
+        catch {
+          // ignore
+        }
+      }
+    }
+  }
+  return null
+}
 
 // Process-unique temp dirs to avoid race conditions between concurrent instances
 const syncId = `${process.pid}-${Date.now()}`
@@ -99,11 +146,12 @@ catch {
 
 // Get available versions from pkgx CDN
 async function getPkgxVersions(domain: string): Promise<string[]> {
+  if (!isSafeDomain(domain)) return []
   try {
-    const response = await fetch(`https://dist.pkgx.dev/${domain}/versions.txt`)
+    const response = await fetch(`https://dist.pkgx.dev/${domain}/versions.txt`, { signal: AbortSignal.timeout(15_000) })
     if (!response.ok) return []
     const text = await response.text()
-    return text.trim().split('\n').filter(v => v.length > 0)
+    return text.trim().split('\n').map(v => v.trim()).filter(v => isSafeVersion(v))
   }
 catch {
     return []
@@ -175,7 +223,13 @@ else {
 
   let downloadedVersion: string | null = null
 
+  if (!isSafeDomain(domain)) {
+    console.log(`   Unsafe domain: ${domain}`)
+    return { success: false }
+  }
+
   for (const tryVersion of uniqueVersions) {
+    if (!isSafeVersion(tryVersion)) continue
     const urls = [
       `https://dist.pkgx.dev/${domain}/${os}/${arch}/v${tryVersion}.tar.gz`,
       `https://dist.pkgx.dev/${domain}/${os}/${arch}/v${tryVersion}.tar.xz`,
@@ -183,12 +237,12 @@ else {
 
     for (const url of urls) {
       try {
-        execSync(`curl -fsSL -o "${tarball}" "${url}"`, { stdio: 'pipe' })
+        execFileSync('curl', ['-fsSL', '--connect-timeout', '30', '--max-time', '120', '-o', tarball, url], { stdio: 'pipe' })
 
         // Verify we got a real file (not an XML/HTML error page)
         const fileSize = statSync(tarball).size
         if (fileSize < 5000) {
-          const content = require('fs').readFileSync(tarball, 'utf-8')
+          const content = readFileSync(tarball, 'utf-8')
           if (content.includes('<?xml') || content.includes('NoSuchKey') || content.includes('Error') || content.includes('<!DOCTYPE') || content.includes('AccessDenied')) {
             rmSync(tarball, { force: true })
             continue
@@ -213,7 +267,7 @@ catch {
 
   // Step 3: Extract
   try {
-    execSync(`cd "${destDir}" && tar -xf package.tar.gz 2>/dev/null`, { stdio: 'pipe' })
+    execFileSync('tar', ['-xf', tarball, '-C', destDir, '--no-same-owner', '--exclude=../*', '--exclude=*/../*'], { stdio: 'pipe' })
     rmSync(tarball, { force: true })
 
     const contents = readdirSync(destDir)
@@ -317,41 +371,50 @@ async function downloadFromGitHub(_domain: string, version: string, githubUrl: s
     mkdirSync(destDir, { recursive: true })
     mkdirSync(join(destDir, 'bin'), { recursive: true })
 
-    const downloadPath = join(destDir, bestAsset.name)
-    execSync(`curl -fsSL -o "${downloadPath}" "${bestAsset.browser_download_url}"`, { stdio: 'pipe' })
+    const safeAssetName = basename(bestAsset.name)
+    if (!safeAssetName || safeAssetName === '.' || safeAssetName === '..') {
+      console.log(`   Invalid asset filename: ${bestAsset.name}`)
+      return { success: false }
+    }
 
-    const name = bestAsset.name.toLowerCase()
+    const downloadPath = join(destDir, safeAssetName)
+    execFileSync('curl', ['-fsSL', '--connect-timeout', '30', '--max-time', '120', '-o', downloadPath, bestAsset.browser_download_url], { stdio: 'pipe' })
+
+    const name = safeAssetName.toLowerCase()
 
     if (name.endsWith('.tar.gz') || name.endsWith('.tgz') || name.endsWith('.tar.xz')) {
       // Extract archive
-      execSync(`cd "${destDir}" && tar -xf "${bestAsset.name}"`, { stdio: 'pipe' })
-      execSync(`rm "${downloadPath}"`)
+      execFileSync('tar', ['-xf', downloadPath, '-C', destDir, '--no-same-owner', '--exclude=../*', '--exclude=*/../*'], { stdio: 'pipe' })
+      rmSync(downloadPath, { force: true })
 
       // Find binaries and move to bin/
       const programNames = programs || [cleanRepo.toLowerCase()]
       for (const prog of programNames) {
-        // Search for the binary in extracted contents
+        if (!isSafeProgramName(prog)) continue
         try {
-          const found = execSync(`find "${destDir}" -name "${prog}" -type f -perm +111 2>/dev/null | head -1`, { encoding: 'utf-8' }).trim()
-          if (found && found !== join(destDir, 'bin', prog)) {
-            execSync(`cp "${found}" "${destDir}/bin/${prog}"`)
-            require('fs').chmodSync(join(destDir, 'bin', prog), 0o755)
+          const found = findExecutableInDir(destDir, prog)
+          const targetBin = join(destDir, 'bin', prog)
+          if (found && found !== targetBin) {
+            copyFileSync(found, targetBin)
+            chmodSync(targetBin, 0o755)
           }
         }
 catch {}
       }
     }
 else if (name.endsWith('.zip')) {
-      execSync(`cd "${destDir}" && unzip -o "${bestAsset.name}"`, { stdio: 'pipe' })
-      execSync(`rm "${downloadPath}"`)
+      execFileSync('unzip', ['-o', downloadPath, '-d', destDir], { stdio: 'pipe' })
+      rmSync(downloadPath, { force: true })
 
       const programNames = programs || [cleanRepo.toLowerCase()]
       for (const prog of programNames) {
+        if (!isSafeProgramName(prog)) continue
         try {
-          const found = execSync(`find "${destDir}" -name "${prog}" -type f -perm +111 2>/dev/null | head -1`, { encoding: 'utf-8' }).trim()
-          if (found && found !== join(destDir, 'bin', prog)) {
-            execSync(`cp "${found}" "${destDir}/bin/${prog}"`)
-            require('fs').chmodSync(join(destDir, 'bin', prog), 0o755)
+          const found = findExecutableInDir(destDir, prog)
+          const targetBin = join(destDir, 'bin', prog)
+          if (found && found !== targetBin) {
+            copyFileSync(found, targetBin)
+            chmodSync(targetBin, 0o755)
           }
         }
 catch {}
@@ -360,8 +423,12 @@ catch {}
 else {
       // Single binary file
       const progName = programs?.[0] || cleanRepo.toLowerCase()
-      execSync(`mv "${downloadPath}" "${destDir}/bin/${progName}"`)
-      require('fs').chmodSync(join(destDir, 'bin', progName), 0o755)
+      if (!isSafeProgramName(progName)) {
+        return { success: false }
+      }
+      const targetBin = join(destDir, 'bin', progName)
+      renameSync(downloadPath, targetBin)
+      chmodSync(targetBin, 0o755)
     }
 
     // Verify we got at least one executable
@@ -392,13 +459,16 @@ async function uploadToS3(destDir: string, domain: string, version: string, plat
 
   // Create tarball
   const tarballName = `${domain.replace(/\//g, '-')}-${version}.tar.gz`
-  execSync(`cd "${destDir}" && tar -czf "${join(artifactDir, tarballName)}" .`)
-  execSync(`cd "${artifactDir}" && shasum -a 256 "${tarballName}" > "${tarballName}.sha256"`)
+  const tarballFullPath = join(artifactDir, tarballName)
+  execFileSync('tar', ['-czf', tarballFullPath, '-C', destDir, '.'])
+  const digest = createHash('sha256').update(readFileSync(tarballFullPath)).digest('hex')
+  writeFileSync(`${tarballFullPath}.sha256`, `${digest}  ${tarballName}\n`)
 
   // Upload using the existing upload script
-  execSync(
-    `bun scripts/upload-to-s3.ts --package "${domain}" --version "${version}" --artifacts-dir "${syncArtifactsDir}" --bucket "${bucket}" --region "${region}"`,
-    { stdio: 'pipe', cwd: process.cwd() }
+  execFileSync(
+    'bun',
+    ['scripts/upload-to-s3.ts', '--package', domain, '--version', version, '--artifacts-dir', syncArtifactsDir, '--bucket', bucket, '--region', region],
+    { stdio: 'pipe', cwd: process.cwd() },
   )
 
   // Cleanup

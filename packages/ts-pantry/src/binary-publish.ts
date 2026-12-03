@@ -224,10 +224,12 @@ export async function completeBinaryUpload(
     attemptsMade = attempt
     let waitMs = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.min(attempt - 1, 5))
     try {
+      const remainingMs = Math.max(1000, Math.min(120_000, deadline - Date.now()))
       const response = await fetchUpload(`${registryUrl}/api/v1/binaries/uploads/complete`, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({ uploadId }),
+        signal: AbortSignal.timeout(remainingMs),
       })
       const completed = await responseJson(response)
       if (response.ok && completed.success === true)
@@ -311,10 +313,12 @@ async function initiateBinaryUpload(
     let waitMs = Math.min(MAX_BACKOFF_MS, 1000 * 2 ** Math.min(attemptsMade - 1, 5))
     let maintenance = false
     try {
+      const remainingMs = Math.max(1000, Math.min(30_000, deadline - Date.now()))
       const response = await fetchInitiate(`${registryUrl}/api/v1/binaries/uploads`, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
         body,
+        signal: AbortSignal.timeout(remainingMs),
       })
       const initiated = await responseJson(response)
       if (response.ok || !initiateMayBeTransient(response))

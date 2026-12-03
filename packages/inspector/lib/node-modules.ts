@@ -19,7 +19,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 
 export interface Manifest {
   name?: string
@@ -400,7 +400,8 @@ function collectPackageDirs(
     }
 
     // Outside the project: a workspace package or a link, not an install.
-    if (real !== projectRoot && !real.startsWith(`${projectRoot}/`))
+    const rootPrefix = projectRoot.endsWith(sep) ? projectRoot : `${projectRoot}${sep}`
+    if (real !== projectRoot && !real.startsWith(rootPrefix))
       return
     if (!existsSync(join(real, 'package.json')))
       return
@@ -492,6 +493,14 @@ function resolveFrom(fromDir: string, name: string, byPath: Map<string, PackageN
 }
 
 export function analyzeNodeModules(projectRoot: string): NodeModulesAnalysis {
+  let canonicalRoot = projectRoot
+  try {
+    canonicalRoot = realpathSync(projectRoot)
+  }
+  catch {
+    // Keep provided path when realpath is unavailable
+  }
+  projectRoot = canonicalRoot
   const rootManifest = readManifest(projectRoot) ?? {}
   const dirs: Array<{ dir: string, nesting: number }> = []
   collectPackageDirs(projectRoot, projectRoot, 0, dirs, new Set<string>())

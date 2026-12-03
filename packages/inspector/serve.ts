@@ -99,6 +99,7 @@ console.log(`  Server running at \x1b[36mhttp://localhost:${port}\x1b[0m\n`)
 const routeCache = new Map<string, string>()
 
 Bun.serve({
+  hostname: '127.0.0.1',
   port,
   async fetch(req) {
     const url = new URL(req.url)
@@ -139,9 +140,17 @@ Bun.serve({
       const match = pathname.match(route.pattern)
       if (match) {
         const params: Record<string, string> = {}
-        route.paramNames.forEach((name, i) => {
-          params[name] = decodeURIComponent(match[i + 1])
-        })
+        try {
+          route.paramNames.forEach((name, i) => {
+            params[name] = decodeURIComponent(match[i + 1])
+          })
+        }
+        catch {
+          return new Response('Bad Request', {
+            status: 400,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          })
+        }
 
         // Cache key includes params
         // eslint-disable-next-line pickier/no-unused-vars
@@ -156,9 +165,9 @@ Bun.serve({
         }
 catch (err: any) {
           console.error(`Error processing ${route.file}:`, err.message || err)
-          return new Response(`<pre>Error: ${err.message || err}</pre>`, {
+          return new Response(`Error: ${err?.message || String(err)}`, {
             status: 500,
-            headers: { 'Content-Type': 'text/html' },
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
           })
         }
       }

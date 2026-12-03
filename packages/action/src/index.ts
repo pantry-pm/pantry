@@ -9,7 +9,7 @@ import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadRelea
 import { deliverReleaseToAppStore } from './release-app-store'
 import { deliverReleaseToGooglePlay, prepareNativeRelease, publishDesktopArtifactToPantryRegistry, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
 import { setupAppleSigning } from './apple-signing'
-import { createReleaseManifest, writeReleaseManifest } from './release-manifest'
+import { createReleaseManifest, hashFile, writeReleaseManifest } from './release-manifest'
 import type { ReleaseClient } from './release-draft'
 import { findReleaseForTag, settleCreatedDraft } from './release-draft'
 import { mirrorReleaseToS3 } from './release-s3'
@@ -1133,7 +1133,7 @@ async function publishPackage(type: string, registryUrl: string, cwd: string, pa
       core.warning('NPM_TOKEN, NODE_AUTH_TOKEN, and BUN_AUTH_TOKEN are not set — pantry will fall back to OIDC trusted publishing.')
     }
     core.startGroup('Publishing to npm via pantry')
-    await exec.exec(pantryBin, ['publish', '--npm', '--access', 'public'])
+    await exec.exec(pantryBin, ['publish', '--npm', '--access', 'public'], { cwd })
     core.endGroup()
   }
   else {
@@ -1833,11 +1833,14 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   // it alongside them, so releases are verifiable without a manual sha256sum
   // step. `release-checksums: true` defaults to sha256; a named algorithm
   // (sha256/sha512/…) is honoured as-is.
+  const precomputedSha256 = new Map<string, string>()
   if (inputs.releaseChecksums && inputs.releaseChecksums !== 'false' && files.length) {
     const algorithm = inputs.releaseChecksums === 'true' ? 'sha256' : inputs.releaseChecksums
     try {
       const lines = files.map((file) => {
-        const digest = crypto.createHash(algorithm).update(fs.readFileSync(file)).digest('hex')
+        const digest = hashFile(file, algorithm)
+        if (algorithm.toLowerCase() === 'sha256')
+          precomputedSha256.set(file, digest)
         return `${digest}  ${path.basename(file)}`
       })
       const checksumPath = path.join(process.cwd(), 'checksums.txt')
@@ -1858,6 +1861,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     tag,
     commit: inputs.releaseSourceRevision,
     files: releaseFiles,
+    digests: precomputedSha256,
   })
   writeReleaseManifest(manifestPath, manifest)
   if (!files.some(file => path.basename(file) === 'release-manifest.json'))

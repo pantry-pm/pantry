@@ -45,7 +45,7 @@ export async function deliverReleaseToGooglePlay(options: GooglePlayReleaseOptio
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const claim = `${encode({ alg: 'RS256', typ: 'JWT' })}.${encode({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher', aud: oauth, iat: now, exp: now + 3600 })}`
   const assertion = `${claim}.${createSign('RSA-SHA256').update(claim).sign(account.private_key, 'base64url')}`
-  const auth = await request(oauth, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) })
+  const auth = await request(oauth, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }), signal: AbortSignal.timeout(30_000) })
   if (!auth.ok) throw new Error(`Google Play authentication failed (${auth.status})`)
   const token = await auth.json() as { access_token?: string }
   if (!token.access_token) throw new Error('Google did not return an access token')

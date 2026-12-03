@@ -17,8 +17,24 @@ export interface ReleaseManifest {
   assets: ReleaseManifestAsset[]
 }
 
+export function hashFile(file: string, algorithm = 'sha256'): string {
+  const hash = crypto.createHash(algorithm)
+  const buffer = Buffer.allocUnsafe(65536)
+  const fd = fs.openSync(file, 'r')
+  try {
+    let bytesRead = 0
+    while ((bytesRead = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      hash.update(bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead))
+    }
+  }
+  finally {
+    fs.closeSync(fd)
+  }
+  return hash.digest('hex')
+}
+
 export function sha256File(file: string): string {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  return hashFile(file, 'sha256')
 }
 
 export function createReleaseManifest(options: {
@@ -27,6 +43,7 @@ export function createReleaseManifest(options: {
   commit?: string
   generatedAt?: string
   files: string[]
+  digests?: ReadonlyMap<string, string>
 }): ReleaseManifest {
   return {
     schemaVersion: 1,
@@ -37,7 +54,7 @@ export function createReleaseManifest(options: {
     assets: options.files.map(file => ({
       name: path.basename(file),
       size: fs.statSync(file).size,
-      sha256: sha256File(file),
+      sha256: options.digests?.get(file) ?? sha256File(file),
     })),
   }
 }

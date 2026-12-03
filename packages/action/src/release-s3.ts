@@ -176,7 +176,20 @@ export function presignS3Url(
 
 async function headSizeWithCurl(url: string): Promise<number | undefined> {
   let stdout = ''
-  const result = await exec.exec('curl', ['-fsS', '--range', '0-0', '--dump-header', '-', '--output', '/dev/null', url], {
+  const result = await exec.exec('curl', [
+    '-fsS',
+    '--connect-timeout',
+    '30',
+    '--max-time',
+    '60',
+    '--range',
+    '0-0',
+    '--dump-header',
+    '-',
+    '--output',
+    os.devNull,
+    url,
+  ], {
     silent: true,
     listeners: {
       stdout: (data: Buffer) => { stdout += data.toString() },
@@ -243,6 +256,12 @@ export async function mirrorReleaseToS3(options: {
 
   const prefix = trimSlashes(config.prefix)
   const sourceFiles = [...options.files, options.manifestFile, notesFile]
+  const manifestDigests = new Map<string, { size: number, sha256: string }>(
+    manifest.assets.map(asset => [asset.name, { size: asset.size, sha256: asset.sha256 }]),
+  )
+  const seenNames = new Set<string>()
+  const fileByKey = new Map<string, string>()
+
   const receipt: S3ReleaseReceipt = {
     schemaVersion: 1,
     provider: config.provider,
@@ -252,12 +271,21 @@ export async function mirrorReleaseToS3(options: {
     dryRun: config.dryRun,
     objects: sourceFiles.map((file) => {
       const name = file === notesFile ? 'CHANGELOG.md' : path.basename(file)
+      if (seenNames.has(name))
+        throw new Error(`Duplicate release asset basename for S3 mirror: ${name}`)
+      seenNames.add(name)
       const key = releaseObjectKey(prefix, manifest.tag, name)
+      const size = fs.statSync(file).size
+      const cached = manifestDigests.get(name)
+      const sha256 = cached && cached.size === size && /^[a-f0-9]{64}$/i.test(cached.sha256)
+        ? cached.sha256.toLowerCase()
+        : sha256File(file)
+      fileByKey.set(key, file)
       return {
         name,
         key,
-        size: fs.statSync(file).size,
-        sha256: sha256File(file),
+        size,
+        sha256,
         contentType: releaseContentType(name),
         cacheControl: config.cacheControl,
         url: releasePublicUrl(config.publicUrl, key),
@@ -276,6 +304,7 @@ export async function mirrorReleaseToS3(options: {
   }
   fs.writeFileSync(latestFile, `${JSON.stringify(latest, null, 2)}\n`)
   const latestKey = [prefix, 'latest.json'].filter(Boolean).join('/')
+  fileByKey.set(latestKey, latestFile)
   receipt.objects.push({
     name: 'latest.json',
     key: latestKey,
@@ -292,11 +321,7 @@ export async function mirrorReleaseToS3(options: {
       const upload = dependencies.upload || uploadWithCurl
       const headSize = dependencies.headSize || headSizeWithCurl
       for (const object of receipt.objects) {
-        const file = object.name === 'latest.json'
-          ? latestFile
-          : object.name === 'CHANGELOG.md'
-            ? notesFile
-            : sourceFiles.find(candidate => path.basename(candidate) === object.name)
+        const file = fileByKey.get(object.key)
         if (!file)
           throw new Error(`Unable to resolve local release object ${object.name}`)
         await uploadReliably(

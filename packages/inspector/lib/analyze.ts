@@ -78,13 +78,16 @@ export function formatSize(bytes: number): string {
 }
 
 export function findProjectRoot(start?: string): string {
-  let projectRoot = start || process.env.PANTRY_PROJECT_ROOT || process.cwd()
+  const projectRoot = start || process.env.PANTRY_PROJECT_ROOT || process.cwd()
   let searchDir = projectRoot
-  while (searchDir !== '/') {
+  for (;;) {
     if (existsSync(join(searchDir, 'pantry.lock'))) {
       return searchDir
     }
-    searchDir = dirname(searchDir)
+    const parent = dirname(searchDir)
+    if (parent === searchDir)
+      break
+    searchDir = parent
   }
   return projectRoot
 }
@@ -184,7 +187,7 @@ function buildGraph(lockData: LockData) {
   return { allPackages, depGraph, reverseDepGraph }
 }
 
-function computeDepths(lockData: LockData, allPackages: Array<[string, LockPackage]>) {
+function computeDepths(lockData: LockData, packagesByName: ReadonlyMap<string, LockPackage>) {
   const depths: Record<string, number> = {}
   const queue: string[] = []
   const workspaces = Object.entries(lockData.workspaces || {})
@@ -199,11 +202,12 @@ function computeDepths(lockData: LockData, allPackages: Array<[string, LockPacka
     })
   })
 
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    const pkg = allPackages.find(([, v]) => v.name === current)
+  let head = 0
+  while (head < queue.length) {
+    const current = queue[head++]!
+    const pkg = packagesByName.get(current)
     if (pkg) {
-      Object.keys(pkg[1].dependencies || {}).forEach((d) => {
+      Object.keys(pkg.dependencies || {}).forEach((d) => {
         if (depths[d] === undefined) {
           depths[d] = depths[current] + 1
           queue.push(d)
@@ -215,12 +219,12 @@ function computeDepths(lockData: LockData, allPackages: Array<[string, LockPacka
   return depths
 }
 
-function getTransitiveDeps(name: string, allPackages: Array<[string, LockPackage]>, visited: Set<string>): Set<string> {
+function getTransitiveDeps(name: string, packagesByName: ReadonlyMap<string, LockPackage>, visited: Set<string>): Set<string> {
   if (visited.has(name)) return visited
   visited.add(name)
-  const pkg = allPackages.find(([, v]) => v.name === name)
+  const pkg = packagesByName.get(name)
   if (pkg) {
-    Object.keys(pkg[1].dependencies || {}).forEach(d => getTransitiveDeps(d, allPackages, visited))
+    Object.keys(pkg.dependencies || {}).forEach(d => getTransitiveDeps(d, packagesByName, visited))
   }
   return visited
 }
@@ -231,14 +235,19 @@ export function analyzeProject(startDir?: string): ProjectAnalysis {
   const projectName = projectRoot.split('/').pop() || 'project'
 
   const { allPackages, depGraph, reverseDepGraph } = buildGraph(lockData)
-  const depths = computeDepths(lockData, allPackages)
+  const packagesByName = new Map<string, LockPackage>()
+  for (const [, pkg] of allPackages) {
+    if (pkg.name && !packagesByName.has(pkg.name))
+      packagesByName.set(pkg.name, pkg)
+  }
+  const depths = computeDepths(lockData, packagesByName)
   const maxDepth = Math.max(...Object.values(depths).map(Number), 1)
 
   const transitiveCounts: Record<string, number> = {}
   allPackages.forEach(([, pkg]) => {
     if (!pkg.name) return
     const visited = new Set<string>()
-    getTransitiveDeps(pkg.name, allPackages, visited)
+    getTransitiveDeps(pkg.name, packagesByName, visited)
     visited.delete(pkg.name)
     transitiveCounts[pkg.name] = visited.size
   })

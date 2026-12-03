@@ -1360,7 +1360,8 @@ cli
     }
 
     // Shell assignments, for `eval $(pantry env)`.
-    console.log(`export PATH="${[...entries, '$PATH'].join(path.delimiter)}"`)
+    const escapedEntries = entries.map(entry => entry.replace(/[\\"$`]/g, '\\$&'))
+    console.log(`export PATH="${[...escapedEntries, '$PATH'].join(path.delimiter)}"`)
     process.exit(0)
   })
 

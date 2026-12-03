@@ -10,13 +10,29 @@
  */
 
 import type { ObjectStorageProvider } from '@stacksjs/ts-cloud'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs'
-import { execSync } from 'node:child_process'
-import { join, dirname } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { arch, homedir, platform } from 'node:os'
+import { dirname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { homedir, platform, arch } from 'node:os'
 import { createObjectStorageClient } from '@stacksjs/ts-cloud'
 import { obtainBuildArchive } from '../../action/src/build-archive-cache'
+
+function isSafePackageName(value: string): boolean {
+  if (!value || value.includes('..') || value.startsWith('/') || value.endsWith('/') || value.includes('\\'))
+    return false
+  return /^[a-z0-9@][a-z0-9._/@-]*$/i.test(value)
+}
+
+function isSafeVersion(value: string): boolean {
+  if (!value || value.includes('..') || value.includes('/') || value.includes('\\'))
+    return false
+  return /^[a-z0-9][a-z0-9._+-]*$/i.test(value)
+}
+
+function isSafeServiceName(value: string): boolean {
+  return /^[a-z0-9][a-z0-9._-]*$/i.test(value)
+}
 
 /**
  * Build an S3-compatible client for the configured provider. For AWS the
@@ -311,8 +327,18 @@ else {
 
     const platformInfo = versionInfo.platforms[currentPlatform]
 
-    // Create install directory
-    const pkgInstallDir = join(installDir, pkgName, targetVersion)
+    if (!isSafePackageName(pkgName) || !isSafeVersion(targetVersion)) {
+      console.error(`   ❌ Unsafe package name or version: ${pkgName}@${targetVersion}`)
+      return false
+    }
+
+    // Create install directory (verify path stays inside installDir)
+    const rootInstallDir = resolve(installDir)
+    const pkgInstallDir = resolve(rootInstallDir, pkgName, targetVersion)
+    if (!pkgInstallDir.startsWith(`${rootInstallDir}${sep}`)) {
+      console.error(`   ❌ Refusing to install outside ${rootInstallDir}: ${pkgInstallDir}`)
+      return false
+    }
     mkdirSync(pkgInstallDir, { recursive: true })
 
     const tarballPath = join(pkgInstallDir, 'package.tar.gz')
@@ -325,23 +351,34 @@ else {
 
     // Extract tarball
     console.log(`   📂 Extracting...`)
-    execSync(`tar -xzf "${tarballPath}" -C "${pkgInstallDir}" --no-same-owner --exclude='../*' --exclude='*/../*'`, { stdio: 'inherit' })
+    execFileSync('tar', ['-xzf', tarballPath, '-C', pkgInstallDir, '--no-same-owner', '--exclude=../*', '--exclude=*/../*'], { stdio: 'inherit' })
 
     // Remove tarball after extraction
-    execSync(`rm "${tarballPath}"`)
+    rmSync(tarballPath, { force: true })
 
     // Make binaries executable
     const binDir = join(pkgInstallDir, 'bin')
     if (existsSync(binDir)) {
-      execSync(`chmod +x "${binDir}"/*`, { stdio: 'pipe' })
+      for (const entry of readdirSync(binDir)) {
+        const entryPath = join(binDir, entry)
+        try {
+          const st = statSync(entryPath)
+          if (st.isFile())
+            chmodSync(entryPath, (st.mode | 0o111) & 0o777)
+        }
+        catch {
+          // Skip entries that cannot be chmod'd
+        }
+      }
     }
 
     console.log(`   ✅ Installed to ${pkgInstallDir}`)
 
     // Create/update symlink for current version
-    const currentLink = join(installDir, pkgName, 'current')
+    const currentLink = join(rootInstallDir, pkgName, 'current')
     try {
-      execSync(`rm -f "${currentLink}" && ln -s "${targetVersion}" "${currentLink}"`)
+      rmSync(currentLink, { force: true })
+      symlinkSync(targetVersion, currentLink)
     }
 catch {
       // Ignore symlink errors
@@ -469,8 +506,13 @@ function autoStartServices(services: PantryYamlConfig['services']): {
   console.log(`\n🚀 Auto-starting ${services.autoStart.length} services...`)
 
   for (const serviceName of services.autoStart) {
+    if (!isSafeServiceName(serviceName)) {
+      failed.push(serviceName)
+      console.log(`   ❌ ${serviceName} skipped (invalid service name)`)
+      continue
+    }
     try {
-      execSync(`pantry service start ${serviceName}`, { stdio: 'pipe', timeout: 30000 })
+      execFileSync('pantry', ['service', 'start', serviceName], { stdio: 'pipe', timeout: 30000 })
       console.log(`   ✅ ${serviceName} started`)
       started.push(serviceName)
     }
@@ -480,20 +522,25 @@ catch {
       try {
         if (serviceName === 'postgres' || serviceName === 'postgresql') {
           if (platform() === 'darwin') {
-            execSync('pg_ctl start 2>/dev/null || true', { stdio: 'pipe' })
+            try { execFileSync('pg_ctl', ['start'], { stdio: 'pipe', timeout: 15000 }) } catch {}
           }
 else {
-            execSync('sudo systemctl start postgresql 2>/dev/null || true', { stdio: 'pipe' })
+            try { execFileSync('sudo', ['systemctl', 'start', 'postgresql'], { stdio: 'pipe', timeout: 15000 }) } catch {}
           }
           started.push(serviceName)
           console.log(`   ✅ ${serviceName} started (fallback)`)
         }
 else if (serviceName === 'redis') {
           if (platform() === 'darwin') {
-            execSync('redis-server --daemonize yes 2>/dev/null || true', { stdio: 'pipe' })
+            try { execFileSync('redis-server', ['--daemonize', 'yes'], { stdio: 'pipe', timeout: 15000 }) } catch {}
           }
 else {
-            execSync('sudo systemctl start redis-server 2>/dev/null || redis-server --daemonize yes 2>/dev/null || true', { stdio: 'pipe' })
+            try {
+              execFileSync('sudo', ['systemctl', 'start', 'redis-server'], { stdio: 'pipe', timeout: 15000 })
+            }
+            catch {
+              try { execFileSync('redis-server', ['--daemonize', 'yes'], { stdio: 'pipe', timeout: 15000 }) } catch {}
+            }
           }
           started.push(serviceName)
           console.log(`   ✅ ${serviceName} started (fallback)`)

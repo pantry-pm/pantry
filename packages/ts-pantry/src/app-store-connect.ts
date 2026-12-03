@@ -222,6 +222,7 @@ export class AppStoreConnectClient {
         : `${this.baseUrl}${path}`
     const response = await this.fetcher(url, {
       ...init,
+      signal: init.signal ?? AbortSignal.timeout(60_000),
       headers: {
         Accept: 'application/json',
         Authorization: `Bearer ${appStoreConnectToken(this.auth, this.now())}`,
@@ -253,7 +254,7 @@ export class AppStoreConnectClient {
     }
     else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body)
     if (bytes) headers.set('Content-Length', String(bytes.byteLength))
-    const response = await this.fetcher(url, { ...init, headers, body })
+    const response = await this.fetcher(url, { ...init, headers, body, signal: init.signal ?? AbortSignal.timeout(300_000) })
     if (!response.ok)
       throw new Error(`[pantry] App Store Connect asset upload failed (${response.status})`)
     const etag = response.headers.get('etag')?.replaceAll('"', '')
