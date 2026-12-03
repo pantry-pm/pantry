@@ -169,3 +169,26 @@ test('accepted receipt readback waits for public metadata and matches the origin
   expect(result.integrity).toBe(original.integrity)
   expect(reads).toBe(3)
 })
+
+test('transient network errors retry until the readback deadline instead of aborting immediately', async () => {
+  const archive = fixture()
+  const original = { name: 'ts-pantry', version: '1.2.3', integrity: archive.integrity, shasum: createHash('sha1').update(archive.bytes).digest('hex') }
+  let clock = 0
+  let calls = 0
+  const result = await waitForNpmPublication(original.name, original.version, {
+    expectedOriginal: original,
+    now: () => clock,
+    wait: async ms => { clock += ms },
+    timeoutMs: 20_000,
+    fetcher: async (url) => {
+      calls++
+      if (calls === 1) throw new TypeError('transient socket reset')
+      return String(url).endsWith('.tgz')
+        ? new Response(new Uint8Array(archive.bytes))
+        : Response.json({ ...original, dist: { tarball: 'https://registry.npmjs.org/ts-pantry/-/ts-pantry-1.2.3.tgz', integrity: original.integrity, shasum: original.shasum } })
+    },
+  })
+  expect(clock).toBe(5_000)
+  expect(calls).toBe(3)
+  expect(result.integrity).toBe(original.integrity)
+})

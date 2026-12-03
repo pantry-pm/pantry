@@ -45,13 +45,13 @@ runs:
             *) COLOR=10181046 ;;        # purple/unknown
           esac
 
-          # Validate fields JSON, fall back to empty array
-          if ! echo "$FIELDS" | jq -e '.' >/dev/null 2>&1; then
+          # Validate fields JSON is an array, fall back to empty array
+          if ! printf '%s' "$FIELDS" | jq -e 'type == "array"' >/dev/null 2>&1; then
             FIELDS='[]'
           fi
 
           # Append clickable workflow run link
-          FIELDS_WITH_LINK=$(echo "$FIELDS" | jq -c \
+          FIELDS_WITH_LINK=$(printf '%s' "$FIELDS" | jq -c \
             --arg url "$RUN_URL" \
             --arg name "$WORKFLOW_NAME" \
             '. + [{"name": "Workflow Run", "value": ("[" + $name + "](" + $url + ")"), "inline": false}]')
@@ -72,7 +72,7 @@ runs:
               }]
             }')
 
-          curl -sS -X POST \
+          curl -fsS --connect-timeout 10 --max-time 20 -X POST \
             -H "Content-Type: application/json" \
             -d "$PAYLOAD" \
             "$WEBHOOK_URL"

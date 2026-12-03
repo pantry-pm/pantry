@@ -229,12 +229,16 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          INPUT_FORCE: ${{ github.event.inputs.force || 'true' }}
+          INPUT_MULTI_VERSION: ${{ github.event.inputs.multi_version || '' }}
+          MATRIX_PACKAGES: ${{ matrix.platform.packages }}
+          INPUT_STRIPE: ${{ github.event.inputs.stripe || '' }}
         shell: bash
         run: |
           set -o pipefail
           cd packages/ts-pantry
 
-          FORCE="${{ github.event.inputs.force || 'true' }}"
+          FORCE="$INPUT_FORCE"
           if [ "$FORCE" = "true" ]; then
             echo "Force enabled; build tools are required"
             echo "needs_build=true" >> "$GITHUB_OUTPUT"
@@ -245,16 +249,15 @@ jobs:
           # Latest-only by default to drain the UNBUILT backlog (breadth-first,
           # pre-teardown). Set the 'multi_version' dispatch input to 'true' to
           # build multiple versions per package again.
-          if [ "${{ github.event.inputs.multi_version }}" = "true" ]; then
+          if [ "$INPUT_MULTI_VERSION" = "true" ]; then
             ARGS="$ARGS --multi-version --max-versions 5"
           fi
-          PACKAGES="${{ matrix.platform.packages }}"
-          PACKAGES=$(echo "$PACKAGES" | tr -cd 'a-zA-Z0-9._@\-/, ')
+          PACKAGES=$(printf '%s' "$MATRIX_PACKAGES" | tr -cd 'a-zA-Z0-9._@\-/, ')
           if [ -n "$PACKAGES" ]; then
             PACKAGES="${PACKAGES// /,}"
             ARGS="$ARGS -p $PACKAGES"
           fi
-          STRIPE_INPUT="${{ github.event.inputs.stripe || '' }}"
+          STRIPE_INPUT="$INPUT_STRIPE"
           STRIPE=""
           if [ -n "$STRIPE_INPUT" ]; then
             if [[ "$STRIPE_INPUT" =~ ^[0-9]+/[0-9]+$ ]]; then
@@ -339,6 +342,12 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_FORCE: ${{ github.event.inputs.force || 'true' }}
+          INPUT_MULTI_VERSION: ${{ github.event.inputs.multi_version || '' }}
+          INPUT_APPS_ONLY: ${{ github.event.inputs.apps-only || '' }}
+          MATRIX_PACKAGES: ${{ matrix.platform.packages }}
+          INPUT_STRIPE: ${{ github.event.inputs.stripe || '' }}
+          INPUT_PARALLEL: ${{ github.event.inputs.parallel || '' }}
           # A darwin source leg (llvm: ~8000 steps, ~3 h on hosted macos-15)
           # gets a per-package cap inside its 290-minute step limit; everything
           # else keeps build-all-packages' 60-minute default (empty = unset).
@@ -347,7 +356,7 @@ jobs:
           set -euo pipefail
           cd packages/ts-pantry
 
-          FORCE="${{ github.event.inputs.force || 'true' }}"
+          FORCE="$INPUT_FORCE"
           # Initialize here: the apps-only/schedule branch below never sets it,
           # and this script runs under set -u ("STRIPE: unbound variable" killed
           # every scheduled apps run otherwise).
@@ -360,7 +369,7 @@ jobs:
           # Latest-only by default to drain the UNBUILT backlog (breadth-first,
           # pre-teardown). Set the 'multi_version' dispatch input to 'true' to
           # build multiple versions per package again.
-          if [ "${{ github.event.inputs.multi_version }}" = "true" ]; then
+          if [ "$INPUT_MULTI_VERSION" = "true" ]; then
             ARGS="$ARGS --multi-version --max-versions 5"
           fi
 
@@ -369,15 +378,14 @@ jobs:
           fi
 
           # Desktop-only mode: scheduled runs or explicit flag
-          IS_DESKTOP="${{ github.event.inputs.apps-only || '' }}"
+          IS_DESKTOP="$INPUT_APPS_ONLY"
           if [ "${{ github.event_name }}" = "schedule" ] || [ "$IS_DESKTOP" = "true" ]; then
             ARGS="$ARGS --apps-only"
             echo "Building apps only"
           else
             # Pass specific packages if provided
-            PACKAGES="${{ matrix.platform.packages }}"
             # Validate package input (only allow safe characters)
-            PACKAGES=$(echo "$PACKAGES" | tr -cd 'a-zA-Z0-9._@\-/, ')
+            PACKAGES=$(printf '%s' "$MATRIX_PACKAGES" | tr -cd 'a-zA-Z0-9._@\-/, ')
             if [ -n "$PACKAGES" ]; then
               PACKAGES="${PACKAGES// /,}"
               ARGS="$ARGS -p $PACKAGES"
@@ -385,7 +393,7 @@ jobs:
             # Even slice of the needs-build set for parallel fan-out (e.g. "0/8").
             # Validate instead of stripping characters: a literal "i/8" would
             # otherwise become "/8" and fail after more runner setup.
-            STRIPE_INPUT="${{ github.event.inputs.stripe || '' }}"
+            STRIPE_INPUT="$INPUT_STRIPE"
             STRIPE=""
             if [ -n "$STRIPE_INPUT" ]; then
               if [[ "$STRIPE_INPUT" =~ ^[0-9]+/[0-9]+$ ]]; then
@@ -408,7 +416,7 @@ jobs:
           # Mirror that on a runner — run PAR workers, each on a sub-stripe of this
           # runner's stripe, with its own BUILDKIT_ROOT so they don't clash. So the
           # runner uses all its cores and effective concurrency = runners x PAR.
-          PAR=$(echo "${{ github.event.inputs.parallel }}" | tr -cd '0-9'); PAR=${PAR:-1}
+          PAR=$(printf '%s' "$INPUT_PARALLEL" | tr -cd '0-9'); PAR=${PAR:-1}
           [ "${PAR:-1}" -lt 1 ] && PAR=1
           # One build tree at a time on the shared-disk self-hosted Mac.
           [ "${{ matrix.platform.self_hosted }}" = "true" ] && PAR=1
@@ -419,10 +427,11 @@ jobs:
             i=${STRIPE%%/*}; n=${STRIPE##*/}; tot=$(( n * PAR ))
             echo "Internal parallelism: $PAR workers, sub-stripes of $STRIPE over $tot total"
             pids=""
+            BASE_BUILDKIT_ROOT="${BUILDKIT_ROOT:-/tmp}"
             for w in $(seq 0 $((PAR - 1))); do
               sub=$(( i * PAR + w ))
               echo "  worker $w -> --stripe $sub/$tot"
-              BUILDKIT_ROOT="/tmp/pb-$w" bun scripts/build-all-packages.ts $ARGS --stripe "$sub/$tot" > "/tmp/worker-$w.log" 2>&1 &
+              BUILDKIT_ROOT="${BASE_BUILDKIT_ROOT}/pb-$w" bun scripts/build-all-packages.ts $ARGS --stripe "$sub/$tot" > "/tmp/worker-$w.log" 2>&1 &
               pids="$pids $!"
             done
             tail -f /tmp/worker-*.log & TAILPID=$!

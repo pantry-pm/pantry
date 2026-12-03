@@ -445,3 +445,27 @@ test('a request that gave up is retired once the registry serves everything it s
     .toBe('delivered since (broken.example, curl.se)')
   expect(superseded).toEqual([batch.id])
 })
+
+test('a prerelease never satisfies a stable release of the same core, while stable satisfies prerelease', () => {
+  const stable = `export const pkg = { domain: 'example.org', versions: ['2.0.0'] as const }`
+  const prerelease = `export const pkg = { domain: 'example.org', versions: ['2.0.0-rc.1'] as const }`
+  const record = { tarball: 't', sha256: 'f'.repeat(64), size: 1, uploadedAt: '2026-01-01T00:00:00Z' }
+  const metadata = (v: string) => ({ versions: { [v]: { platforms: { 'linux-x86-64': record } } } })
+  expect(servedSince(stable, metadata('2.0.0-rc.1'), ['linux-x86-64'])).toBe(false)
+  expect(servedSince(prerelease, metadata('2.0.0'), ['linux-x86-64'])).toBe(true)
+})
+
+test('failedPublications paginates check-run annotations past the 50-item API cap', async () => {
+  const page1 = Array.from({ length: 50 }, (_, i) => ({ title: `other-${i}`, message: 'ignore' }))
+  const page2 = [{ title: 'pantry-publication-result', message: 'curl.se' }]
+  const failed = await failedPublications(99, {
+    repository: 'pantry-pm/pantry',
+    api: async (path: string) => {
+      if (path.includes('/jobs?')) return { total_count: 1, jobs: [{ id: 7, name: 'Publish (linux-x86-64)', conclusion: 'failure' }] }
+      if (path.includes('page=1')) return page1
+      if (path.includes('page=2')) return page2
+      return []
+    },
+  })
+  expect(failed?.get('curl.se')).toEqual(new Set(['linux-x86-64']))
+})

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createGitHubApi } from './github-api'
 
 const qualifiedPublisherVersion = '0.2.31'
 
@@ -55,8 +56,11 @@ function git(...args: string[]): string {
   return Buffer.from(result.stdout).toString().trim()
 }
 async function get(url: string): Promise<Response> {
-  // These are public repository/package readbacks. No secret is forwarded.
-  return fetch(url, { signal: AbortSignal.timeout(20_000), headers: { Accept: 'application/vnd.github+json' } })
+  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' }
+  const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || ''
+  if (token && new URL(url).origin === 'https://api.github.com')
+    headers.Authorization = `Bearer ${token}`
+  return fetch(url, { signal: AbortSignal.timeout(20_000), headers })
 }
 function identity(): void {
   assert.equal(git('config', '--get', 'user.name'), 'Chris Breuer')
@@ -88,15 +92,38 @@ async function main(): Promise<void> {
     git('fetch', 'origin', 'main')
     assert.equal(git('rev-parse', 'HEAD'), expected)
     assert.equal(git('rev-parse', 'origin/main'), expected)
-    const runsResponse = await get(`https://api.github.com/repos/${repo}/actions/runs?head_sha=${expected}&per_page=100`)
-    assert.equal(runsResponse.status, 200)
-    const runs = await runsResponse.json() as { workflow_runs: Array<{ id: number, name: string, head_sha: string, status: string, conclusion: string }> }
-    const ci = runs.workflow_runs.find(run => run.name === 'CI' && run.head_sha === expected)
-    assert(ci, 'Exact source CI must exist')
-    const jobsResponse = await get(`https://api.github.com/repos/${repo}/actions/runs/${ci.id}/jobs?per_page=100`)
-    assert.equal(jobsResponse.status, 200)
-    const jobs = await jobsResponse.json() as { total_count: number, jobs: Array<{ name: string, status: string, conclusion: string }> }
-    requireQualifiedSourceCi(expected, ci, jobs)
+    const api = createGitHubApi({ token: process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '' })
+    const runs = await api(`repos/${repo}/actions/runs?head_sha=${expected}&per_page=100`) as { workflow_runs: Array<{ id: number, name: string, head_sha: string, status: string, conclusion: string | null, event?: string }> }
+    const candidates = runs.workflow_runs
+      .filter(run => run.name === 'CI' && run.head_sha === expected && run.status === 'completed' && run.conclusion === 'success')
+      .sort((a, b) => Number(b.event === 'push') - Number(a.event === 'push') || b.id - a.id)
+    assert(candidates.length > 0, 'Exact source CI must exist')
+    let qualifiedCi: (typeof candidates)[number] | undefined
+    let qualifiedJobs: { total_count: number, jobs: SourceJob[] } | undefined
+    let lastError: unknown
+    for (const candidate of candidates) {
+      const allJobs: SourceJob[] = []
+      let totalCount = 0
+      for (let page = 1; page <= 10; page++) {
+        const pageResult = await api(`repos/${repo}/actions/runs/${candidate.id}/jobs?per_page=100&page=${page}`) as { total_count: number, jobs: SourceJob[] }
+        totalCount = pageResult.total_count
+        allJobs.push(...pageResult.jobs)
+        if (allJobs.length >= totalCount || pageResult.jobs.length === 0) break
+      }
+      const jobs = { total_count: totalCount, jobs: allJobs }
+      try {
+        requireQualifiedSourceCi(expected, candidate, jobs)
+        qualifiedCi = candidate
+        qualifiedJobs = jobs
+        break
+      }
+      catch (error) {
+        lastError = error
+      }
+    }
+    if (!qualifiedCi || !qualifiedJobs) throw lastError ?? new Error('Exact source CI did not satisfy qualification requirements')
+    const ci = qualifiedCi
+    const jobs = qualifiedJobs
     const { version } = JSON.parse(await readFile('package.json', 'utf8')) as { version: string }
     const next = nextPatchVersion(version)
     const tag = `v${next}`

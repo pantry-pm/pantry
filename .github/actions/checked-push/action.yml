@@ -130,7 +130,8 @@ runs:
           for _ in $(seq 1 15); do
             seen="$(gh api "repos/${REPO}/commits/${SHA}/status" --jq '[.statuses[] | select(.state == "success") | .context] | join(",")' 2>/dev/null)"
             missing=0
-            for check in ${CHECKS//,/ }; do
+            IFS=',' read -ra check_list <<< "$CHECKS"
+            for check in "${check_list[@]}"; do
               case ",${seen}," in *",${check},"*) ;; *) missing=1 ;; esac
             done
             [ "$missing" -eq 0 ] && break

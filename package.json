@@ -55,7 +55,7 @@
   "git-hooks": {
     "pre-commit": {
       "staged-lint": {
-        "*.{zig}": "bash -c '[[ $0 != *generated.zig ]] && zig fmt --check $0 || true'",
+        "*.{zig}": "bash -c '[[ \"$0\" == *generated.zig ]] || zig fmt --check \"$0\"'",
         "*.{js,ts,json,yaml,yml,md}": "pickier run --mode lint --fix"
       }
     },

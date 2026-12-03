@@ -170,14 +170,16 @@ export function packageSourceAt(cwd: string, sha: string, domain: string): strin
   return null
 }
 
-/** Whether release `a` is numerically past `b` (a prerelease suffix counts as its release). */
+/** Whether release `a` is numerically past `b` (a stable release is past a prerelease of the same core). */
 function releasePast(a: string, b: string): boolean {
-  const parts = (version: string) => version.split(/[.+_]/).map(part => Number.parseInt(part, 10) || 0)
-  const [x, y] = [parts(a), parts(b)]
+  const core = (version: string) => version.replace(/[-+].*$/, '').split(/[._]/).map(part => Number.parseInt(part, 10) || 0)
+  const [x, y] = [core(a), core(b)]
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
     if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
   }
-  return false
+  const preA = a.replace(/\+.*$/, '').includes('-')
+  const preB = b.replace(/\+.*$/, '').includes('-')
+  return !preA && preB
 }
 
 /**
@@ -267,21 +269,34 @@ function jobPlatform(name: string): string {
 /** Like `failedDomains`, with the platforms on which each package failed. */
 export async function failedPublications(runId: number, options: Pick<RecoveryOptions, 'repository' | 'api' | 'jobLog'>): Promise<Map<string, Set<string>> | null> {
   const { repository, api } = options
-  const result = await api(`repos/${repository}/actions/runs/${runId}/jobs?filter=latest&per_page=100`)
-  const publishers = (result.jobs as any[]).filter(job => /^Publish (\(|darwin)/.test(job.name) && job.conclusion !== 'skipped')
+  const allJobs: any[] = []
+  for (let page = 1; page <= 10; page++) {
+    const result = await api(`repos/${repository}/actions/runs/${runId}/jobs?filter=latest&per_page=100&page=${page}`)
+    const pageJobs = Array.isArray(result?.jobs) ? result.jobs : []
+    allJobs.push(...pageJobs)
+    if (allJobs.length >= (result?.total_count ?? allJobs.length) || pageJobs.length < 100) break
+    if (page === 10) return null
+  }
+  const publishers = allJobs.filter(job => /^Publish (\(|darwin)/.test(job.name) && job.conclusion !== 'skipped')
   if (!publishers.length) return null
   const failed = new Map<string, Set<string>>()
   const add = (domain: string, platform: string) => failed.set(domain, (failed.get(domain) ?? new Set()).add(platform))
   // What each darwin leg was given, read once and only when a leg needs it.
   let legs: Promise<ReturnType<typeof parseDarwinLegAssignments>> | undefined
-  const detect = (result.jobs as any[]).find(job => job.name === 'Detect changed packages')
+  const detect = allJobs.find(job => job.name === 'Detect changed packages')
   const legAssignments = () => legs ??= (async () => {
     const log = detect ? await options.jobLog?.(detect.id) : null
     return log ? parseDarwinLegAssignments(log) : null
   })()
   for (const job of publishers) {
-    const annotations = await api(`repos/${repository}/check-runs/${job.id}/annotations?per_page=100`) as Array<{ title?: string, message?: string }>
-    if (!Array.isArray(annotations)) return null
+    const annotations: Array<{ title?: string, message?: string }> = []
+    for (let page = 1; page <= 10; page++) {
+      const pageAnnotations = await api(`repos/${repository}/check-runs/${job.id}/annotations?per_page=50&page=${page}`)
+      if (!Array.isArray(pageAnnotations)) return null
+      annotations.push(...pageAnnotations)
+      if (pageAnnotations.length < 50) break
+      if (page === 10) return null
+    }
     const reported = annotations.filter(annotation => annotation.title === PUBLICATION_RESULT_TITLE)
     if (!reported.length) {
       // A source commit older than the annotation: its build script cannot
@@ -427,7 +442,8 @@ if (import.meta.main) {
     if (process.env.PUBLISHER_RUN) await waitForPublisherCompletion({ repository, runId: process.env.PUBLISHER_RUN, api })
     const failures = []
     const pending = await pendingPublications(cwd)
-    const published = publishedPublications(cwd)
+    let published: Publication[] | undefined
+    const allPublished = () => published ??= publishedPublications(cwd)
     const metadata = new Map<string, Promise<unknown>>()
     // A read that fails leaves the package owed for another hour, so retry a
     // transient failure (a timeout, a 5xx while the registry is busy) before
@@ -453,7 +469,7 @@ if (import.meta.main) {
         git(cwd, 'merge-base', '--is-ancestor', publication.sha, 'HEAD')
         const result = await recoverPublication(publication, { repository, api, jobLog, createdAfter: git(cwd, 'show', '-s', '--format=%cI', publication.sha), retryFailed: process.env.RETRY_FAILED === 'true',
           // Requests still pending, or confirmed published, take over; superseded ones gave up themselves.
-          covering: domains => laterRequestsCovering({ id: publication.id, domains }, [...pending, ...published]),
+          covering: domains => laterRequestsCovering({ id: publication.id, domains }, [...pending, ...allPublished()]),
           supersede: async (id, sha) => { markPublication(cwd, 'superseded', id, sha) },
           served: async (domain, platforms) => servedSince(packageSourceAt(cwd, publication.sha, domain), await registryMetadata(domain), platforms),
           receipt: async (id, sha) => { markPublication(cwd, 'published', id, sha) } })

@@ -6,21 +6,39 @@ runs:
   steps:
     - uses: actions/cache@v5
       with:
-        path: /var/lib/clamav
+        path: ${{ runner.temp }}/clamav-db
         # The first completed matrix job seeds an immutable cache for the
         # remaining jobs in this run. Every run still refreshes signatures.
         key: pantry-clamav-${{ runner.os }}-${{ github.run_id }}
     - shell: bash
+      env:
+        CLAMAV_CACHE_DIR: ${{ runner.temp }}/clamav-db
       run: |
         set -euo pipefail
+        mkdir -p "$CLAMAV_CACHE_DIR"
         sudo systemctl stop clamav-freshclam clamav-daemon 2>/dev/null || true
         sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
         sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
           clamav clamav-daemon clamav-freshclam >/dev/null
         sudo systemctl stop clamav-freshclam clamav-daemon 2>/dev/null || true
+        sudo mkdir -p /var/lib/clamav
+        shopt -s nullglob
+        cached_dbs=("$CLAMAV_CACHE_DIR"/*.cvd "$CLAMAV_CACHE_DIR"/*.cld "$CLAMAV_CACHE_DIR"/*.dat)
+        if [ "${#cached_dbs[@]}" -gt 0 ]; then
+          sudo cp -f "${cached_dbs[@]}" /var/lib/clamav/
+          sudo chown -R clamav:clamav /var/lib/clamav
+        fi
+        shopt -u nullglob
         sudo freshclam --stdout || {
           test -s /var/lib/clamav/main.cvd -o -s /var/lib/clamav/main.cld
         }
+        shopt -s nullglob
+        fresh_dbs=(/var/lib/clamav/*.cvd /var/lib/clamav/*.cld /var/lib/clamav/*.dat)
+        if [ "${#fresh_dbs[@]}" -gt 0 ]; then
+          sudo cp -f "${fresh_dbs[@]}" "$CLAMAV_CACHE_DIR/"
+          sudo chown -R "$(id -u):$(id -g)" "$CLAMAV_CACHE_DIR"
+        fi
+        shopt -u nullglob
         set_clam() {
           key="$1"
           value="$2"

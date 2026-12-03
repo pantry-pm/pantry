@@ -119,6 +119,8 @@ jobs:
       - name: Determine changed package domains
         id: detect
         shell: bash
+        env:
+          MANUAL: ${{ github.event.inputs.packages }}
         run: |
           set -euo pipefail
           # PAT-backed updater pushes can fire this trigger. Their durable
@@ -129,9 +131,8 @@ jobs:
             echo "rebuild_existing=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          MANUAL="${{ github.event.inputs.packages }}"
           if [ -n "$MANUAL" ]; then
-            DOMAINS=$(echo "$MANUAL" | tr ', ' '\n' | sed '/^$/d')
+            DOMAINS=$(printf '%s\n' "$MANUAL" | tr ', ' '\n' | sed '/^$/d')
           else
             SOURCE="$(git rev-parse HEAD)"
             BEFORE="${{ github.event.before }}"
@@ -303,14 +304,14 @@ jobs:
           CXX: clang++
           LD: ld
           PANTRY_BUILD_DIAGNOSTICS_DIR: ${{ runner.temp }}/pantry-build-diagnostics
+          DOMAINS: ${{ needs.detect.outputs.domains }}
+          MAXV: ${{ github.event.inputs.max-versions || '3' }}
+          POPULAR_MAXV: ${{ github.event.inputs.popular-max-versions || '20' }}
         working-directory: packages/ts-pantry
         shell: bash
         run: |
           set -o pipefail
-          DOMAINS="${{ needs.detect.outputs.domains }}"
-          PKGS=$(echo "$DOMAINS" | tr ' ' ',')
-          MAXV="${{ github.event.inputs.max-versions || '3' }}"
-          POPULAR_MAXV="${{ github.event.inputs.popular-max-versions || '20' }}"
+          PKGS=$(printf '%s' "$DOMAINS" | tr ' ' ',')
           # --force only when a recipe actually changed (see the detect job).
           FORCE=""
           if [ "${{ needs.detect.outputs.rebuild_existing }}" != "false" ]; then
@@ -405,12 +406,13 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MATRIX_DOMAINS: ${{ matrix.domains }}
+          MAXV: ${{ github.event.inputs.max-versions || '3' }}
+          POPULAR_MAXV: ${{ github.event.inputs.popular-max-versions || '20' }}
         shell: bash
         run: |
           set -o pipefail
-          PKGS=$(echo "${{ matrix.domains }}" | tr ' ' ',')
-          MAXV="${{ github.event.inputs.max-versions || '3' }}"
-          POPULAR_MAXV="${{ github.event.inputs.popular-max-versions || '20' }}"
+          PKGS=$(printf '%s' "$MATRIX_DOMAINS" | tr ' ' ',')
           # Darwin publishes on our own Mac (source) or a 10x macOS runner
           # (mirror): only the newest versions are worth that. Exact
           # domain@version pins are unaffected and always build.

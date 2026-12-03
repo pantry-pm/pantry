@@ -28,6 +28,8 @@ if [ "$1" = "--dry-run" ]; then
   echo "DRY RUN MODE - no packages will be published"
 fi
 
+failed=0
+
 for dir in "$ROOT_DIR"/packages/*/ ; do
   if [ -d "$dir" ]; then
     package_name=$(basename "$dir")
@@ -84,7 +86,11 @@ for dir in "$ROOT_DIR"/packages/*/ ; do
       echo "Publishing $package_name with OIDC..."
       cd "$dir"
       publish_exit=0
-      $PANTRY_BIN publish --access public $DRY_RUN || publish_exit=$?
+      if [ -n "$DRY_RUN" ]; then
+        "$PANTRY_BIN" publish --access public "$DRY_RUN" || publish_exit=$?
+      else
+        "$PANTRY_BIN" publish --access public || publish_exit=$?
+      fi
       cd - > /dev/null  # Suppress the directory change message
 
       # Cleanup propagated files (always, even on publish failure)
@@ -93,11 +99,17 @@ for dir in "$ROOT_DIR"/packages/*/ ; do
 
       if [ "$publish_exit" -ne 0 ]; then
         echo "  Failed to publish $package_name (exit code $publish_exit)"
+        failed=$((failed + 1))
       fi
     fi
 
     echo "----------------------------------------"
   fi
 done
+
+if [ "$failed" -gt 0 ]; then
+  echo "Failed to publish $failed package(s)." >&2
+  exit 1
+fi
 
 echo "All packages published successfully!"

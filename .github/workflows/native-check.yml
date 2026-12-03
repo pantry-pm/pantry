@@ -22,7 +22,7 @@ jobs:
           native-app: check
       - name: Preserve built artifacts and test evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: native-${{ runner.os }}-${{ runner.arch }}
           path: dist/

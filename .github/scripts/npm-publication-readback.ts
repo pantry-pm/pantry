@@ -81,6 +81,8 @@ interface ReadbackOptions {
   archivePath?: string
 }
 
+class ReadbackFatalError extends Error {}
+
 /** npm's 202 acknowledgement can precede public metadata and tarball visibility. */
 export async function waitForNpmPublication(name: string, version: string, options: ReadbackOptions = {}): Promise<{ name: string, version: string, tarball: string, integrity: string, bytes: number }> {
   const fetcher = options.fetcher || fetch
@@ -93,42 +95,54 @@ export async function waitForNpmPublication(name: string, version: string, optio
   const metadataUrl = `https://registry.npmjs.org/${encodeURIComponent(name)}/${encodeURIComponent(version)}`
   let pending = 'metadata'
   while (now() < deadline) {
-    const metadataResponse = await fetcher(metadataUrl, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(Math.max(1, Math.min(15_000, deadline - now()))) })
-    if (!metadataResponse.ok) {
-      if (metadataResponse.status !== 404 && metadataResponse.status !== 429 && metadataResponse.status < 500)
-        throw new Error(`Public npm metadata returned HTTP ${metadataResponse.status}`)
-      pending = `metadata HTTP ${metadataResponse.status}`
-      await metadataResponse.body?.cancel()
-    }
-    else {
-      const metadata = await metadataResponse.json() as { name: string, version: string, dist: { tarball: string, integrity: string, shasum?: string } }
-      if (metadata.name !== name || metadata.version !== version || !metadata.dist?.integrity)
-        throw new Error('Public npm metadata does not match the release')
-      if (original && (metadata.dist.shasum !== original.shasum || !metadata.dist.integrity.split(/\s+/).includes(original.integrity)))
-        throw new Error('Public npm metadata does not match the original accepted archive')
-      const url = new URL(metadata.dist.tarball)
-      if (url.origin !== 'https://registry.npmjs.org' || url.username || url.password)
-        throw new Error('Unexpected npm tarball origin')
-      if (now() >= deadline) break
-      const archive = await fetcher(url.href, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(Math.max(1, Math.min(30_000, deadline - now()))) })
-      if (archive.ok) {
-        if (Number(archive.headers.get('Content-Length') || 0) > 64 * 1024 * 1024) throw new Error('Published npm archive exceeds the readback size limit')
-        const bytes = new Uint8Array(await archive.arrayBuffer())
-        if (bytes.length > 64 * 1024 * 1024) throw new Error('Published npm archive exceeds the readback size limit')
-        if (original && (createHash('sha1').update(bytes).digest('hex') !== original.shasum
-          || `sha512-${createHash('sha512').update(bytes).digest('base64')}` !== original.integrity))
-          throw new Error('Public npm bytes do not match the original accepted archive')
-        const integrity = verifyPublishedTarball(bytes, metadata.dist.integrity, name, version)
-        if (options.archivePath) {
-          await mkdir(dirname(options.archivePath), { recursive: true })
-          await Bun.write(options.archivePath, bytes)
-        }
-        return { name, version, tarball: url.href, integrity, bytes: bytes.length }
+    try {
+      const metadataResponse = await fetcher(metadataUrl, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(Math.max(1, Math.min(15_000, deadline - now()))) })
+      if (!metadataResponse.ok) {
+        if (metadataResponse.status !== 404 && metadataResponse.status !== 429 && metadataResponse.status < 500)
+          throw new ReadbackFatalError(`Public npm metadata returned HTTP ${metadataResponse.status}`)
+        pending = `metadata HTTP ${metadataResponse.status}`
+        await metadataResponse.body?.cancel()
       }
-      if (archive.status !== 404 && archive.status !== 429 && archive.status < 500)
-        throw new Error(`Public npm tarball returned HTTP ${archive.status}`)
-      pending = `tarball HTTP ${archive.status}`
-      await archive.body?.cancel()
+      else {
+        const metadata = await metadataResponse.json() as { name: string, version: string, dist: { tarball: string, integrity: string, shasum?: string } }
+        if (metadata.name !== name || metadata.version !== version || !metadata.dist?.integrity)
+          throw new ReadbackFatalError('Public npm metadata does not match the release')
+        if (original && (metadata.dist.shasum !== original.shasum || !metadata.dist.integrity.split(/\s+/).includes(original.integrity)))
+          throw new ReadbackFatalError('Public npm metadata does not match the original accepted archive')
+        const url = new URL(metadata.dist.tarball)
+        if (url.origin !== 'https://registry.npmjs.org' || url.username || url.password)
+          throw new ReadbackFatalError('Unexpected npm tarball origin')
+        if (now() >= deadline) break
+        const archive = await fetcher(url.href, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(Math.max(1, Math.min(30_000, deadline - now()))) })
+        if (archive.ok) {
+          if (Number(archive.headers.get('Content-Length') || 0) > 64 * 1024 * 1024) throw new ReadbackFatalError('Published npm archive exceeds the readback size limit')
+          const bytes = new Uint8Array(await archive.arrayBuffer())
+          if (bytes.length > 64 * 1024 * 1024) throw new ReadbackFatalError('Published npm archive exceeds the readback size limit')
+          if (original && (createHash('sha1').update(bytes).digest('hex') !== original.shasum
+            || `sha512-${createHash('sha512').update(bytes).digest('base64')}` !== original.integrity))
+            throw new ReadbackFatalError('Public npm bytes do not match the original accepted archive')
+          let integrity: string
+          try {
+            integrity = verifyPublishedTarball(bytes, metadata.dist.integrity, name, version)
+          }
+          catch (error) {
+            throw new ReadbackFatalError(error instanceof Error ? error.message : String(error))
+          }
+          if (options.archivePath) {
+            await mkdir(dirname(options.archivePath), { recursive: true })
+            await Bun.write(options.archivePath, bytes)
+          }
+          return { name, version, tarball: url.href, integrity, bytes: bytes.length }
+        }
+        if (archive.status !== 404 && archive.status !== 429 && archive.status < 500)
+          throw new ReadbackFatalError(`Public npm tarball returned HTTP ${archive.status}`)
+        pending = `tarball HTTP ${archive.status}`
+        await archive.body?.cancel()
+      }
+    }
+    catch (error) {
+      if (error instanceof ReadbackFatalError) throw error
+      pending = `network error: ${error instanceof Error ? error.message : String(error)}`
     }
     await wait(Math.min(5000, Math.max(0, deadline - now())))
   }

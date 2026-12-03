@@ -44,6 +44,7 @@ jobs:
 
       - name: Capture pre-recovery service diagnostics
         if: steps.registry.outputs.status == 'unhealthy'
+        continue-on-error: true
         env:
           SSH_PRIVATE_KEY: ${{ secrets.REGISTRY_SSH_KEY }}
           REGISTRY_HOST: ${{ vars.REGISTRY_HOST || 'registry.pantry.dev' }}
@@ -347,9 +348,9 @@ jobs:
         run: |
           HOUR=$(date -u +%-H)
           MIN=$(date -u +%-M)
-          # Send all-clear at 00:00, 06:00, 12:00, 18:00 UTC (within first 30min window)
+          # Send all-clear at 00:00, 06:00, 12:00, 18:00 UTC (single 5min window matching */5 cron)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
-             ([ "$MIN" -lt 30 ] && ([ "$HOUR" = "0" ] || [ "$HOUR" = "6" ] || [ "$HOUR" = "12" ] || [ "$HOUR" = "18" ])); then
+             ([ "$MIN" -lt 5 ] && ([ "$HOUR" = "0" ] || [ "$HOUR" = "6" ] || [ "$HOUR" = "12" ] || [ "$HOUR" = "18" ])); then
             echo "send=true" >> "$GITHUB_OUTPUT"
           else
             echo "send=false" >> "$GITHUB_OUTPUT"

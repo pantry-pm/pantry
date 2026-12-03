@@ -12,19 +12,19 @@ interface PackageManager {
   name: string
   install: string
   lockfiles: string[]
-  cacheClear: string
+  cacheClear: string | (() => void)
 }
 
 // ── Package Manager Definitions ────────────────────────────────────────────
 
-const HOME = process.env.HOME ?? '~'
+const HOME = process.env.HOME ?? tmpdir()
 
 const ALL_MANAGERS: PackageManager[] = [
   {
     name: 'pantry',
     install: 'pantry install',
     lockfiles: ['pantry.lock'],
-    cacheClear: `rm -rf ${join(HOME, '.pantry', 'cache')}`,
+    cacheClear: () => rmSync(join(HOME, '.pantry', 'cache'), { recursive: true, force: true }),
   },
   {
     name: 'bun',
@@ -97,13 +97,7 @@ function parseArgs(): BenchmarkArgs {
 // ── Utility Functions ──────────────────────────────────────────────────────
 
 function isAvailable(cmd: string): boolean {
-  try {
-    execSync(`which ${cmd}`, { stdio: 'ignore' })
-    return true
-  }
-  catch {
-    return false
-  }
+  return Bun.which(cmd) !== null
 }
 
 function detectManagers(filter: string[]): PackageManager[] {
@@ -122,8 +116,8 @@ function detectManagers(filter: string[]): PackageManager[] {
   return available
 }
 
-function setupTempDir(fixture: Fixture, pmName: string): string {
-  const base = join(tmpdir(), 'pantry-bench', `${fixture}-${pmName}`)
+function setupTempDir(fixture: Fixture, scenario: Scenario, pmName: string): string {
+  const base = join(tmpdir(), 'pantry-bench', `${fixture}-${scenario}-${pmName}`)
   rmSync(base, { recursive: true, force: true })
   mkdirSync(base, { recursive: true })
   const fixtureDir = join(import.meta.dir, 'fixtures', fixture)
@@ -148,7 +142,10 @@ function cleanLockfiles(dir: string): void {
 
 function clearCache(pm: PackageManager): void {
   try {
-    execSync(pm.cacheClear, { stdio: 'ignore', timeout: 30_000 })
+    if (typeof pm.cacheClear === 'function')
+      pm.cacheClear()
+    else
+      execSync(pm.cacheClear, { stdio: 'ignore', timeout: 30_000 })
   }
   catch {
     // Cache clear may fail if cache doesn't exist — that's fine
@@ -177,12 +174,14 @@ console.log(`  Package managers: ${managers.map(m => m.name).join(', ')}`)
 console.log(`  Fixtures: ${fixtures.join(', ')}`)
 console.log(`  Scenarios: ${scenarios.join(', ')}\n`)
 
-// Set up temp directories for each PM x fixture combination
-const dirs: Record<string, Record<string, string>> = {}
+// Set up isolated temp directories for each fixture x scenario x PM combination
+const dirs: Record<string, Record<Scenario, Record<string, string>>> = {}
 for (const fixture of fixtures) {
-  dirs[fixture] = {}
-  for (const pm of managers) {
-    dirs[fixture][pm.name] = setupTempDir(fixture, pm.name)
+  dirs[fixture] = { cold: {}, warm: {}, reinstall: {} }
+  for (const scenario of scenarios) {
+    for (const pm of managers) {
+      dirs[fixture][scenario][pm.name] = setupTempDir(fixture, scenario, pm.name)
+    }
   }
 }
 
@@ -194,12 +193,19 @@ for (const fixture of fixtures) {
     summary(() => {
       group(`Cold Install (${fixture})`, () => {
         for (const pm of managers) {
-          const dir = dirs[fixture][pm.name]
-          const b = bench(pm.name, () => {
-            cleanNodeModules(dir)
-            cleanLockfiles(dir)
-            clearCache(pm)
-            pmInstall(pm, dir)
+          const dir = dirs[fixture].cold[pm.name]
+          const b = bench(pm.name, function* () {
+            yield {
+              [0]() {
+                cleanNodeModules(dir)
+                cleanLockfiles(dir)
+                clearCache(pm)
+                return dir
+              },
+              bench(targetDir: string) {
+                pmInstall(pm, targetDir)
+              },
+            } as unknown as () => void
           })
           if (pm.name === 'pantry')
             b.baseline(true)
@@ -213,13 +219,13 @@ for (const fixture of fixtures) {
     // Pre-populate: run install once per PM to generate lockfiles + fill cache
     console.log(`  Preparing warm install for ${fixture}...`)
     for (const pm of managers) {
-      const dir = dirs[fixture][pm.name]
+      const dir = dirs[fixture].warm[pm.name]
       cleanNodeModules(dir)
       cleanLockfiles(dir)
       try {
         pmInstall(pm, dir)
       }
-      catch (e) {
+      catch {
         console.error(`  Warning: pre-populate failed for ${pm.name} (${fixture})`)
       }
     }
@@ -227,10 +233,17 @@ for (const fixture of fixtures) {
     summary(() => {
       group(`Warm Install (${fixture})`, () => {
         for (const pm of managers) {
-          const dir = dirs[fixture][pm.name]
-          const b = bench(pm.name, () => {
-            cleanNodeModules(dir)
-            pmInstall(pm, dir)
+          const dir = dirs[fixture].warm[pm.name]
+          const b = bench(pm.name, function* () {
+            yield {
+              [0]() {
+                cleanNodeModules(dir)
+                return dir
+              },
+              bench(targetDir: string) {
+                pmInstall(pm, targetDir)
+              },
+            } as unknown as () => void
           })
           if (pm.name === 'pantry')
             b.baseline(true)
@@ -243,7 +256,7 @@ for (const fixture of fixtures) {
   if (scenarios.includes('reinstall')) {
     // Ensure node_modules exist
     for (const pm of managers) {
-      const dir = dirs[fixture][pm.name]
+      const dir = dirs[fixture].reinstall[pm.name]
       if (!existsSync(join(dir, 'node_modules')) && !existsSync(join(dir, 'vendor'))) {
         try {
           pmInstall(pm, dir)
@@ -257,7 +270,7 @@ for (const fixture of fixtures) {
     summary(() => {
       group(`Reinstall (${fixture})`, () => {
         for (const pm of managers) {
-          const dir = dirs[fixture][pm.name]
+          const dir = dirs[fixture].reinstall[pm.name]
           const b = bench(pm.name, () => {
             pmInstall(pm, dir)
           })
