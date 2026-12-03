@@ -203,9 +203,10 @@ export class BuildStatusStore {
   // notified with a fresh status snapshot whenever build activity changes.
   private subscribers = new Set<(status: ReturnType<BuildStatusStore['getStatus']>) => void>()
 
-  // Full known-package catalog (domain -> versions), so the table lists every
-  // package — including those not yet built — not just ones with binaries.
+  // Full known-package catalog (domain -> versions), plus precomputed newest
+  // catalog version per domain so getPackages() doesn't re-reduce on every read.
   private knownVersions = new Map<string, string[]>()
+  private knownNewest = new Map<string, string>()
 
   // domain -> platforms the package targets (recipe `platforms`, mapped to
   // BUILD_PLATFORMS). Absent ⇒ supports all four. Drives "complete".
@@ -262,6 +263,16 @@ export class BuildStatusStore {
    */
   setKnownPackages(map: Map<string, string[]>): void {
     this.knownVersions = map
+    this.knownNewest = new Map()
+    for (const [domain, versions] of map) {
+      let newest: string | null = null
+      for (const v of versions) {
+        if (newest === null || compareVersionLoose(v, newest) > 0)
+          newest = v
+      }
+      if (newest !== null)
+        this.knownNewest.set(domain, newest)
+    }
   }
 
   /** Seed domain -> supported build platforms (recipe `platforms` constraint,
@@ -448,7 +459,9 @@ export class BuildStatusStore {
       versions.set(version, platforms)
     }
     platforms.add(platform)
-    this.coverageLastBuilt.set(domain, builtAt)
+    const prev = this.coverageLastBuilt.get(domain)
+    if (!prev || builtAt > prev)
+      this.coverageLastBuilt.set(domain, builtAt)
   }
 
   /** Record a build event reported by a builder. */
@@ -505,11 +518,12 @@ export class BuildStatusStore {
       // doesn't flash "unbuilt" in the window between the `built` report and the
       // next S3 listing (the listing then reconciles it). Only `built`, never
       // `failed` — a failure must not look like coverage.
+      // Do NOT zero `coverageAt` on every event: `mergeCoverage` keeps coverage
+      // live immediately, and `COVERAGE_TTL_MS` reconciles periodically without
+      // triggering a full-bucket S3 LIST storm during build sweeps.
       if (event.state === 'built' && event.version) {
         this.mergeCoverage(event.domain, event.version, event.platform, new Date().toISOString())
       }
-      // A finished build changes coverage for this domain — invalidate cache.
-      this.coverageAt = 0
     }
     // Capture any progress/error text into the domain's log buffer so the UI
     // can stream it (state transitions are always logged; messages/errors too).
@@ -524,6 +538,9 @@ export class BuildStatusStore {
     if (!event.version)
       return // a phantom version with no version string is meaningless
     const k = this.key(event)
+    // Delete-before-set keeps Map insertion order sorted by recency so global
+    // eviction is O(1) instead of sorting all entries on every event.
+    this.unavailable.delete(k)
     this.unavailable.set(k, {
       domain: event.domain,
       version: event.version,
@@ -531,7 +548,28 @@ export class BuildStatusStore {
       reason: event.error,
       lastSeen: event.ts,
     })
-    this.capUnavailable()
+
+    // Enforce per-domain cap only for this domain.
+    let domainCount = 0
+    for (const u of this.unavailable.values()) {
+      if (u.domain === event.domain) domainCount++
+    }
+    if (domainCount > UNAVAILABLE_PER_DOMAIN) {
+      let toDrop = domainCount - UNAVAILABLE_PER_DOMAIN
+      for (const [key, u] of this.unavailable) {
+        if (u.domain === event.domain) {
+          this.unavailable.delete(key)
+          if (--toDrop <= 0) break
+        }
+      }
+    }
+
+    // Enforce global cap in O(1) from the oldest front entries.
+    while (this.unavailable.size > UNAVAILABLE_TOTAL_CAP) {
+      const oldest = this.unavailable.keys().next().value
+      if (oldest === undefined) break
+      this.unavailable.delete(oldest)
+    }
   }
 
   /** Remove every unavailable entry for a domain@version (any platform) — called
@@ -606,7 +644,7 @@ export class BuildStatusStore {
   requestRebuild(domain: string, priority = false): boolean {
     this.assertHydrated()
     const d = String(domain || '').trim()
-    if (!d) return false
+    if (!d || !isValidPackageDomain(d)) return false
 
     const queuedAt = this.queue.indexOf(d)
     if (queuedAt !== -1) {
@@ -618,6 +656,10 @@ export class BuildStatusStore {
       return true
     }
 
+    if (this.queue.length >= 4096) {
+      if (!priority) return false
+      this.queue.pop()
+    }
     if (priority) this.queue.unshift(d)
     else this.queue.push(d)
 
@@ -771,7 +813,7 @@ export class BuildStatusStore {
     if (this.coverage.size === 0)
       await this.refreshCoverage(true)
     else if (Date.now() - this.coverageAt > COVERAGE_TTL_MS)
-      void this.refreshCoverage()
+      void this.refreshCoverage().catch(err => console.warn('coverage refresh failed:', err))
     this.pruneStaleBuilding()
     // building: domain -> set of platforms currently building
     const buildingByDomain = new Map<string, Set<string>>()
@@ -813,21 +855,14 @@ export class BuildStatusStore {
     for (const domain of domains) {
       const versions = this.coverage.get(domain)
       const published = !!versions && versions.size > 0
+      const catalogNewest = this.knownNewest.get(domain) ?? null
       const latest = versions
         ? this.latestVersion(versions)
-        : (this.knownVersions.get(domain) || []).reduce<string | null>(
-            (acc, v) => (acc === null || compareVersionLoose(v, acc) > 0 ? v : acc),
-            null,
-          )
+        : catalogNewest
       const latestPlats = latest && versions ? versions.get(latest) ?? new Set<string>() : new Set<string>()
       const platforms: Record<string, boolean> = {}
       for (const p of BUILD_PLATFORMS)
         platforms[p] = latestPlats.has(p)
-      // newest version the catalog knows about (vs `latest` = newest *published*)
-      const catalogNewest = (this.knownVersions.get(domain) || []).reduce<string | null>(
-        (acc, v) => (acc === null || compareVersionLoose(v, acc) > 0 ? v : acc),
-        null,
-      )
       // A version we have published is proof that version exists, whatever the
       // catalog currently says. Reporting the catalog's answer verbatim let a
       // row claim a newestVersion BELOW its own latestVersion — craft-native.org

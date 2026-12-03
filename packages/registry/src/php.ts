@@ -108,7 +108,7 @@ export function parseComposerJson(content: string): ComposerManifest {
   }
 
   // Composer packages must have a name in vendor/package format
-  if (!parsed.name || typeof parsed.name !== 'string' || !parsed.name.includes('/')) {
+  if (!parsed || typeof parsed !== 'object' || !parsed.name || typeof parsed.name !== 'string' || !parsed.name.includes('/')) {
     throw new Error('Invalid composer.json: missing or invalid name (must be vendor/package format)')
   }
   const manifest: ComposerManifest = {
@@ -155,33 +155,44 @@ export interface PhpPackageStorage {
   count(): Promise<number>
 }
 
+/** Compare two Composer/PHP versions descending (< 0 means `a` is newer than `b`). */
+function comparePhpVersionDesc(a: string, b: string): number {
+  const parse = (v: string): { numeric: number[], prerelease: string | null } => {
+    const clean = v.replace(/^v/, '')
+    const dashIdx = clean.indexOf('-')
+    const numeric = (dashIdx === -1 ? clean : clean.slice(0, dashIdx))
+      .split('.')
+      .map((s) => {
+        const n = Number.parseInt(s, 10)
+        return Number.isNaN(n) ? 0 : n
+      })
+    const prerelease = dashIdx === -1 ? null : clean.slice(dashIdx + 1)
+    return { numeric, prerelease }
+  }
+  const pa = parse(a)
+  const pb = parse(b)
+  for (let i = 0; i < Math.max(pa.numeric.length, pb.numeric.length); i++) {
+    const diff = (pb.numeric[i] ?? 0) - (pa.numeric[i] ?? 0)
+    if (diff !== 0) return diff
+  }
+  if (pa.prerelease === null && pb.prerelease !== null) return -1
+  if (pa.prerelease !== null && pb.prerelease === null) return 1
+  if (pa.prerelease !== null && pb.prerelease !== null) {
+    return pa.prerelease < pb.prerelease ? 1 : pa.prerelease > pb.prerelease ? -1 : 0
+  }
+  return 0
+}
+
+function isNewerPhpVersion(a: string, b: string): boolean {
+  return comparePhpVersionDesc(a, b) < 0
+}
+
 /**
  * In-memory PHP package storage for development
  */
 export class InMemoryPhpStorage implements PhpPackageStorage {
   private packages: Map<string, PhpPackageRecord> = new Map()
   private tarballs: Map<string, ArrayBuffer> = new Map()
-
-  /** Compare two versions: returns true if `a` is newer than `b`. Handles prereleases. */
-  private isNewerPhpVersion(a: string, b: string): boolean {
-    const parse = (v: string): { numeric: number[], prerelease: string | null } => {
-      const dashIdx = v.indexOf('-')
-      const numeric = (dashIdx === -1 ? v : v.slice(0, dashIdx))
-        .replace(/^v/, '').split('.').map(s => Number.parseInt(s, 10) || 0)
-      const prerelease = dashIdx === -1 ? null : v.slice(dashIdx + 1)
-      return { numeric, prerelease }
-    }
-    const pa = parse(a)
-    const pb = parse(b)
-    for (let i = 0; i < Math.max(pa.numeric.length, pb.numeric.length); i++) {
-      const av = pa.numeric[i] ?? 0
-      const bv = pb.numeric[i] ?? 0
-      if (av !== bv) return av > bv
-    }
-    if (pa.prerelease === null && pb.prerelease !== null) return true
-    if (pa.prerelease !== null && pb.prerelease === null) return false
-    return false
-  }
 
   async count(): Promise<number> {
     return this.packages.size
@@ -201,15 +212,7 @@ export class InMemoryPhpStorage implements PhpPackageStorage {
     if (!record)
       return []
 
-    return Object.keys(record.versions).sort((a, b) => {
-      const [aMajor, aMinor, aPatch] = a.split('.').map(Number)
-      const [bMajor, bMinor, bPatch] = b.split('.').map(Number)
-      if (aMajor !== bMajor)
-        return bMajor - aMajor
-      if (aMinor !== bMinor)
-        return bMinor - aMinor
-      return bPatch - aPatch
-    })
+    return Object.keys(record.versions).sort(comparePhpVersionDesc)
   }
 
   async search(query: string, limit = 20): Promise<PhpPackageRecord[]> {
@@ -261,7 +264,7 @@ export class InMemoryPhpStorage implements PhpPackageStorage {
 
     record.versions[version] = metadata
     // Only update latest if this version is actually newer
-    if (!record.latest || this.isNewerPhpVersion(version, record.latest)) {
+    if (!record.latest || isNewerPhpVersion(version, record.latest)) {
       record.latest = version
     }
     record.updatedAt = new Date().toISOString()
@@ -306,6 +309,10 @@ export class InMemoryPhpStorage implements PhpPackageStorage {
 /** Bucket key for a PHP package tarball (vendor/package → vendor-package). */
 function phpTarballKey(name: string, version: string): string {
   const safeName = name.replaceAll('/', '-').replaceAll('@', '')
+  if (!/^[a-z0-9._-]+$/i.test(safeName) || safeName.includes('..'))
+    throw new Error(`Invalid package name: ${name}`)
+  if (!/^[a-z0-9._+-]+$/i.test(version) || version.includes('..'))
+    throw new Error(`Invalid package version: ${version}`)
   return `php-packages/${safeName}/${version}/${safeName}-${version}.tar.gz`
 }
 
@@ -344,22 +351,28 @@ export class DynamoDBPhpStorage implements PhpPackageStorage {
   }
 
   private s3Key(name: string, version: string): string {
-    const safeName = name.replaceAll('/', '-').replaceAll('@', '')
-    return `php-packages/${safeName}/${version}/${safeName}-${version}.tar.gz`
+    return phpTarballKey(name, version)
   }
 
   async count(): Promise<number> {
-    // Scan for all PHP_PACKAGE# metadata records (count only)
-    const result = await this.db.scan({
-      TableName: this.tableName,
-      FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
-      ExpressionAttributeValues: {
-        ':prefix': { S: 'PHP_PACKAGE#' },
-        ':sk': { S: 'METADATA' },
-      },
-      ProjectionExpression: 'PK',
-    })
-    return result.Count || 0
+    let total = 0
+    let lastKey: Record<string, any> | undefined
+    for (let page = 0; page < 10; page++) {
+      const result: { Count?: number, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
+        TableName: this.tableName,
+        FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
+        ExpressionAttributeValues: {
+          ':prefix': { S: 'PHP_PACKAGE#' },
+          ':sk': { S: 'METADATA' },
+        },
+        ProjectionExpression: 'PK',
+        ExclusiveStartKey: lastKey,
+      } as any)
+      total += result.Count || 0
+      if (!result.LastEvaluatedKey) break
+      lastKey = result.LastEvaluatedKey
+    }
+    return total
   }
 
   async getPackage(name: string, version?: string): Promise<PhpPackageMetadata | null> {
@@ -396,55 +409,86 @@ export class DynamoDBPhpStorage implements PhpPackageStorage {
     return result.Items.map((item: any) => {
       const d = this.unmarshal(item)
       return d.version as string
-    }).sort((a: string, b: string) => {
-      const [am, ai, ap] = a.split('.').map(Number)
-      const [bm, bi, bp] = b.split('.').map(Number)
-      return bm !== am ? bm - am : bi !== ai ? bi - ai : bp - ap
-    })
+    }).sort(comparePhpVersionDesc)
   }
 
   async search(query: string, limit = 20): Promise<PhpPackageRecord[]> {
     const lowerQuery = query.toLowerCase()
-    // Scan METADATA records and filter client-side (no GSI)
-    const result = await this.db.scan({
-      TableName: this.tableName,
-      FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
-      ExpressionAttributeValues: {
-        ':prefix': { S: 'PHP_PACKAGE#' },
-        ':sk': { S: 'METADATA' },
-      },
-    })
+    const safeLimit = Math.max(1, Math.min(limit, 100))
+    const matchedMeta: Array<Record<string, any>> = []
+    let lastKey: Record<string, any> | undefined
 
-    const matches: PhpPackageRecord[] = []
-    for (const item of result.Items) {
-      const d = this.unmarshal(item)
-      const searchText = [d.name, d.description, ...(d.keywords || [])].filter(Boolean).join(' ').toLowerCase()
-      if (!lowerQuery || searchText.includes(lowerQuery)) {
-        // Fetch versions for each match
-        const versions = await this.listVersions(d.name)
-        const versionMap: Record<string, PhpPackageMetadata> = {}
-        for (const v of versions.slice(0, 10)) {
-          const pkg = await this.getPackage(d.name, v)
-          if (pkg) versionMap[v] = pkg
+    for (let page = 0; page < 5 && matchedMeta.length < safeLimit; page++) {
+      const result: { Items: Array<Record<string, any>>, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
+        TableName: this.tableName,
+        FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
+        ExpressionAttributeValues: {
+          ':prefix': { S: 'PHP_PACKAGE#' },
+          ':sk': { S: 'METADATA' },
+        },
+        ExclusiveStartKey: lastKey,
+      } as any)
+
+      for (const item of result.Items) {
+        const d = this.unmarshal(item)
+        const searchText = [d.name, d.description, ...(d.keywords || [])].filter(Boolean).join(' ').toLowerCase()
+        if (!lowerQuery || searchText.includes(lowerQuery)) {
+          matchedMeta.push(d)
+          if (matchedMeta.length >= safeLimit) break
         }
-        matches.push({
-          name: d.name,
-          description: d.description,
-          license: d.license,
-          type: d.type,
-          keywords: d.keywords,
-          authors: d.authors,
-          homepage: d.homepage,
-          repository: d.repository,
-          versions: versionMap,
-          latest: d.latest,
-          createdAt: d.createdAt,
-          updatedAt: d.updatedAt,
-        })
-        if (matches.length >= limit) break
       }
+      if (!result.LastEvaluatedKey) break
+      lastKey = result.LastEvaluatedKey
     }
-    return matches
+
+    return Promise.all(matchedMeta.map(async (d) => {
+      const versionsRes = await this.db.query({
+        TableName: this.tableName,
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+        ExpressionAttributeValues: {
+          ':pk': { S: `PHP_PACKAGE#${d.name}` },
+          ':prefix': { S: 'VERSION#' },
+        },
+      })
+      const versionItems = versionsRes.Items
+        .map((item: any) => this.unmarshal(item))
+        .sort((a: any, b: any) => comparePhpVersionDesc(String(a.version || ''), String(b.version || '')))
+        .slice(0, 10)
+      const versionMap: Record<string, PhpPackageMetadata> = {}
+      for (const v of versionItems) {
+        if (!v.version) continue
+        versionMap[v.version] = {
+          name: v.name,
+          version: v.version,
+          description: v.description,
+          tarballUrl: v.tarballUrl,
+          checksum: v.checksum,
+          publishedAt: v.publishedAt,
+          license: v.license,
+          type: v.type,
+          keywords: v.keywords,
+          authors: v.authors,
+          homepage: v.homepage,
+          repository: v.repository,
+          require: v.require,
+          malwareScan: v.malwareScan,
+        }
+      }
+      return {
+        name: d.name,
+        description: d.description,
+        license: d.license,
+        type: d.type,
+        keywords: d.keywords,
+        authors: d.authors,
+        homepage: d.homepage,
+        repository: d.repository,
+        versions: versionMap,
+        latest: d.latest,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      }
+    }))
   }
 
   async publish(metadata: PhpPackageMetadata, tarball: ArrayBuffer): Promise<void> {
@@ -460,46 +504,54 @@ export class DynamoDBPhpStorage implements PhpPackageStorage {
     const encodedName = name.split('/').map(encodeURIComponent).join('/')
     const tarballUrl = metadata.tarballUrl || `${this.baseUrl}/php/packages/${encodedName}/${version}/tarball`
 
-    // Store version record
-    await this.db.putItem({
+    const existingMetaRes = await this.db.getItem({
       TableName: this.tableName,
-      Item: this.marshal({
-        PK: `PHP_PACKAGE#${name}`,
-        SK: `VERSION#${version}`,
-        name, version, tarballUrl,
-        checksum: metadata.checksum,
-        description: metadata.description || '',
-        license: metadata.license || '',
-        type: metadata.type || '',
-        keywords: metadata.keywords || [],
-        authors: metadata.authors || [],
-        homepage: metadata.homepage || '',
-        repository: metadata.repository || '',
-        require: metadata.require || {},
-        publishedAt: metadata.publishedAt || now,
-        malwareScan: metadata.malwareScan,
-      }),
+      Key: { PK: { S: `PHP_PACKAGE#${name}` }, SK: { S: 'METADATA' } },
     })
+    const existingMeta = existingMetaRes.Item ? this.unmarshal(existingMetaRes.Item) : null
+    const nextLatest = existingMeta?.latest && !isNewerPhpVersion(version, existingMeta.latest)
+      ? existingMeta.latest
+      : version
 
-    // Upsert metadata record
-    await this.db.putItem({
-      TableName: this.tableName,
-      Item: this.marshal({
-        PK: `PHP_PACKAGE#${name}`,
-        SK: 'METADATA',
-        name,
-        latest: version,
-        description: metadata.description || '',
-        license: metadata.license || '',
-        type: metadata.type || '',
-        keywords: metadata.keywords || [],
-        authors: metadata.authors || [],
-        homepage: metadata.homepage || '',
-        repository: metadata.repository || '',
-        createdAt: now,
-        updatedAt: now,
+    await Promise.all([
+      this.db.putItem({
+        TableName: this.tableName,
+        Item: this.marshal({
+          PK: `PHP_PACKAGE#${name}`,
+          SK: `VERSION#${version}`,
+          name, version, tarballUrl,
+          checksum: metadata.checksum,
+          description: metadata.description || '',
+          license: metadata.license || '',
+          type: metadata.type || '',
+          keywords: metadata.keywords || [],
+          authors: metadata.authors || [],
+          homepage: metadata.homepage || '',
+          repository: metadata.repository || '',
+          require: metadata.require || {},
+          publishedAt: metadata.publishedAt || now,
+          malwareScan: metadata.malwareScan,
+        }),
       }),
-    })
+      this.db.putItem({
+        TableName: this.tableName,
+        Item: this.marshal({
+          PK: `PHP_PACKAGE#${name}`,
+          SK: 'METADATA',
+          name,
+          latest: nextLatest,
+          description: metadata.description || existingMeta?.description || '',
+          license: metadata.license || existingMeta?.license || '',
+          type: metadata.type || existingMeta?.type || '',
+          keywords: metadata.keywords || existingMeta?.keywords || [],
+          authors: metadata.authors || existingMeta?.authors || [],
+          homepage: metadata.homepage || existingMeta?.homepage || '',
+          repository: metadata.repository || existingMeta?.repository || '',
+          createdAt: existingMeta?.createdAt || now,
+          updatedAt: now,
+        }),
+      }),
+    ])
   }
 
   async exists(name: string, version: string): Promise<boolean> {

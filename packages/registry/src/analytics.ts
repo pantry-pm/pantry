@@ -161,78 +161,78 @@ export class DynamoDBAnalytics implements AnalyticsStorage {
     const { packageName, version, timestamp } = event
     const date = timestamp.split('T')[0] // YYYY-MM-DD
 
-    // Update package total stats (atomic increment)
-    await this.db.updateItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `PACKAGE#${packageName}` },
-        SK: { S: 'STATS' },
-      },
-      UpdateExpression: 'SET totalDownloads = if_not_exists(totalDownloads, :zero) + :one, lastDownload = :ts, packageName = :name',
-      ExpressionAttributeValues: {
-        ':zero': { N: '0' },
-        ':one': { N: '1' },
-        ':ts': { S: timestamp },
-        ':name': { S: packageName },
-      },
-    })
-
-    // Update version stats
-    await this.db.updateItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `PACKAGE#${packageName}` },
-        SK: { S: `VERSION#${version}` },
-      },
-      UpdateExpression: 'SET downloads = if_not_exists(downloads, :zero) + :one, version = :ver',
-      ExpressionAttributeValues: {
-        ':zero': { N: '0' },
-        ':one': { N: '1' },
-        ':ver': { S: version },
-      },
-    })
-
-    // Update daily stats for timeline
-    await this.db.updateItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `DAILY#${date}` },
-        SK: { S: `PACKAGE#${packageName}` },
-      },
-      UpdateExpression: 'SET downloads = if_not_exists(downloads, :zero) + :one, packageName = :name',
-      ExpressionAttributeValues: {
-        ':zero': { N: '0' },
-        ':one': { N: '1' },
-        ':name': { S: packageName },
-      },
-    })
+    await Promise.all([
+      // Update package total stats (atomic increment)
+      this.db.updateItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `PACKAGE#${packageName}` },
+          SK: { S: 'STATS' },
+        },
+        UpdateExpression: 'SET totalDownloads = if_not_exists(totalDownloads, :zero) + :one, lastDownload = :ts, packageName = :name',
+        ExpressionAttributeValues: {
+          ':zero': { N: '0' },
+          ':one': { N: '1' },
+          ':ts': { S: timestamp },
+          ':name': { S: packageName },
+        },
+      }),
+      // Update version stats
+      this.db.updateItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `PACKAGE#${packageName}` },
+          SK: { S: `VERSION#${version}` },
+        },
+        UpdateExpression: 'SET downloads = if_not_exists(downloads, :zero) + :one, version = :ver',
+        ExpressionAttributeValues: {
+          ':zero': { N: '0' },
+          ':one': { N: '1' },
+          ':ver': { S: version },
+        },
+      }),
+      // Update daily stats for timeline
+      this.db.updateItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `DAILY#${date}` },
+          SK: { S: `PACKAGE#${packageName}` },
+        },
+        UpdateExpression: 'SET downloads = if_not_exists(downloads, :zero) + :one, packageName = :name',
+        ExpressionAttributeValues: {
+          ':zero': { N: '0' },
+          ':one': { N: '1' },
+          ':name': { S: packageName },
+        },
+      }),
+    ])
   }
 
   async getPackageStats(packageName: string): Promise<PackageStats | null> {
-    // Get main stats
-    const statsResult = await this.db.getItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `PACKAGE#${packageName}` },
-        SK: { S: 'STATS' },
-      },
-    })
+    // Get main stats and version breakdown in parallel
+    const [statsResult, versionsResult] = await Promise.all([
+      this.db.getItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `PACKAGE#${packageName}` },
+          SK: { S: 'STATS' },
+        },
+      }),
+      this.db.query({
+        TableName: this.tableName,
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+        ExpressionAttributeValues: {
+          ':pk': { S: `PACKAGE#${packageName}` },
+          ':prefix': { S: 'VERSION#' },
+        },
+      }),
+    ])
 
     if (!statsResult.Item) {
       return null
     }
 
     const stats = DynamoDBClient.unmarshal(statsResult.Item)
-
-    // Get version breakdown
-    const versionsResult = await this.db.query({
-      TableName: this.tableName,
-      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-      ExpressionAttributeValues: {
-        ':pk': { S: `PACKAGE#${packageName}` },
-        ':prefix': { S: 'VERSION#' },
-      },
-    })
 
     const versionDownloads: Record<string, number> = {}
     for (const item of versionsResult.Items) {
@@ -242,37 +242,37 @@ export class DynamoDBAnalytics implements AnalyticsStorage {
       }
     }
 
-    // Calculate weekly/monthly (query daily stats)
-    const now = new Date()
-
+    // Fetch last 30 days of daily stats in parallel batches
+    const now = Date.now()
+    const days = Array.from({ length: 30 }, (_, i) => ({
+      i,
+      dateStr: new Date(now - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    }))
     let weeklyDownloads = 0
     let monthlyDownloads = 0
 
-    // Get last 30 days of daily stats
-    for (let i = 0; i < 30; i++) {
-      const date = new Date(now.getTime() - i * 24 * 60 * 60 * 1000)
-      const dateStr = date.toISOString().split('T')[0]
-
-      try {
-        const dailyResult = await this.db.getItem({
-          TableName: this.tableName,
-          Key: {
-            PK: { S: `DAILY#${dateStr}` },
-            SK: { S: `PACKAGE#${packageName}` },
-          },
-        })
-
-        if (dailyResult.Item) {
-          const daily = DynamoDBClient.unmarshal(dailyResult.Item)
-          const count = daily.downloads || 0
-          monthlyDownloads += count
-          if (i < 7) {
-            weeklyDownloads += count
-          }
+    for (let offset = 0; offset < days.length; offset += 25) {
+      const batch = days.slice(offset, offset + 25)
+      const results = await Promise.all(batch.map(async ({ i, dateStr }) => {
+        try {
+          const dailyResult = await this.db.getItem({
+            TableName: this.tableName,
+            Key: {
+              PK: { S: `DAILY#${dateStr}` },
+              SK: { S: `PACKAGE#${packageName}` },
+            },
+          })
+          const count = dailyResult.Item ? DynamoDBClient.unmarshal(dailyResult.Item).downloads || 0 : 0
+          return { i, count }
         }
-      }
-      catch (err) {
-        console.warn(`Warning: failed to fetch daily stats for ${packageName} on ${dateStr}:`, err)
+        catch (err) {
+          console.warn(`Warning: failed to fetch daily stats for ${packageName} on ${dateStr}:`, err)
+          return { i, count: 0 }
+        }
+      }))
+      for (const { i, count } of results) {
+        monthlyDownloads += count
+        if (i < 7) weeklyDownloads += count
       }
     }
 
@@ -287,22 +287,17 @@ export class DynamoDBAnalytics implements AnalyticsStorage {
   }
 
   async getTopPackages(limit = 10): Promise<Array<{ name: string, downloads: number }>> {
-    // Scan for all package stats. In production this should be backed by a
-    // GSI keyed by totalDownloads; until that exists we at least cap the
-    // per-page size and paginate via ExclusiveStartKey so we don't silently
-    // stop at the first 1 MB page boundary.
     const safeLimit = Math.max(1, Math.min(limit, 1000))
     const collected: Array<{ name: string, downloads: number }> = []
     let lastKey: Record<string, any> | undefined
-    // Hard ceiling on pages so a misconfigured table can't loop forever.
-    for (let page = 0; page < 20; page++) {
+    // db.scan() already paginates up to 10 internal pages; cap outer loop at 5.
+    for (let page = 0; page < 5; page++) {
       const result: { Items: Array<Record<string, any>>, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
         TableName: this.tableName,
         FilterExpression: 'SK = :stats',
         ExpressionAttributeValues: {
           ':stats': { S: 'STATS' },
         },
-        Limit: 100,
         ExclusiveStartKey: lastKey,
       } as any)
       for (const item of result.Items) {
@@ -318,31 +313,33 @@ export class DynamoDBAnalytics implements AnalyticsStorage {
   }
 
   async getDownloadTimeline(packageName: string, days = 30): Promise<Array<{ date: string, count: number }>> {
+    const safeDays = Math.max(1, Math.min(Number.isFinite(days) ? Math.floor(days) : 30, 366))
+    const now = Date.now()
+    const dates = Array.from({ length: safeDays }, (_, idx) => {
+      const i = safeDays - 1 - idx
+      return new Date(now - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+    })
+
     const timeline: Array<{ date: string, count: number }> = []
-    const now = new Date()
-
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date(now.getTime() - i * 24 * 60 * 60 * 1000)
-      const dateStr = date.toISOString().split('T')[0]
-
-      try {
-        const result = await this.db.getItem({
-          TableName: this.tableName,
-          Key: {
-            PK: { S: `DAILY#${dateStr}` },
-            SK: { S: `PACKAGE#${packageName}` },
-          },
-        })
-
-        const count = result.Item
-          ? DynamoDBClient.unmarshal(result.Item).downloads || 0
-          : 0
-
-        timeline.push({ date: dateStr, count })
-      }
-      catch {
-        timeline.push({ date: dateStr, count: 0 })
-      }
+    for (let offset = 0; offset < dates.length; offset += 25) {
+      const batch = dates.slice(offset, offset + 25)
+      const results = await Promise.all(batch.map(async (dateStr) => {
+        try {
+          const result = await this.db.getItem({
+            TableName: this.tableName,
+            Key: {
+              PK: { S: `DAILY#${dateStr}` },
+              SK: { S: `PACKAGE#${packageName}` },
+            },
+          })
+          const count = result.Item ? DynamoDBClient.unmarshal(result.Item).downloads || 0 : 0
+          return { date: dateStr, count }
+        }
+        catch {
+          return { date: dateStr, count: 0 }
+        }
+      }))
+      timeline.push(...results)
     }
 
     return timeline
@@ -446,14 +443,13 @@ export class DynamoDBAnalytics implements AnalyticsStorage {
     const safeLimit = Math.max(1, Math.min(limit, 1000))
     const all: MissingVersionRequest[] = []
     let lastKey: Record<string, any> | undefined
-    for (let page = 0; page < 20; page++) {
+    for (let page = 0; page < 5; page++) {
       const result: { Items: Array<Record<string, any>>, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
         TableName: this.tableName,
         FilterExpression: 'begins_with(PK, :prefix)',
         ExpressionAttributeValues: {
           ':prefix': { S: 'VERSION_REQUEST#' },
         },
-        Limit: 500,
         ExclusiveStartKey: lastKey,
       } as any)
       for (const item of result.Items) {
@@ -483,13 +479,28 @@ export class DynamoDBAnalytics implements AnalyticsStorage {
  * In-memory analytics storage for development/testing
  */
 export class InMemoryAnalytics implements AnalyticsStorage {
-  // `downloads` is an append-only buffer that no getter reads (stats are derived
-  // from the aggregate maps below); it is intentionally not persisted.
-  private downloads: DownloadEvent[] = []
   protected packageStats: Map<string, { total: number, versions: Record<string, number>, lastDownload?: string }> = new Map()
   protected dailyStats: Map<string, Map<string, number>> = new Map() // date -> package -> count
   protected categoryDailyStats: Map<string, Map<string, number>> = new Map() // "{category}:{date}" -> package -> count
   protected missingVersionRequests: Map<string, MissingVersionRequest> = new Map()
+  private lastPrunedDate = ''
+
+  /** Prune daily buckets older than 366 days so RAM and S3 snapshots stay bounded. */
+  private pruneOldDailyStats(todayStr?: string): void {
+    const today = todayStr || new Date().toISOString().split('T')[0]
+    if (this.lastPrunedDate === today && this.dailyStats.size <= 380)
+      return
+    this.lastPrunedDate = today
+    const cutoff = new Date(Date.now() - 366 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+    for (const date of this.dailyStats.keys()) {
+      if (date < cutoff) this.dailyStats.delete(date)
+    }
+    for (const key of this.categoryDailyStats.keys()) {
+      const colon = key.lastIndexOf(':')
+      const date = colon >= 0 ? key.slice(colon + 1) : ''
+      if (date && date < cutoff) this.categoryDailyStats.delete(key)
+    }
+  }
 
   /**
    * Called after any tracking mutation. No-op in memory; persisting subclasses
@@ -499,6 +510,7 @@ export class InMemoryAnalytics implements AnalyticsStorage {
 
   async trackEvent(event: AnalyticsEvent): Promise<void> {
     const date = event.timestamp.split('T')[0]
+    this.pruneOldDailyStats(date)
     const key = `${event.category}:${date}`
     if (!this.categoryDailyStats.has(key)) {
       this.categoryDailyStats.set(key, new Map())
@@ -509,12 +521,6 @@ export class InMemoryAnalytics implements AnalyticsStorage {
   }
 
   async trackDownload(event: DownloadEvent): Promise<void> {
-    this.downloads.push(event)
-    // Cap in-memory storage to prevent unbounded growth
-    if (this.downloads.length > 10000) {
-      this.downloads = this.downloads.slice(-5000)
-    }
-
     // Update package stats
     const stats = this.packageStats.get(event.packageName) || { total: 0, versions: {} }
     stats.total++
@@ -524,6 +530,7 @@ export class InMemoryAnalytics implements AnalyticsStorage {
 
     // Update daily stats
     const date = event.timestamp.split('T')[0]
+    this.pruneOldDailyStats(date)
     if (!this.dailyStats.has(date)) {
       this.dailyStats.set(date, new Map())
     }
@@ -581,12 +588,12 @@ export class InMemoryAnalytics implements AnalyticsStorage {
   }
 
   async getDownloadTimeline(packageName: string, days = 30): Promise<Array<{ date: string, count: number }>> {
+    const safeDays = Math.max(1, Math.min(Number.isFinite(days) ? Math.floor(days) : 30, 366))
     const timeline: Array<{ date: string, count: number }> = []
-    const now = new Date()
+    const now = Date.now()
 
-    for (let i = days - 1; i >= 0; i--) {
-      const date = new Date(now.getTime() - i * 24 * 60 * 60 * 1000)
-      const dateStr = date.toISOString().split('T')[0]
+    for (let i = safeDays - 1; i >= 0; i--) {
+      const dateStr = new Date(now - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
       const dailyPackages = this.dailyStats.get(dateStr)
       const count = dailyPackages?.get(packageName) || 0
       timeline.push({ date: dateStr, count })
@@ -662,6 +669,7 @@ else {
 
   /** Capture the full aggregate analytics state for durable persistence. */
   protected captureAnalyticsState(): AnalyticsState {
+    this.pruneOldDailyStats()
     const nested = (m: Map<string, Map<string, number>>): Record<string, Record<string, number>> =>
       Object.fromEntries([...m].map(([k, inner]) => [k, Object.fromEntries(inner)]))
     return {

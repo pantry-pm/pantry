@@ -151,7 +151,17 @@ export class DynamoDBClient {
 
     if (!response.ok) {
       const text = await response.text()
-      throw new Error(`DynamoDB ${action} failed: ${response.status} ${text}`)
+      const err = new Error(`DynamoDB ${action} failed: ${response.status} ${text}`) as Error & { awsType?: string, statusCode?: number }
+      err.statusCode = response.status
+      try {
+        const parsed = JSON.parse(text) as { __type?: string, code?: string }
+        if (typeof parsed.__type === 'string') err.awsType = parsed.__type
+        else if (typeof parsed.code === 'string') err.awsType = parsed.code
+      }
+      catch {
+        // Non-JSON error body
+      }
+      throw err
     }
 
     try {

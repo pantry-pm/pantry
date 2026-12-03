@@ -48,6 +48,12 @@ function buildSearchText(name: string, description: string | undefined, keywords
   return raw.length > 1024 ? raw.slice(0, 1024) : raw
 }
 
+function isConditionalCheckFailed(error: unknown): boolean {
+  const err = error as { awsType?: string, message?: string } | null | undefined
+  return String(err?.awsType ?? '').includes('ConditionalCheckFailed')
+    || String(err?.message ?? '').includes('ConditionalCheckFailed')
+}
+
 export class DynamoDBMetadataStorage implements MetadataStorage {
   private db: DynamoDBClient
   private tableName: string
@@ -118,29 +124,24 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
   }
 
   async getPackageVersion(name: string, version: string): Promise<PackageMetadata | null> {
-    // Get main metadata for package info
-    const metadataResult = await this.db.getItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `PACKAGE#${name}` },
-        SK: { S: 'METADATA' },
-      },
-    })
+    const [metadataResult, versionResult] = await Promise.all([
+      this.db.getItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `PACKAGE#${name}` },
+          SK: { S: 'METADATA' },
+        },
+      }),
+      this.db.getItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `PACKAGE#${name}` },
+          SK: { S: `VERSION#${version}` },
+        },
+      }),
+    ])
 
-    if (!metadataResult.Item) {
-      return null
-    }
-
-    // Get specific version
-    const versionResult = await this.db.getItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `PACKAGE#${name}` },
-        SK: { S: `VERSION#${version}` },
-      },
-    })
-
-    if (!versionResult.Item) {
+    if (!metadataResult.Item || !versionResult.Item) {
       return null
     }
 
@@ -175,8 +176,8 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
       UpdateExpression: 'SET install = :install',
       ConditionExpression: 'attribute_exists(PK)',
       ExpressionAttributeValues: { ':install': { S: JSON.stringify(install) } },
-    } as any).catch((error: { awsType?: string }) => {
-      if (!String(error?.awsType ?? '').includes('ConditionalCheckFailed')) throw error
+    } as any).catch((error: unknown) => {
+      if (!isConditionalCheckFailed(error)) throw error
     })
   }
 
@@ -265,8 +266,7 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
         } as any)
       }
       catch (err) {
-        const awsType = (err as { awsType?: string })?.awsType || ''
-        if (!awsType.includes('ConditionalCheckFailed')) throw err
+        if (!isConditionalCheckFailed(err)) throw err
         // Someone beat us — fall through to the update path.
         const retry = await this.db.getItem({
           TableName: this.tableName,
@@ -297,7 +297,7 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
       })
     }
     catch (error) {
-      if (options?.ifAbsent && String((error as { awsType?: string }).awsType ?? '').includes('ConditionalCheckFailed'))
+      if (options?.ifAbsent && isConditionalCheckFailed(error))
         throw new PackageVersionExistsError(name, version)
       throw error
     }
@@ -329,8 +329,7 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
         } as any)
       }
       catch (err) {
-        const awsType = (err as { awsType?: string })?.awsType || ''
-        if (!awsType.includes('ConditionalCheckFailed')) throw err
+        if (!isConditionalCheckFailed(err)) throw err
         console.warn(`putVersion: retrying ${name}@${version} after concurrent write`)
         const retry = await this.db.getItem({
           TableName: this.tableName,
@@ -365,7 +364,7 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
     // response boundary. Cap total pages defensively.
     const results: SearchResult[] = []
     let lastKey: Record<string, any> | undefined
-    for (let page = 0; page < 10 && results.length < safeLimit * 4; page++) {
+    for (let page = 0; page < 5 && results.length < safeLimit * 4; page++) {
       const result: { Items: Array<Record<string, any>>, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
         TableName: this.tableName,
         FilterExpression: 'SK = :metadata AND contains(searchText, :query)',
@@ -373,7 +372,6 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
           ':metadata': { S: 'METADATA' },
           ':query': { S: lowerQuery },
         },
-        Limit: 100,
         ExclusiveStartKey: lastKey,
       } as any)
       for (const item of result.Items) {
@@ -591,16 +589,21 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
   }
 
   async setPackagePublisher(name: string, userId: string): Promise<void> {
-    const pkg = await this.getPackage(name)
-    if (!pkg) return
-    if (pkg.publishedBy) return
     const now = new Date().toISOString()
-    await this.db.updateItem({
-      TableName: this.tableName,
-      Key: { PK: { S: `PACKAGE#${name}` }, SK: { S: 'METADATA' } },
-      UpdateExpression: 'SET publishedBy = :uid, updatedAt = :now',
-      ExpressionAttributeValues: { ':uid': { S: userId }, ':now': { S: now } },
-    } as any)
+    try {
+      await this.db.updateItem({
+        TableName: this.tableName,
+        Key: { PK: { S: `PACKAGE#${name}` }, SK: { S: 'METADATA' } },
+        UpdateExpression: 'SET publishedBy = :uid, updatedAt = :now',
+        ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(publishedBy)',
+        ExpressionAttributeValues: { ':uid': { S: userId }, ':now': { S: now } },
+      } as any)
+    }
+    catch (err) {
+      if (isConditionalCheckFailed(err))
+        return
+      throw err
+    }
     await this.putPublisherIndex(userId, name, 'registry', now)
   }
 
@@ -630,59 +633,78 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
       Limit: limit,
     })
 
+    const items = result.Items.map(item => DynamoDBClient.unmarshal(item))
     const summaries: PublisherPackageSummary[] = []
-    for (const item of result.Items) {
-      const data = DynamoDBClient.unmarshal(item)
-      const pkg = await this.getPackage(data.name)
-      const commits = await this.getPackageCommits(data.name, 20)
-      summaries.push({
-        name: data.name,
-        kind: pkg ? 'registry' : 'commit',
-        latestVersion: pkg?.latestVersion,
-        totalDownloads: pkg?.totalDownloads || 0,
-        updatedAt: pkg?.updatedAt || data.updatedAt,
-        commitCount: commits.length,
-        description: pkg?.description,
-      })
+    const batchSize = 10
+    for (let i = 0; i < items.length; i += batchSize) {
+      const batch = items.slice(i, i + batchSize)
+      const resolved = await Promise.all(batch.map(async (data) => {
+        const [metaRes, commits] = await Promise.all([
+          this.db.getItem({
+            TableName: this.tableName,
+            Key: { PK: { S: `PACKAGE#${data.name}` }, SK: { S: 'METADATA' } },
+          }),
+          this.getPackageCommits(data.name, 20),
+        ])
+        const pkg = metaRes.Item ? DynamoDBClient.unmarshal(metaRes.Item) : null
+        return {
+          name: data.name,
+          kind: (pkg ? 'registry' : 'commit') as 'registry' | 'commit',
+          latestVersion: pkg?.latestVersion,
+          totalDownloads: pkg?.totalDownloads || 0,
+          updatedAt: pkg?.updatedAt || data.updatedAt,
+          commitCount: commits.length,
+          description: pkg?.description,
+        }
+      }))
+      summaries.push(...resolved)
     }
     return summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 
   async listAllRegistryPackages(limit = 100): Promise<PublisherPackageSummary[]> {
     const safeLimit = Math.max(1, Math.min(limit, 200))
-    const summaries: PublisherPackageSummary[] = []
+    const matched: Array<Record<string, any>> = []
     let lastKey: Record<string, any> | undefined
 
-    for (let page = 0; page < 20 && summaries.length < safeLimit; page++) {
+    for (let page = 0; page < 5; page++) {
       const result: { Items: Array<Record<string, any>>, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
         TableName: this.tableName,
         FilterExpression: 'SK = :metadata',
         ExpressionAttributeValues: { ':metadata': { S: 'METADATA' } },
-        Limit: 100,
         ExclusiveStartKey: lastKey,
       } as any)
 
       for (const item of result.Items) {
         const data = DynamoDBClient.unmarshal(item)
         if (!data.name || !String(data.PK || '').startsWith('PACKAGE#')) continue
-        const commits = await this.getPackageCommits(data.name, 5)
-        summaries.push({
-          name: data.name,
-          kind: 'registry',
-          latestVersion: data.latestVersion,
-          totalDownloads: data.totalDownloads || 0,
-          updatedAt: data.updatedAt || data.createdAt,
-          commitCount: commits.length,
-          description: data.description,
-        })
+        matched.push(data)
       }
       if (!result.LastEvaluatedKey) break
       lastKey = result.LastEvaluatedKey
     }
 
+    matched.sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''))
+    const top = matched.slice(0, safeLimit)
+    const summaries: PublisherPackageSummary[] = []
+    const batchSize = 10
+    for (let i = 0; i < top.length; i += batchSize) {
+      const batch = top.slice(i, i + batchSize)
+      const resolved = await Promise.all(batch.map(async (data) => {
+        const commits = await this.getPackageCommits(data.name, 5)
+        return {
+          name: data.name,
+          kind: 'registry' as const,
+          latestVersion: data.latestVersion,
+          totalDownloads: data.totalDownloads || 0,
+          updatedAt: data.updatedAt || data.createdAt,
+          commitCount: commits.length,
+          description: data.description,
+        }
+      }))
+      summaries.push(...resolved)
+    }
     return summaries
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, safeLimit)
   }
 
   async updatePublisherPackage(
@@ -699,19 +721,22 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
 
     const now = new Date().toISOString()
     const mergedSettings = updates.settings ? { ...pkg.settings, ...updates.settings } : pkg.settings
+    const nextDescription = updates.description ?? pkg.description ?? ''
+    const nextKeywords = updates.keywords ?? pkg.keywords ?? []
 
     await this.db.updateItem({
       TableName: this.tableName,
       Key: { PK: { S: `PACKAGE#${name}` }, SK: { S: 'METADATA' } },
-      UpdateExpression: 'SET updatedAt = :now, description = :desc, homepage = :home, repository = :repo, license = :lic, keywords = :kw, settings = :settings',
+      UpdateExpression: 'SET updatedAt = :now, description = :desc, homepage = :home, repository = :repo, license = :lic, keywords = :kw, settings = :settings, searchText = :search',
       ExpressionAttributeValues: {
         ':now': { S: now },
-        ':desc': { S: updates.description ?? pkg.description ?? '' },
+        ':desc': { S: nextDescription },
         ':home': { S: updates.homepage ?? pkg.homepage ?? '' },
         ':repo': { S: updates.repository ?? pkg.repository ?? '' },
         ':lic': { S: updates.license ?? pkg.license ?? '' },
-        ':kw': { S: JSON.stringify(updates.keywords ?? pkg.keywords ?? []) },
+        ':kw': DynamoDBClient.marshalValue(nextKeywords),
         ':settings': { S: JSON.stringify(mergedSettings || {}) },
+        ':search': { S: buildSearchText(name, nextDescription, nextKeywords) },
       },
     } as any)
 

@@ -274,7 +274,8 @@ export class InMemoryZigStorage implements ZigPackageStorage {
     }
 
     record.versions[version] = metadata
-    record.latest = version
+    if (!record.latest || isNewerZigVersion(version, record.latest))
+      record.latest = version
     record.updatedAt = new Date().toISOString()
 
     this.packages.set(name, record)
@@ -336,12 +337,49 @@ export class InMemoryZigStorage implements ZigPackageStorage {
   }
 }
 
+/** Compare two Zig versions descending (> 0 means `b` sorts before `a`). */
+function compareZigVersionDesc(a: string, b: string): number {
+  const parse = (v: string) => {
+    const clean = v.replace(/^v/, '')
+    const dashIdx = clean.indexOf('-')
+    const numeric = (dashIdx === -1 ? clean : clean.slice(0, dashIdx)).split('.').map((s) => {
+      const n = Number.parseInt(s, 10)
+      return Number.isNaN(n) ? 0 : n
+    })
+    const prerelease = dashIdx === -1 ? null : clean.slice(dashIdx + 1)
+    return { numeric, prerelease }
+  }
+  const pa = parse(a)
+  const pb = parse(b)
+  const len = Math.max(pa.numeric.length, pb.numeric.length)
+  for (let i = 0; i < len; i++) {
+    const diff = (pb.numeric[i] ?? 0) - (pa.numeric[i] ?? 0)
+    if (diff !== 0) return diff
+  }
+  if (pa.prerelease === null && pb.prerelease !== null) return -1
+  if (pa.prerelease !== null && pb.prerelease === null) return 1
+  if (pa.prerelease !== null && pb.prerelease !== null) {
+    return pa.prerelease < pb.prerelease ? 1 : pa.prerelease > pb.prerelease ? -1 : 0
+  }
+  return 0
+}
+
+function isNewerZigVersion(candidate: string, existing: string): boolean {
+  return compareZigVersionDesc(candidate, existing) < 0
+}
+
+function validateZigTarballKeyParts(name: string, version: string): string {
+  const safeName = name.replaceAll('@', '').replaceAll('/', '-')
+  if (!/^[a-z0-9._-]+$/i.test(safeName) || safeName.includes('..'))
+    throw new Error(`Invalid package name: ${name}`)
+  if (!/^[a-z0-9._+-]+$/i.test(version) || version.includes('..'))
+    throw new Error(`Invalid package version: ${version}`)
+  return `zig-packages/${safeName}/${version}/${safeName}-${version}.tar.gz`
+}
+
 /** Bucket key for a Zig package tarball. */
 function zigTarballKey(name: string, version: string): string {
-  const safeName = name.replaceAll('@', '').replaceAll('/', '-')
-  if (!/^[a-z0-9._\-]+$/i.test(safeName) || safeName.includes('..'))
-    throw new Error(`Invalid package name: ${name}`)
-  return `zig-packages/${safeName}/${version}/${safeName}-${version}.tar.gz`
+  return validateZigTarballKeyParts(name, version)
 }
 
 /**
@@ -379,25 +417,28 @@ export class DynamoDBZigStorage implements ZigPackageStorage {
   }
 
   private s3Key(name: string, version: string): string {
-    const safeName = name.replaceAll('@', '').replaceAll('/', '-')
-    if (!/^[a-zA-Z0-9._\-]+$/.test(safeName) || safeName.includes('..')) {
-      throw new Error(`Invalid package name: ${name}`)
-    }
-    return `zig-packages/${safeName}/${version}/${safeName}-${version}.tar.gz`
+    return validateZigTarballKeyParts(name, version)
   }
 
   async count(): Promise<number> {
-    // Scan for all ZIG_PACKAGE# metadata records (count only)
-    const result = await this.db.scan({
-      TableName: this.tableName,
-      FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
-      ExpressionAttributeValues: {
-        ':prefix': { S: 'ZIG_PACKAGE#' },
-        ':sk': { S: 'METADATA' },
-      },
-      ProjectionExpression: 'PK',
-    })
-    return result.Count || 0
+    let total = 0
+    let lastKey: Record<string, any> | undefined
+    for (let page = 0; page < 10; page++) {
+      const result: { Count?: number, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
+        TableName: this.tableName,
+        FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
+        ExpressionAttributeValues: {
+          ':prefix': { S: 'ZIG_PACKAGE#' },
+          ':sk': { S: 'METADATA' },
+        },
+        ProjectionExpression: 'PK',
+        ExclusiveStartKey: lastKey,
+      } as any)
+      total += result.Count || 0
+      if (!result.LastEvaluatedKey) break
+      lastKey = result.LastEvaluatedKey
+    }
+    return total
   }
 
   async getPackage(name: string, version?: string): Promise<ZigPackageMetadata | null> {
@@ -434,73 +475,85 @@ export class DynamoDBZigStorage implements ZigPackageStorage {
     return result.Items.map((item: any) => {
       const d = this.unmarshal(item)
       return d.version as string
-    }).sort((a: string, b: string) => {
-      const parse = (v: string) => {
-        const dashIdx = v.indexOf('-')
-        const numeric = (dashIdx === -1 ? v : v.slice(0, dashIdx)).split('.').map(s => {
-          const n = Number.parseInt(s, 10)
-          return Number.isNaN(n) ? 0 : n
-        })
-        const prerelease = dashIdx === -1 ? null : v.slice(dashIdx + 1)
-        return { numeric, prerelease }
-      }
-      const pa = parse(a)
-      const pb = parse(b)
-      const len = Math.max(pa.numeric.length, pb.numeric.length)
-      for (let i = 0; i < len; i++) {
-        const diff = (pb.numeric[i] ?? 0) - (pa.numeric[i] ?? 0)
-        if (diff !== 0) return diff
-      }
-      if (pa.prerelease === null && pb.prerelease !== null) return -1
-      if (pa.prerelease !== null && pb.prerelease === null) return 1
-      if (pa.prerelease !== null && pb.prerelease !== null) {
-        return pa.prerelease < pb.prerelease ? 1 : pa.prerelease > pb.prerelease ? -1 : 0
-      }
-      return 0
-    })
+    }).sort(compareZigVersionDesc)
   }
 
   async search(query: string, limit = 20): Promise<ZigPackageRecord[]> {
     const lowerQuery = query.toLowerCase()
-    // Scan METADATA records and filter client-side (no GSI)
-    const result = await this.db.scan({
-      TableName: this.tableName,
-      FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
-      ExpressionAttributeValues: {
-        ':prefix': { S: 'ZIG_PACKAGE#' },
-        ':sk': { S: 'METADATA' },
-      },
-    })
+    const safeLimit = Math.max(1, Math.min(limit, 100))
+    const matchedMeta: Array<Record<string, any>> = []
+    let lastKey: Record<string, any> | undefined
 
-    const matches: ZigPackageRecord[] = []
-    for (const item of result.Items) {
-      const d = this.unmarshal(item)
-      const searchText = [d.name, d.description, ...(d.keywords || [])].filter(Boolean).join(' ').toLowerCase()
-      if (!lowerQuery || searchText.includes(lowerQuery)) {
-        // Fetch versions for each match
-        const versions = await this.listVersions(d.name)
-        const versionMap: Record<string, ZigPackageMetadata> = {}
-        for (const v of versions.slice(0, 10)) {
-          const pkg = await this.getPackage(d.name, v)
-          if (pkg) versionMap[v] = pkg
+    for (let page = 0; page < 5 && matchedMeta.length < safeLimit; page++) {
+      const result: { Items: Array<Record<string, any>>, LastEvaluatedKey?: Record<string, any> } = await this.db.scan({
+        TableName: this.tableName,
+        FilterExpression: 'begins_with(PK, :prefix) AND SK = :sk',
+        ExpressionAttributeValues: {
+          ':prefix': { S: 'ZIG_PACKAGE#' },
+          ':sk': { S: 'METADATA' },
+        },
+        ExclusiveStartKey: lastKey,
+      } as any)
+
+      for (const item of result.Items) {
+        const d = this.unmarshal(item)
+        const searchText = [d.name, d.description, ...(d.keywords || [])].filter(Boolean).join(' ').toLowerCase()
+        if (!lowerQuery || searchText.includes(lowerQuery)) {
+          matchedMeta.push(d)
+          if (matchedMeta.length >= safeLimit) break
         }
-        matches.push({
-          name: d.name,
-          description: d.description,
-          license: d.license,
-          repository: d.repository,
-          homepage: d.homepage,
-          author: d.author,
-          keywords: d.keywords,
-          versions: versionMap,
-          latest: d.latest,
-          createdAt: d.createdAt,
-          updatedAt: d.updatedAt,
-        })
-        if (matches.length >= limit) break
       }
+      if (!result.LastEvaluatedKey) break
+      lastKey = result.LastEvaluatedKey
     }
-    return matches
+
+    // Fetch VERSION# items once per match in parallel instead of 1+10 serial calls.
+    return Promise.all(matchedMeta.map(async (d) => {
+      const versionsRes = await this.db.query({
+        TableName: this.tableName,
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+        ExpressionAttributeValues: {
+          ':pk': { S: `ZIG_PACKAGE#${d.name}` },
+          ':prefix': { S: 'VERSION#' },
+        },
+      })
+      const versionItems = versionsRes.Items
+        .map((item: any) => this.unmarshal(item))
+        .sort((a: any, b: any) => compareZigVersionDesc(String(a.version || ''), String(b.version || '')))
+        .slice(0, 10)
+      const versionMap: Record<string, ZigPackageMetadata> = {}
+      for (const v of versionItems) {
+        if (!v.version) continue
+        versionMap[v.version] = {
+          name: v.name,
+          version: v.version,
+          description: v.description,
+          tarballUrl: v.tarballUrl,
+          hash: v.hash,
+          artifactSha256: v.artifactSha256,
+          publishedAt: v.publishedAt,
+          license: v.license,
+          repository: v.repository,
+          homepage: v.homepage,
+          author: v.author,
+          keywords: v.keywords,
+          malwareScan: v.malwareScan,
+        }
+      }
+      return {
+        name: d.name,
+        description: d.description,
+        license: d.license,
+        repository: d.repository,
+        homepage: d.homepage,
+        author: d.author,
+        keywords: d.keywords,
+        versions: versionMap,
+        latest: d.latest,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      }
+    }))
   }
 
   async publish(metadata: ZigPackageMetadata, tarball: ArrayBuffer): Promise<void> {
@@ -514,54 +567,62 @@ export class DynamoDBZigStorage implements ZigPackageStorage {
 
     const tarballUrl = metadata.tarballUrl || `${this.baseUrl}/zig/packages/${encodeURIComponent(name)}/${version}/tarball`
 
-    // Store version record
-    await this.db.putItem({
+    // Read existing metadata so publishing an older branch never downgrades
+    // `latest` or clobbers `createdAt`.
+    const existingMetaRes = await this.db.getItem({
       TableName: this.tableName,
-      Item: this.marshal({
-        PK: `ZIG_PACKAGE#${name}`,
-        SK: `VERSION#${version}`,
-        name, version, tarballUrl,
-        hash: metadata.hash,
-        artifactSha256: metadata.artifactSha256,
-        description: metadata.description || '',
-        license: metadata.license || '',
-        repository: metadata.repository || '',
-        homepage: metadata.homepage || '',
-        author: metadata.author || '',
-        keywords: metadata.keywords || [],
-        publishedAt: metadata.publishedAt || now,
-        malwareScan: metadata.malwareScan,
-      }),
+      Key: { PK: { S: `ZIG_PACKAGE#${name}` }, SK: { S: 'METADATA' } },
     })
+    const existingMeta = existingMetaRes.Item ? this.unmarshal(existingMetaRes.Item) : null
+    const nextLatest = existingMeta?.latest && !isNewerZigVersion(version, existingMeta.latest)
+      ? existingMeta.latest
+      : version
 
-    // Upsert metadata record
-    await this.db.putItem({
-      TableName: this.tableName,
-      Item: this.marshal({
-        PK: `ZIG_PACKAGE#${name}`,
-        SK: 'METADATA',
-        name,
-        latest: version,
-        description: metadata.description || '',
-        license: metadata.license || '',
-        repository: metadata.repository || '',
-        homepage: metadata.homepage || '',
-        author: metadata.author || '',
-        keywords: metadata.keywords || [],
-        createdAt: now,
-        updatedAt: now,
+    await Promise.all([
+      this.db.putItem({
+        TableName: this.tableName,
+        Item: this.marshal({
+          PK: `ZIG_PACKAGE#${name}`,
+          SK: `VERSION#${version}`,
+          name, version, tarballUrl,
+          hash: metadata.hash,
+          artifactSha256: metadata.artifactSha256,
+          description: metadata.description || '',
+          license: metadata.license || '',
+          repository: metadata.repository || '',
+          homepage: metadata.homepage || '',
+          author: metadata.author || '',
+          keywords: metadata.keywords || [],
+          publishedAt: metadata.publishedAt || now,
+          malwareScan: metadata.malwareScan,
+        }),
       }),
-    })
-
-    // Hash index
-    await this.db.putItem({
-      TableName: this.tableName,
-      Item: this.marshal({
-        PK: `ZIG_HASH#${metadata.hash}`,
-        SK: 'ZIG_HASH',
-        name, version, tarballUrl,
+      this.db.putItem({
+        TableName: this.tableName,
+        Item: this.marshal({
+          PK: `ZIG_PACKAGE#${name}`,
+          SK: 'METADATA',
+          name,
+          latest: nextLatest,
+          description: metadata.description || existingMeta?.description || '',
+          license: metadata.license || existingMeta?.license || '',
+          repository: metadata.repository || existingMeta?.repository || '',
+          homepage: metadata.homepage || existingMeta?.homepage || '',
+          author: metadata.author || existingMeta?.author || '',
+          keywords: metadata.keywords || existingMeta?.keywords || [],
+          createdAt: existingMeta?.createdAt || now,
+          updatedAt: now,
+        }),
       }),
-    })
+      this.db.putItem({
+        TableName: this.tableName,
+        Item: this.marshal({
+          PK: `ZIG_HASH#${metadata.hash}`,
+          SK: 'ZIG_HASH',
+          name, version, tarballUrl,
+        }),
+      }),
+    ])
   }
 
   async exists(name: string, version: string): Promise<boolean> {
