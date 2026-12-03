@@ -165,8 +165,14 @@ pub fn build(b: *std.Build) void {
 
     // zig-config: import source directly to avoid cross-compilation issues
     // with the dependency's build.zig (which has .link_libc = true)
+    const zig_config_path = resolveDependencyPath(
+        b,
+        "zig-config",
+        "src/zig-config.zig",
+        "../../../zig-config/src/zig-config.zig",
+    );
     const zig_config_mod = b.createModule(.{
-        .root_source_file = b.path("../../pantry/zig-config/src/zig-config.zig"),
+        .root_source_file = b.path(zig_config_path),
     });
 
     // Resolve zig-cli path
@@ -224,6 +230,8 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "version", .module = version_mod },
             },
             .strip = strip,
+            .unwind_tables = if (strip and target.result.os.tag != .windows) .none else null,
+            .omit_frame_pointer = if (strip and target.result.os.tag != .windows) true else null,
             .single_threaded = single_threaded,
         }),
     });
@@ -851,6 +859,8 @@ pub fn build(b: *std.Build) void {
                 // Strip the distributed binaries: cuts process startup ~5x
                 // (≈26ms → ≈5ms), which every `cd` pays via `shell:lookup`.
                 .strip = true,
+                .unwind_tables = if (t.os_tag.? != .windows) .none else null,
+                .omit_frame_pointer = if (t.os_tag.? != .windows) true else null,
                 .link_libc = true,
                 .imports = &.{
                     .{ .name = "lib", .module = cross_lib_mod },
