@@ -663,9 +663,11 @@ export async function selectVersionsForBuild(pkg: BuildablePackage, maxVersions:
     ? selectRecentVersions(candidates, effectiveMax)
     : selectImportantVersions(candidates, effectiveMax)
 
-  // For ziglang.org, build ALL versions >= 0.14.1 + latest dev from ziglang.org index.
+  // For ziglang.org, build ALL current versions >= 0.14.1 + latest dev from ziglang.org index.
+  // Use currentVersions (not raw pkg.versions) so superseded revision bases like 0.17.1
+  // are never re-introduced alongside their current revision (0.17.1.1).
   if (pkg.domain === 'ziglang.org') {
-    versions = pkg.versions.filter(v => {
+    versions = currentVersions.filter(v => {
       if (v === '999.999.999' || v === '0.0.0') return false
       if (isVersionSkipped(pkg.domain, v)) return false
       // Skip versions < 0.14.1 (different platform naming in URLs).

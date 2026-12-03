@@ -660,6 +660,16 @@ describe('build-metadata spellings', () => {
     const pkg = { domain: 'ziglang.org', name: 'zig', versions: ['0.18.0-dev.367+187d0bf9e', '0.15.1'], latestVersion: '0.15.1', pantryYamlPath: '', hasDistributable: true, hasBuildScript: true, needsProps: false, hasProps: false, depDomains: [], isApp: false, isDownloadRecipe: false }
     expect(await selectVersionsForBuild(pkg, 10)).toContain('0.18.0-dev.368_aaaaaaaaa')
   })
+
+  test('excludes superseded Zig revision bases so publish selection keeps only the current revision', async () => {
+    globalThis.fetch = (async () => Response.json({ master: { version: '0.18.0-dev.367+187d0bf9e' } })) as unknown as typeof fetch
+    delete process.env.ZIG_EXTRA_VERSIONS
+    const pkg = { domain: 'ziglang.org', name: 'zig', versions: ['0.18.0-dev.367+187d0bf9e', '0.17.1.1', '0.17.1', '0.17.0'], latestVersion: '0.18.0-dev.367+187d0bf9e', pantryYamlPath: '', hasDistributable: true, hasBuildScript: true, needsProps: false, hasProps: false, depDomains: [], isApp: false, isDownloadRecipe: false }
+    const versions = await selectVersionsForBuild(pkg, 2, 'darwin-arm64')
+    expect(versions).toContain('0.17.1.1')
+    expect(versions).not.toContain('0.17.1')
+    expect(versions).toContain('0.17.0')
+  })
 })
 
 test('a package that throws around its build fails alone, and the batch goes on', async () => {
