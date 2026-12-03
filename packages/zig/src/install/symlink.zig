@@ -565,20 +565,43 @@ fn appendSingleQuoted(out: *std.ArrayList(u8), allocator: std.mem.Allocator, val
     try out.append(allocator, '\'');
 }
 
+fn hasDoubleQuoteMeta(s: []const u8) bool {
+    for (s) |c| {
+        switch (c) {
+            '"', '$', '`', '\\', '\n', '\r' => return true,
+            else => {},
+        }
+    }
+    return false;
+}
+
 fn shimScriptWithArguments(allocator: std.mem.Allocator, prefix: []const u8, target: []const u8, arguments: []const []const u8) ![]u8 {
     var out = try std.ArrayList(u8).initCapacity(allocator, 128 + target.len);
     errdefer out.deinit(allocator);
+    const needs_single_quote = hasDoubleQuoteMeta(target);
     if (std.fs.path.isAbsolute(target)) {
         try out.appendSlice(allocator, "#!/bin/sh\nexec ");
         try out.appendSlice(allocator, prefix);
-        try appendSingleQuoted(&out, allocator, target);
+        if (needs_single_quote) {
+            try appendSingleQuoted(&out, allocator, target);
+        } else {
+            try out.append(allocator, '"');
+            try out.appendSlice(allocator, target);
+            try out.append(allocator, '"');
+        }
     } else {
         try out.appendSlice(allocator, "#!/bin/sh\n");
         try out.appendSlice(allocator, shim_locate_self);
         try out.appendSlice(allocator, "exec ");
         try out.appendSlice(allocator, prefix);
-        try out.appendSlice(allocator, "\"$d\"/");
-        try appendSingleQuoted(&out, allocator, target);
+        if (needs_single_quote) {
+            try out.appendSlice(allocator, "\"$d\"/");
+            try appendSingleQuoted(&out, allocator, target);
+        } else {
+            try out.appendSlice(allocator, "\"$d/");
+            try out.appendSlice(allocator, target);
+            try out.append(allocator, '"');
+        }
     }
     for (arguments) |argument| {
         try out.append(allocator, ' ');

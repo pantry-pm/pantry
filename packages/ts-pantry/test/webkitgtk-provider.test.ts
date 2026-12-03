@@ -60,9 +60,15 @@ describe('the provider only claims a closure the catalog can satisfy', () => {
 
   it('turns off every feature whose provider the catalog lacks', () => {
     // Each has a find_package ... FATAL_ERROR in OptionsGTK.cmake and no
-    // provider here: Enchant, libhyphen, libmanette, libdrm/GBM.
-    for (const flag of ['-DENABLE_SPELLCHECK=OFF', '-DUSE_LIBHYPHEN=OFF', '-DENABLE_GAMEPAD=OFF', '-DUSE_LIBDRM=OFF', '-DUSE_GBM=OFF'])
+    // provider here: Enchant, libhyphen, libmanette. libdrm and GBM stay on
+    // because 2.54's GTK3 backing store requires DMABufBuffer::createEGLImage
+    // (provided by dri.freedesktop.org and mesa3d.org).
+    for (const flag of ['-DENABLE_SPELLCHECK=OFF', '-DUSE_LIBHYPHEN=OFF', '-DENABLE_GAMEPAD=OFF'])
       expect(cmakeArgs).toContain(flag)
+    for (const flag of ['-DUSE_LIBDRM=ON', '-DUSE_GBM=ON'])
+      expect(cmakeArgs).toContain(flag)
+    expect((webkitgtk.dependencies as any)['dri.freedesktop.org']).toBeDefined()
+    expect((webkitgtk.dependencies as any)['mesa3d.org']).toBeDefined()
   })
 
   it('requires libsoup3, which is what the 4.1 API is', () => {

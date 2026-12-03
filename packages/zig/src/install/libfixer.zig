@@ -919,8 +919,8 @@ test "library normalization still adds a required global path and executes its r
     try std.testing.expect(compiled.term == .exited and compiled.term.exited == 0);
     const before_run = try io_helper.childRun(a, &.{ "env", "-u", "DYLD_LIBRARY_PATH", "-u", "DYLD_FALLBACK_LIBRARY_PATH", binary });
     try std.testing.expect(before_run.term != .exited or before_run.term.exited != 0);
-    try addRpathEntriesWithGlobal(a, binary, package, global);
-    try addRpathEntriesWithGlobal(a, binary, package, global);
+    _ = try addRpathEntriesWithGlobal(a, binary, package, global);
+    _ = try addRpathEntriesWithGlobal(a, binary, package, global);
     const commands = try io_helper.childRun(a, &.{ "otool", "-l", binary });
     try std.testing.expect(hasRpathInEveryArchitecture(commands.stdout, global));
     try std.testing.expect(!hasRpathInEveryArchitecture(commands.stdout, "@loader_path/../lib"));

@@ -443,7 +443,7 @@ jobs:
         uses: ./packages/action
         with:
           install: 'false'
-          version: 0.11.179
+          version: 0.11.234
           packages: bun.sh@1.4.2 git-scm.org@2.53.0 openssh.com@10.2.0
       - name: Exercise executable wrappers and native compression libraries
         run: |

@@ -9,7 +9,7 @@ import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadRelea
 import { deliverReleaseToAppStore } from './release-app-store'
 import { deliverReleaseToGooglePlay, prepareNativeRelease, publishDesktopArtifactToPantryRegistry, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
 import { setupAppleSigning } from './apple-signing'
-import { createReleaseManifest, hashFile, writeReleaseManifest } from './release-manifest'
+import { createReleaseManifest, hashFile as hashReleaseFile, writeReleaseManifest } from './release-manifest'
 import type { ReleaseClient } from './release-draft'
 import { findReleaseForTag, settleCreatedDraft } from './release-draft'
 import { mirrorReleaseToS3 } from './release-s3'
@@ -1838,7 +1838,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     const algorithm = inputs.releaseChecksums === 'true' ? 'sha256' : inputs.releaseChecksums
     try {
       const lines = files.map((file) => {
-        const digest = hashFile(file, algorithm)
+        const digest = hashReleaseFile(file, algorithm)
         if (algorithm.toLowerCase() === 'sha256')
           precomputedSha256.set(file, digest)
         return `${digest}  ${path.basename(file)}`

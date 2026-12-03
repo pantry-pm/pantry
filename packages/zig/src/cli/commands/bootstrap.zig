@@ -185,7 +185,7 @@ fn installBun(allocator: std.mem.Allocator, install_path: []const u8, verbose: b
     {
         const script_file = io_helper.cwd().createFile(io_helper.io, script_path, .{
             .exclusive = true,
-            .permissions = io_helper.File.Permissions.fromMode(0o600),
+            .permissions = if (@import("builtin").os.tag == .windows) .default_file else io_helper.File.Permissions.fromMode(0o600),
         }) catch return error.BunInstallFailed;
         io_helper.writeAllToFile(script_file, install_script) catch {
             script_file.close(io_helper.io);
