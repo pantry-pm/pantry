@@ -66,25 +66,124 @@ detect_platform() {
   echo "${os}-${arch}"
 }
 
-# Resolve version tag
+# Hardened curl wrapper: enforce HTTPS >= TLS 1.2, timeouts, and retries.
+curl_secure() {
+  curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 --retry 3 --retry-delay 2 "$@"
+}
+
+# Compute SHA-256 hex digest of `$1` using the first available tool.
+sha256_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else
+    return 1
+  fi
+}
+
+# Validate a Pantry semver tag or version string (rejects traversal/injection).
+validate_version() {
+  case "$1" in
+    *[!0-9A-Za-z._+-]*)
+      error "Invalid PANTRY_VERSION: $1"
+      ;;
+  esac
+  if ! printf '%s\n' "$1" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+    error "Invalid PANTRY_VERSION: $1"
+  fi
+}
+
+# Verify `$1` against the release checksums.txt when published (fail closed if present).
+verify_checksum() {
+  local archive_path="$1"
+  local zip_name="$2"
+  local checksums_url="$3"
+  local checksums_file="${TMP_DIR}/checksums.txt"
+  local http_code expected actual
+
+  http_code=$(curl --proto '=https' --tlsv1.2 -sSL --connect-timeout 15 --max-time 30 --retry 2 --retry-delay 1 \
+    -o "$checksums_file" -w '%{http_code}' "$checksums_url" || true)
+
+  if [ "$http_code" = "404" ]; then
+    rm -f "$checksums_file"
+    return 0
+  fi
+
+  if [ "$http_code" != "200" ] || [ ! -s "$checksums_file" ]; then
+    error "Failed to fetch release checksums.txt (HTTP ${http_code:-000})"
+  fi
+
+  expected=$(awk -v target="$zip_name" '{
+    f = $2
+    sub(/^\*/, "", f)
+    sub(/^\.\//, "", f)
+    if (f == target && length($1) == 64 && $1 ~ /^[0-9a-fA-F]+$/) {
+      print tolower($1)
+      exit
+    }
+  }' "$checksums_file")
+
+  if [ -z "$expected" ]; then
+    error "Checksum entry for ${zip_name} not found in checksums.txt"
+  fi
+
+  actual=$(sha256_file "$archive_path" | tr '[:upper:]' '[:lower:]') \
+    || error "Cannot verify SHA-256 checksum: install sha256sum, shasum, or openssl"
+
+  if [ "$actual" != "$expected" ]; then
+    error "Checksum mismatch for ${zip_name}: expected ${expected}, got ${actual}"
+  fi
+
+  info "Verified SHA-256 checksum"
+}
+
+# Resolve version tag via GitHub's /releases/latest redirect (avoids 60/hr API rate limit and SIGPIPE).
 resolve_version() {
   if [ "$PANTRY_VERSION" = "latest" ]; then
-    local tag
-    tag=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-      | grep '"tag_name"' | head -1 | sed 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
-    [ -z "$tag" ] && error "Failed to fetch latest version"
-    echo "$tag"
+    local final_url tag
+    final_url=$(curl_secure -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest") \
+      || error "Failed to fetch latest version"
+    tag="${final_url##*/}"
+    tag="${tag%%\?*}"
+    tag="${tag%%#*}"
+    if [ -z "$tag" ] || [ "$tag" = "latest" ] || [ "$tag" = "releases" ]; then
+      error "Failed to resolve latest release tag"
+    fi
+    validate_version "$tag"
+    echo "v${tag#v}"
   else
+    validate_version "$PANTRY_VERSION"
     echo "v${PANTRY_VERSION#v}"
   fi
 }
 
 TMP_DIR=""
-cleanup() { [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR"; }
+TMP_BIN=""
+cleanup() {
+  [ -n "$TMP_BIN" ] && rm -f "$TMP_BIN"
+  [ -n "$TMP_DIR" ] && rm -rf "$TMP_DIR"
+}
 trap cleanup EXIT
 
+install_atomic() {
+  local src="$1"
+  local dst="$2"
+  local dir base tmp
+  dir=$(dirname "$dst")
+  base=$(basename "$dst")
+  tmp=$(mktemp "${dir}/.${base}.tmp.XXXXXX")
+  TMP_BIN="$tmp"
+  cp "$src" "$tmp"
+  chmod +x "$tmp"
+  mv -f "$tmp" "$dst"
+  TMP_BIN=""
+}
+
 main() {
-  local platform version zip_name url
+  local platform version zip_name url checksums_url
 
   platform=$(detect_platform)
   info "Detected platform: ${platform}"
@@ -94,12 +193,16 @@ main() {
 
   zip_name="pantry-${platform}.zip"
   url="https://github.com/${REPO}/releases/download/${version}/${zip_name}"
+  checksums_url="https://github.com/${REPO}/releases/download/${version}/checksums.txt"
 
   TMP_DIR=$(mktemp -d)
 
   # Download
-  curl -fsSL -o "${TMP_DIR}/${zip_name}" "$url" \
+  curl_secure -fsSL -o "${TMP_DIR}/${zip_name}" "$url" \
     || error "Download failed. Check https://github.com/${REPO}/releases for available builds."
+
+  # Verify SHA-256 checksum when the release publishes checksums.txt
+  verify_checksum "${TMP_DIR}/${zip_name}" "$zip_name" "$checksums_url"
 
   # Extract. A fresh server image often has no unzip (Ubuntu's cloud images
   # do not), and asking for an apt install before the package manager exists
@@ -107,19 +210,25 @@ main() {
   extract_zip "${TMP_DIR}/${zip_name}" "${TMP_DIR}" \
     || error "Extraction failed: install unzip, or python3, bsdtar or busybox"
 
-  # Install
+  # Install atomically inside PANTRY_INSTALL_DIR to avoid ETXTBSY on Linux and
+  # Apple Silicon code-signature invalidation when replacing a running binary.
   mkdir -p "$PANTRY_INSTALL_DIR"
+  local is_windows=false
   local bin_name="pantry"
-  [ "$platform" = "windows-x64" ] && bin_name="pantry.exe"
-  cp "${TMP_DIR}/${bin_name}" "${PANTRY_INSTALL_DIR}/${bin_name}"
-  chmod +x "${PANTRY_INSTALL_DIR}/${bin_name}"
+  case "$platform" in
+    windows-*)
+      is_windows=true
+      bin_name="pantry.exe"
+      ;;
+  esac
+  install_atomic "${TMP_DIR}/${bin_name}" "${PANTRY_INSTALL_DIR}/${bin_name}"
 
   # Install package-executor aliases next to pantry so `panx` works anywhere
   # the main CLI is available. Windows environments use copies because native
   # symlink creation is not consistently available without elevated access.
-  if [ "$platform" = "windows-x64" ]; then
-    cp "${PANTRY_INSTALL_DIR}/${bin_name}" "${PANTRY_INSTALL_DIR}/panx.exe"
-    cp "${PANTRY_INSTALL_DIR}/${bin_name}" "${PANTRY_INSTALL_DIR}/pnx.exe"
+  if [ "$is_windows" = true ]; then
+    install_atomic "${PANTRY_INSTALL_DIR}/${bin_name}" "${PANTRY_INSTALL_DIR}/panx.exe"
+    install_atomic "${PANTRY_INSTALL_DIR}/${bin_name}" "${PANTRY_INSTALL_DIR}/pnx.exe"
   else
     ln -sfn "pantry" "${PANTRY_INSTALL_DIR}/panx"
     ln -sfn "pantry" "${PANTRY_INSTALL_DIR}/pnx"
@@ -145,21 +254,26 @@ main() {
     shell_name=$(basename "${SHELL:-/bin/bash}")
     case "$shell_name" in
       zsh)  rc_file="$HOME/.zshrc" ;;
-      bash) rc_file="$HOME/.bashrc" ;;
+      bash)
+        if [ "$(uname -s)" = "Darwin" ] && { [ -f "$HOME/.bash_profile" ] || [ ! -f "$HOME/.bashrc" ]; }; then
+          rc_file="$HOME/.bash_profile"
+        else
+          rc_file="$HOME/.bashrc"
+        fi
+        ;;
       fish) rc_file="$HOME/.config/fish/config.fish" ;;
       *)    rc_file="$HOME/.profile" ;;
     esac
 
-    # Add to PATH in shell rc
+    # Add to PATH in shell rc (create parent dir if missing, e.g. ~/.config/fish)
+    mkdir -p "$(dirname "$rc_file")"
     if [ "$shell_name" = "fish" ]; then
-      if ! grep -q "PANTRY_INSTALL_DIR\|${PANTRY_INSTALL_DIR}" "$rc_file" 2>/dev/null; then
-        echo "" >> "$rc_file"
-        echo "fish_add_path ${PANTRY_INSTALL_DIR}" >> "$rc_file"
+      if [ ! -f "$rc_file" ] || { ! grep -Fq "$PANTRY_INSTALL_DIR" "$rc_file" && ! grep -Fq "PANTRY_INSTALL_DIR" "$rc_file"; }; then
+        printf '\nfish_add_path "%s"\n' "$PANTRY_INSTALL_DIR" >> "$rc_file"
       fi
     else
-      if ! grep -q "PANTRY_INSTALL_DIR\|${PANTRY_INSTALL_DIR}" "$rc_file" 2>/dev/null; then
-        echo "" >> "$rc_file"
-        echo "export PATH=\"${PANTRY_INSTALL_DIR}:\$PATH\"" >> "$rc_file"
+      if [ ! -f "$rc_file" ] || { ! grep -Fq "$PANTRY_INSTALL_DIR" "$rc_file" && ! grep -Fq "PANTRY_INSTALL_DIR" "$rc_file"; }; then
+        printf '\nexport PATH="%s:$PATH"\n' "$PANTRY_INSTALL_DIR" >> "$rc_file"
       fi
     fi
 
