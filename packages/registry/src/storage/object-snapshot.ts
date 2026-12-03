@@ -42,21 +42,26 @@ export class ObjectSnapshot {
   }
 
   /** Leading-edge save timer so continuous traffic cannot starve persistence. */
-  scheduleSave(): void {
+  scheduleSave(delayMs = 1000): void {
     this.dirty = true
     if (this.saveTimeout)
       return
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null
-      this.save().catch(err => console.error(`ObjectSnapshot save failed (${this.key}):`, (err as Error).message))
-    }, 1000)
+      this.save().catch((err) => {
+        console.error(`ObjectSnapshot save failed (${this.key}):`, (err as Error).message)
+        if (this.dirty && !this.saveTimeout)
+          this.scheduleSave(Math.min(delayMs * 2, 30_000))
+      })
+    }, delayMs)
   }
 
   private async save(): Promise<void> {
     if (!this.hydrated)
       throw new Error(`Snapshot not hydrated: ${this.key}`)
     // Serialize saves so a slow upload can't be overtaken by a newer one.
-    while (this.savePromise) await this.savePromise
+    // Swallow a prior background rejection here so flush() retries dirty state.
+    while (this.savePromise) await this.savePromise.catch(() => {})
     if (!this.dirty) return
     this.dirty = false
     const upload = this.s3.putObject({

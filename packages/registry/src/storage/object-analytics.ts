@@ -52,7 +52,7 @@ export class ObjectAnalytics extends InMemoryAnalytics {
   }
 
   // Persist after tracking mutations, coalesced because analytics writes are frequent.
-  protected onMutate(): void {
+  protected onMutate(delayMs = 5000): void {
     this.dirty = true
     // Schedule once instead of cancelling and allocating a new timer for every
     // download. This also guarantees a flush under continuous traffic, whereas
@@ -61,14 +61,18 @@ export class ObjectAnalytics extends InMemoryAnalytics {
       return
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null
-      this.save().catch(err => console.error('ObjectAnalytics save failed:', (err as Error).message))
-    }, 5000)
+      this.save().catch((err) => {
+        console.error('ObjectAnalytics save failed:', (err as Error).message)
+        if (this.dirty && !this.saveTimeout)
+          this.onMutate(Math.min(delayMs * 2, 60_000))
+      })
+    }, delayMs)
   }
 
   private async save(): Promise<void> {
     if (!this.hydrated)
       throw new Error(`Snapshot not hydrated: ${this.key}`)
-    while (this.savePromise) await this.savePromise
+    while (this.savePromise) await this.savePromise.catch(() => {})
     if (!this.dirty) return
     this.savePromise = this.doSave()
     try {

@@ -52,21 +52,25 @@ export class ObjectMetadataStorage extends InMemoryMetadataStorage {
   }
 
   // Leading-edge flush timer: sustained traffic must never starve persistence.
-  protected onMutate(): void {
+  protected onMutate(delayMs = 1000): void {
     this.dirty = true
     if (this.saveTimeout)
       return
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null
-      this.save().catch(err => console.error('ObjectMetadataStorage save failed:', (err as Error).message))
-    }, 1000)
+      this.save().catch((err) => {
+        console.error('ObjectMetadataStorage save failed:', (err as Error).message)
+        if (this.dirty && !this.saveTimeout)
+          this.onMutate(Math.min(delayMs * 2, 30_000))
+      })
+    }, delayMs)
   }
 
   private async save(): Promise<void> {
     if (!this.hydrated)
       throw new Error(`Snapshot not hydrated: ${this.key}`)
     // Serialize saves so a slow upload can't be overtaken by a newer one.
-    while (this.savePromise) await this.savePromise
+    while (this.savePromise) await this.savePromise.catch(() => {})
     if (!this.dirty) return
     this.savePromise = this._doSave()
     try {

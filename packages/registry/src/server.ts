@@ -1529,21 +1529,24 @@ export function createHandler(
 
             if (matchKey) {
               // An alias can resolve to a package other than the one named, so
-              // check the package the key actually belongs to as well.
+              // check the package the key actually belongs to as well. Fail
+              // closed if metadata lookup fails or no owning record exists.
               const [, fullSha = '', dir = ''] = matchKey.split('/')
-              const owner = (await registry.metadata.getCommitPackages(fullSha).catch(() => []))
-                .find((p) => {
-                  try {
-                    return sanitizePackageName(p.name) === dir
-                  }
-                  catch {
-                    return false
-                  }
-                })
-              const ownerExposure = owner ? await packageExposure(req, registry, owner.name) : 'public'
-              if (!owner || !deniesContents(ownerExposure)) {
-                if (ownerExposure === 'private') resolvedExposure = 'private'
-                tarball = await registry.tarball.download(matchKey)
+              const commitPackages = await registry.metadata.getCommitPackages(fullSha)
+              const owner = commitPackages.find((p) => {
+                try {
+                  return sanitizePackageName(p.name) === dir
+                }
+                catch {
+                  return false
+                }
+              })
+              if (owner) {
+                const ownerExposure = await packageExposure(req, registry, owner.name)
+                if (!deniesContents(ownerExposure)) {
+                  if (ownerExposure === 'private') resolvedExposure = 'private'
+                  tarball = await registry.tarball.download(matchKey)
+                }
               }
             }
           }
@@ -6044,6 +6047,27 @@ function isAllowedBulkTarballUrl(value: string): boolean {
 
 const BULK_TARBALL_MAX_BYTES = 50 * 1024 * 1024
 const BULK_STREAM_MAX_TOTAL_BYTES = 512 * 1024 * 1024
+const BULK_MAX_CONCURRENT_STREAMS = 16
+const BULK_MAX_PER_IP_STREAMS = 4
+let _bulkActiveStreams = 0
+const _bulkPerIpStreams = new Map<string, number>()
+
+function isTrustedStorageRedirect(location: string): boolean {
+  try {
+    const url = new URL(location)
+    if (url.protocol !== 'https:') return false
+    const bucketHost = storageBucketHost()
+    if (bucketHost && url.hostname === bucketHost) return true
+    return url.hostname === 'pantry-registry.s3.amazonaws.com'
+      || url.hostname === 'pantry-registry.s3.us-east-1.amazonaws.com'
+      || url.hostname.endsWith('.your-objectstorage.com')
+      || url.hostname.endsWith('.backblazeb2.com')
+      || isAllowedBulkTarballUrl(location)
+  }
+  catch {
+    return false
+  }
+}
 
 function internalBulkTarballUrl(value: string, internalBaseUrl: string): { url: string, internal: boolean } {
   const url = new URL(value)
@@ -6084,11 +6108,23 @@ async function fetchRegistryTarballBytes(
     if (target.internal && clientKey !== 'unknown') {
       headers['X-Forwarded-For'] = clientKey
     }
-    const res = await fetch(target.url, {
+    let res = await fetch(target.url, {
       headers,
       redirect: 'manual',
       signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
     })
+    // Internal /binaries/* requests return 302 to a presigned S3/CDN URL in
+    // production; validate the redirect host and follow that single hop.
+    if (target.internal && (res.status === 301 || res.status === 302 || res.status === 307 || res.status === 308)) {
+      const location = res.headers.get('location')
+      await res.body?.cancel().catch(() => {})
+      if (!location || !isTrustedStorageRedirect(location)) return null
+      res = await fetch(location, {
+        headers: { Accept: 'application/octet-stream' },
+        redirect: 'manual',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      })
+    }
     if (!res.ok) {
       await res.body?.cancel().catch(() => {})
       return null
@@ -6193,6 +6229,25 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
       )
     }
 
+    const activeForIp = _bulkPerIpStreams.get(clientKey) ?? 0
+    if (_bulkActiveStreams >= BULK_MAX_CONCURRENT_STREAMS || activeForIp >= BULK_MAX_PER_IP_STREAMS) {
+      return Response.json(
+        { error: 'Too many concurrent bulk download streams' },
+        { status: _bulkActiveStreams >= BULK_MAX_CONCURRENT_STREAMS ? 503 : 429, headers: { ...corsHeaders, 'Retry-After': '10' } },
+      )
+    }
+    _bulkActiveStreams++
+    _bulkPerIpStreams.set(clientKey, activeForIp + 1)
+    let releasedBulkSlot = false
+    const releaseBulkSlot = () => {
+      if (releasedBulkSlot) return
+      releasedBulkSlot = true
+      _bulkActiveStreams = Math.max(0, _bulkActiveStreams - 1)
+      const remaining = (_bulkPerIpStreams.get(clientKey) ?? 1) - 1
+      if (remaining <= 0) _bulkPerIpStreams.delete(clientKey)
+      else _bulkPerIpStreams.set(clientKey, remaining)
+    }
+
     const abortController = new AbortController()
     let totalStreamedBytes = 0
 
@@ -6217,6 +6272,11 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
               const pkg = packages[index]!
               const bytes = await fetchRegistryTarballBytes(pkg, internalBaseUrl, clientKey, abortController.signal)
               if (!bytes || bytes.byteLength === 0 || abortController.signal.aborted) continue
+              // Charge actual proxied bytes to the client's egress rate limit.
+              if (!_binaryRateLimiter!.check(clientKey, bytes.byteLength).allowed) {
+                abortController.abort()
+                break
+              }
               if (totalStreamedBytes + bytes.byteLength > BULK_STREAM_MAX_TOTAL_BYTES) continue
               totalStreamedBytes += bytes.byteLength
               const file = `packages/${index}.tgz`
@@ -6232,7 +6292,11 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
             }
           }))
 
-          if (abortController.signal.aborted) return
+          if (abortController.signal.aborted) {
+            try { controller.close() }
+            catch { /* already closed */ }
+            return
+          }
           const manifestBytes = TEXT_ENCODER.encode(JSON.stringify({ packages: manifest }))
           appendTarEntry(controller, 'manifest.json', manifestBytes)
           controller.enqueue(new Uint8Array(TAR_BLOCK_SIZE * 2))
@@ -6242,9 +6306,13 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
           if (!abortController.signal.aborted)
             controller.error(error)
         }
+        finally {
+          releaseBulkSlot()
+        }
       },
       cancel() {
         abortController.abort()
+        releaseBulkSlot()
       },
     })
 

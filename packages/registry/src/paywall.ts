@@ -647,7 +647,7 @@ export async function handleStripeWebhook(
       const change = subscriptionChangeFrom(event.data.object)
       if (change) {
         const applied: SubscriptionChange = event.type === 'customer.subscription.deleted'
-          ? { ...change, status: 'canceled' }
+          ? { ...change, status: 'canceled', currentPeriodEnd: undefined }
           : change
         await onSubscription(applied)
         return { processed: true, subscription: `${applied.email}:${applied.tier}:${applied.status}` }

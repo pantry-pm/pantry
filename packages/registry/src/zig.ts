@@ -730,6 +730,7 @@ export class ObjectZigStorage extends InMemoryZigStorage {
 
   /** Flush any pending save immediately (e.g. before shutdown). */
   async flush(): Promise<void> {
+    await this.loaded
     await this.snapshot.flush()
   }
 

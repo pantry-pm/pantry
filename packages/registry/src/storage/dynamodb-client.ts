@@ -243,7 +243,31 @@ export class DynamoDBClient {
     Items: Array<Record<string, AttributeValue>>
     Count: number
   }> {
-    return this.request('Query', params)
+    const allItems: Array<Record<string, AttributeValue>> = []
+    let lastKey: Record<string, AttributeValue> | undefined
+    const maxPages = 20
+
+    for (let page = 0; page < maxPages; page++) {
+      const remaining = params.Limit !== undefined ? params.Limit - allItems.length : undefined
+      if (remaining !== undefined && remaining <= 0) break
+
+      const response = await this.request<{
+        Items?: Array<Record<string, AttributeValue>>
+        LastEvaluatedKey?: Record<string, AttributeValue>
+      }>('Query', {
+        ...params,
+        ...(remaining !== undefined ? { Limit: remaining } : {}),
+        ...(lastKey ? { ExclusiveStartKey: lastKey } : {}),
+      })
+
+      if (response.Items) {
+        allItems.push(...response.Items)
+      }
+      lastKey = response.LastEvaluatedKey
+      if (!lastKey) break
+    }
+
+    return { Items: allItems, Count: allItems.length }
   }
 
   /**
