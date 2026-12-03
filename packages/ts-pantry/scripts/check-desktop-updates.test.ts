@@ -273,6 +273,18 @@ describe('vendor metadata parsers and installed versions', () => {
     expect(desktopVersionMatches('1.99.55', '157.1.99.550', '199.550', loaded.bundleVersionPattern)).toBe(false)
     expect(desktopVersionMatches('1.99.55', '157.1.99.55.extra', '199.55', loaded.bundleVersionPattern)).toBe(false)
     expect(() => desktopVersionMatches('1.99.55', '157.1.99.55', '', /(1\.99\.55)/)).toThrow('whole vendor version')
+
+    const libreoffice = await loadRecipe('libreoffice.org', 'darwin-arm64', '26.8.3')
+    expect(desktopVersionMatches('26.8.3', '26.8.3.1', '26.8.3.1', libreoffice.bundleVersionPattern)).toBe(true)
+    expect(desktopVersionMatches('26.8.3', '26.8.4.1', '26.8.4.1', libreoffice.bundleVersionPattern)).toBe(false)
+
+    const tunnelblick = await loadRecipe('tunnelblick.net', 'darwin-arm64', '10.0.3')
+    expect(desktopVersionMatches('10.0.3', '10.0.3 (build 6610)', '6610', tunnelblick.bundleVersionPattern)).toBe(true)
+    expect(desktopVersionMatches('10.0.3', '10.0.4 (build 6611)', '6611', tunnelblick.bundleVersionPattern)).toBe(false)
+
+    const warp = await loadRecipe('warp.dev', 'darwin-arm64', '0.2026.11.18.08.17.stable_06')
+    expect(desktopVersionMatches('0.2026.11.18.08.17.stable_06', '0.2026.11.18.08.17.06', '0.2026.11.18.08.17.06', warp.bundleVersionPattern)).toBe(true)
+    expect(desktopVersionMatches('0.2026.11.18.08.17.stable_06', '0.2026.11.18.08.17.05', '0.2026.11.18.08.17.05', warp.bundleVersionPattern)).toBe(false)
   })
   test('refuses rolling installers whose real bundle version differs from the requested version', () => {
     expect(desktopVersionMatches('2.1.0', '2.1.0', '900')).toBe(true)

@@ -7,6 +7,9 @@ export const recipe: Recipe = {
   homepage: 'https://tunnelblick.net',
   programs: ['tunnelblick'],
   platforms: ['darwin/aarch64', 'darwin/x86-64'],
+  // Tunnelblick.app Info.plist formats CFBundleShortVersionString as
+  // `10.0.3 (build 6610)` for tag `v10.0.3`.
+  bundleVersionPattern: /^(\d+\.\d+\.\d+(?:\.\d+)?)\s+\(build \d+\)$/,
   github: 'https://github.com/Tunnelblick/Tunnelblick',
   // Track Tunnelblick's own GitHub releases (no Homebrew). `releases/latest`
   // excludes the separate beta releases, giving the current stable.

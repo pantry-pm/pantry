@@ -10,6 +10,9 @@ export const recipe: Recipe = {
   // LibreOffice ships separate per-arch dmgs (no universal). The pipeline builds
   // once and registers under both darwin keys, so we ship the Apple-Silicon dmg.
   platforms: ['darwin/aarch64'],
+  // LibreOffice.app Info.plist appends an internal release-counter fourth
+  // component (e.g. `26.8.3.1` for stable release `26.8.3`).
+  bundleVersionPattern: /^(\d+\.\d+\.\d+)\.\d+$/,
   // Resolve the version from The Document Foundation's own stable directory
   // index (no Homebrew) — take the highest version present. The build downloads
   // the matching aarch64 dmg below.

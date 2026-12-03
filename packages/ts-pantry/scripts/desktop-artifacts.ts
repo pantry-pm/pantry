@@ -5,13 +5,19 @@ import { join } from 'node:path'
 export function desktopVersionMatches(expected: string, short: string, build: string, pattern?: RegExp): boolean {
   // Vendors sometimes keep the release-build suffix outside the marketing version.
   const normalized = expected.replace(/^v/, '')
+  const normalizedShort = short.replace(/^v/, '')
   if (pattern) {
     if (!pattern.source.startsWith('^') || !pattern.source.endsWith('$')) throw new Error('Bundle version patterns must match the whole vendor version')
-    const match = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, '')).exec(short)
-    if (match?.[1] === normalized) return true
+    const re = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''))
+    const shortMatch = re.exec(short)
+    if (shortMatch?.[1] === normalized) return true
+    // Channel-tagged vendor release URLs (e.g. Warp's `0.2026.11.18.08.17.stable_06`)
+    // can map cleanly onto the bundle's numeric `CFBundleShortVersionString` (`...06`).
+    const expectedMatch = re.exec(normalized)
+    if (expectedMatch && expectedMatch.length > 1 && expectedMatch.slice(1).join('.') === normalizedShort) return true
   }
   return [short, build, `${short}.${build}`].some(value => value.replace(/^v/, '') === normalized)
-    || (normalized.includes('-') && normalized.split('-')[0] === short.replace(/^v/, ''))
+    || (normalized.includes('-') && normalized.split('-')[0] === normalizedShort)
 }
 
 /** Validate the actual bundle instead of trusting curl's exit status or a bin symlink. */

@@ -8,6 +8,9 @@ export const recipe: Recipe = {
   homepage: 'https://warp.dev',
   programs: ['warp'],
   platforms: ['darwin/aarch64', 'darwin/x86-64'],
+  // Warp release URLs include `.stable_` (e.g. `0.2026.11.18.08.17.stable_06`)
+  // while Warp.app Info.plist records `0.2026.11.18.08.17.06`.
+  bundleVersionPattern: /^(\d+\.\d+\.\d+\.\d+\.\d+\.\d+)\.stable_(\d+)$/,
 
   versionSource: redirectVersionSource('https://app.warp.dev/download?package=dmg', /\/v([^/]+)\/Warp\.dmg$/),
 
