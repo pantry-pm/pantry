@@ -400,8 +400,9 @@ export async function generateZigDefinitions(packagesDir: string, outputFile: st
   console.log(`✅ Processed ${processed} packages (${errors} errors)`)
   if (errors) throw new Error(`Cannot publish an incomplete native catalog: ${errors} package errors`)
 
-  // Sort packages by domain name for deterministic output
-  packages.sort((a, b) => a.domain.localeCompare(b.domain))
+  // Sort packages by strict ASCII byte order on domain for deterministic output
+  // and O(log N) binary search in Zig (std.mem.order(u8, ...)).
+  packages.sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0))
 
   // Generate Zig file
   const zigCode = generateZigFile(packages)
@@ -450,6 +451,27 @@ function formatZig(file: string): void {
 function generateZigFile(packages: ZigPackageDefinition[]): string {
   const packageStructs = packages.map(pkg => packageToZigStruct(pkg)).join(',\n')
 
+  // Build sorted ASCII lookup index for pkg.name and pkg.aliases (first-wins
+  // semantics matching the previous linear scan; exact domains are checked
+  // first via binary search on `packages`).
+  const domainSet = new Set(packages.map(pkg => pkg.domain))
+  const nameToIndex = new Map<string, number>()
+  for (let i = 0; i < packages.length; i++) {
+    const pkg = packages[i]!
+    if (!domainSet.has(pkg.name) && !nameToIndex.has(pkg.name)) {
+      nameToIndex.set(pkg.name, i)
+    }
+    for (const alias of pkg.aliases) {
+      if (!domainSet.has(alias) && !nameToIndex.has(alias)) {
+        nameToIndex.set(alias, i)
+      }
+    }
+  }
+  const nameIndexEntries = [...nameToIndex.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, idx]) => `    .{ .key = "${escapeZigString(key)}", .index = ${idx} }`)
+    .join(',\n')
+
   return `//! Package definitions generated from ts-pantry
 //! DO NOT EDIT MANUALLY - This file is auto-generated
 //! Total packages: ${packages.length}
@@ -495,39 +517,47 @@ pub const PackageInfo = struct {
     build_revisions: []const BuildRevision = &.{},
 };
 
-/// All known packages (${packages.length} total)
+/// All known packages (${packages.length} total, sorted by ASCII domain order)
 pub const packages = [_]PackageInfo{
 ${packageStructs}
 };
 
-/// Get package by domain name
+const NameIndexEntry = struct {
+    key: []const u8,
+    index: u16,
+};
+
+const name_index = [_]NameIndexEntry{
+${nameIndexEntries}
+};
+
+/// Get package by domain name (O(log N) binary search)
 pub fn getPackageByDomain(domain: []const u8) ?*const PackageInfo {
-    for (&packages) |*pkg| {
-        if (std.mem.eql(u8, pkg.domain, domain)) {
-            return pkg;
+    var low: usize = 0;
+    var high: usize = packages.len;
+    while (low < high) {
+        const mid = low + (high - low) / 2;
+        switch (std.mem.order(u8, packages[mid].domain, domain)) {
+            .eq => return &packages[mid],
+            .lt => low = mid + 1,
+            .gt => high = mid,
         }
     }
     return null;
 }
 
-/// Get package by name (checks domain and aliases)
+/// Get package by name (checks domain, full name, and aliases in O(log N))
 pub fn getPackageByName(name: []const u8) ?*const PackageInfo {
-    for (&packages) |*pkg| {
-        // Check domain
-        if (std.mem.eql(u8, pkg.domain, name)) {
-            return pkg;
-        }
+    if (getPackageByDomain(name)) |pkg| return pkg;
 
-        // Check full name
-        if (std.mem.eql(u8, pkg.name, name)) {
-            return pkg;
-        }
-
-        // Check aliases
-        for (pkg.aliases) |alias| {
-            if (std.mem.eql(u8, alias, name)) {
-                return pkg;
-            }
+    var low: usize = 0;
+    var high: usize = name_index.len;
+    while (low < high) {
+        const mid = low + (high - low) / 2;
+        switch (std.mem.order(u8, name_index[mid].key, name)) {
+            .eq => return &packages[name_index[mid].index],
+            .lt => low = mid + 1,
+            .gt => high = mid,
         }
     }
     return null;
@@ -627,9 +657,9 @@ export async function generateZigAliases(packagesDir: string, outputFile: string
     }
   }
 
-  // Generate Zig aliases file
+  // Generate Zig aliases file sorted in strict ASCII byte order for O(log N) binary search
   const aliasEntries = Object.entries(aliases)
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([alias, domain]) => `    .{ .alias = "${escapeZigString(alias)}", .domain = "${escapeZigString(domain)}" }`)
     .join(',\n')
 
@@ -647,11 +677,16 @@ pub const aliases = [_]Alias{
 ${aliasEntries}
 };
 
-/// Resolve an alias to a domain name
+/// Resolve an alias to a domain name (O(log N) binary search)
 pub fn resolveAlias(alias: []const u8) ?[]const u8 {
-    for (aliases) |entry| {
-        if (std.mem.eql(u8, entry.alias, alias)) {
-            return entry.domain;
+    var low: usize = 0;
+    var high: usize = aliases.len;
+    while (low < high) {
+        const mid = low + (high - low) / 2;
+        switch (std.mem.order(u8, aliases[mid].alias, alias)) {
+            .eq => return aliases[mid].domain,
+            .lt => low = mid + 1,
+            .gt => high = mid,
         }
     }
     return null;

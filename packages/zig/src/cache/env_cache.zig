@@ -182,16 +182,16 @@ pub const EnvCache = struct {
 
     /// Get cache entry by hash
     pub fn get(self: *EnvCache, hash: [16]u8) !?*Entry {
-        // Try fast cache first (lock-free)
+        self.lock.lock();
+        defer self.lock.unlock();
+
+        // Try fast cache first
         if (self.fastLookup(hash)) |entry| {
             if (try entry.isValid(self.allocator)) {
                 return entry;
             }
+            return null;
         }
-
-        // Fall back to main cache
-        self.lock.lock();
-        defer self.lock.unlock();
 
         if (self.cache.get(hash)) |entry| {
             if (try entry.isValid(self.allocator)) {
@@ -212,8 +212,15 @@ pub const EnvCache = struct {
         self.lock.lock();
         defer self.lock.unlock();
 
-        // Remove old entry if exists
+        // Remove old entry if exists (clear fast_cache slots first to prevent UAF)
         if (self.cache.get(entry.hash)) |old_entry| {
+            for (&self.fast_cache) |*maybe_entry| {
+                if (maybe_entry.*) |fast_entry| {
+                    if (fast_entry == old_entry) {
+                        maybe_entry.* = null;
+                    }
+                }
+            }
             old_entry.deinit(self.allocator);
             self.allocator.destroy(old_entry);
         }
@@ -284,19 +291,20 @@ pub const EnvCache = struct {
         self.lock.lock();
         defer self.lock.unlock();
 
-        // Create temp file for atomic write
-        const temp_file = try std.fmt.allocPrint(self.allocator, "{s}.tmp", .{cache_file});
+        // Create unique temp file for race-safe atomic write
+        const pid: i64 = if (comptime builtin.os.tag == .windows) 0 else @intCast(std.c.getpid());
+        const temp_file = try std.fmt.allocPrint(self.allocator, "{s}.{d}.tmp", .{ cache_file, pid });
         defer self.allocator.free(temp_file);
 
         // Build content in memory first
-        var content = std.ArrayList(u8).empty;
+        const count = self.cache.count();
+        var content = try std.ArrayList(u8).initCapacity(self.allocator, 64 + count * 192);
         defer content.deinit(self.allocator);
 
-        // Write magic header and version
-        try content.appendSlice(self.allocator, "PANTRY_ENV_CACHE_V1\n");
+        // Write magic header and version (V2 persists dep_size tiebreaker)
+        try content.appendSlice(self.allocator, "PANTRY_ENV_CACHE_V2\n");
 
         // Write number of entries
-        const count = self.cache.count();
         var count_buf: [32]u8 = undefined;
         const count_str = try std.fmt.bufPrint(&count_buf, "{d}\n", .{count});
         try content.appendSlice(self.allocator, count_str);
@@ -306,23 +314,23 @@ pub const EnvCache = struct {
         while (it.next()) |kv| {
             const entry = kv.value_ptr.*;
 
-            // Write hash (hex encoded)
-            const hash_hex = try std.fmt.allocPrint(self.allocator, "{x}\n", .{entry.hash});
-            defer self.allocator.free(hash_hex);
-            try content.appendSlice(self.allocator, hash_hex);
+            // Write hash (hex encoded on stack, zero heap alloc)
+            const hex = std.fmt.bytesToHex(entry.hash, .lower);
+            try content.appendSlice(self.allocator, &hex);
+            try content.append(self.allocator, '\n');
 
             // Write dep_file
             try content.appendSlice(self.allocator, entry.dep_file);
-            try content.appendSlice(self.allocator, "\n");
+            try content.append(self.allocator, '\n');
 
-            // Write dep_mtime
-            var mtime_buf: [32]u8 = undefined;
-            const mtime_str = try std.fmt.bufPrint(&mtime_buf, "{d}\n", .{entry.dep_mtime});
+            // Write dep_mtime and dep_size
+            var mtime_buf: [64]u8 = undefined;
+            const mtime_str = try std.fmt.bufPrint(&mtime_buf, "{d} {d}\n", .{ entry.dep_mtime, entry.dep_size });
             try content.appendSlice(self.allocator, mtime_str);
 
             // Write path
             try content.appendSlice(self.allocator, entry.path);
-            try content.appendSlice(self.allocator, "\n");
+            try content.append(self.allocator, '\n');
 
             // Write timestamps
             var ts_buf: [128]u8 = undefined;
@@ -338,9 +346,9 @@ pub const EnvCache = struct {
             var env_it = entry.env_vars.iterator();
             while (env_it.next()) |env_kv| {
                 try content.appendSlice(self.allocator, env_kv.key_ptr.*);
-                try content.appendSlice(self.allocator, "=");
+                try content.append(self.allocator, '=');
                 try content.appendSlice(self.allocator, env_kv.value_ptr.*);
-                try content.appendSlice(self.allocator, "\n");
+                try content.append(self.allocator, '\n');
             }
         }
 
@@ -353,7 +361,7 @@ pub const EnvCache = struct {
         try io_helper.rename(temp_file, cache_file);
     }
 
-    /// Load cache from disk
+    /// Load cache from disk (supports both V2 with dep_size and legacy V1)
     pub fn load(self: *EnvCache) !void {
         const cache_file = self.cache_file_path orelse return error.NoCacheFile;
 
@@ -364,13 +372,18 @@ pub const EnvCache = struct {
 
         // Read header
         const header = lines.next() orelse return error.InvalidCache;
-        if (!std.mem.eql(u8, header, "PANTRY_ENV_CACHE_V1")) {
+        const is_v2 = std.mem.eql(u8, header, "PANTRY_ENV_CACHE_V2");
+        if (!is_v2 and !std.mem.eql(u8, header, "PANTRY_ENV_CACHE_V1")) {
             return error.InvalidCacheVersion;
         }
 
         // Read count
         const count_str = lines.next() orelse return error.InvalidCache;
         const count = try std.fmt.parseInt(usize, count_str, 10);
+        try self.cache.ensureTotalCapacity(@intCast(@min(count, 4096)));
+
+        // Single clock read for the whole load
+        const load_now = @as(i64, @intCast(io_helper.clockGettime().sec));
 
         // Read each entry
         var i: usize = 0;
@@ -380,8 +393,18 @@ pub const EnvCache = struct {
             _ = try std.fmt.hexToBytes(&hash, hash_str);
 
             const dep_file = lines.next() orelse return error.InvalidCache;
-            const mtime_str = lines.next() orelse return error.InvalidCache;
-            const dep_mtime = try std.fmt.parseInt(i128, mtime_str, 10);
+            const mtime_line = lines.next() orelse return error.InvalidCache;
+            var dep_mtime: i128 = 0;
+            var dep_size: u64 = 0;
+            if (is_v2) {
+                var mparts = std.mem.splitScalar(u8, mtime_line, ' ');
+                dep_mtime = try std.fmt.parseInt(i128, mparts.next() orelse return error.InvalidCache, 10);
+                if (mparts.next()) |size_str| {
+                    dep_size = try std.fmt.parseInt(u64, size_str, 10);
+                }
+            } else {
+                dep_mtime = try std.fmt.parseInt(i128, mtime_line, 10);
+            }
             const path = lines.next() orelse return error.InvalidCache;
 
             const ts_str = lines.next() orelse return error.InvalidCache;
@@ -404,31 +427,29 @@ pub const EnvCache = struct {
                 try env_vars.put(key, value);
             }
 
-            const entry = try self.allocator.create(Entry);
-            entry.* = .{
-                .hash = hash,
-                .dep_file = try self.allocator.dupe(u8, dep_file),
-                .dep_mtime = dep_mtime,
-                .path = try self.allocator.dupe(u8, path),
-                .env_vars = env_vars,
-                .created_at = created_at,
-                .cached_at = cached_at,
-                .last_validated = last_validated,
-                .ttl = ttl,
-            };
-
-            // Only the cheap TTL check at load time — no per-entry dep-file
-            // stat. Full validation (isValid) runs in get() on the one entry
-            // actually requested; stat-ing every cached project here made
-            // every cache-opening invocation (incl. the hot shell:lookup) pay
-            // one stat per entry.
-            const load_now = @as(i64, @intCast(io_helper.clockGettime().sec));
-            if (load_now - entry.created_at <= entry.ttl) {
+            // Only the cheap TTL check at load time — no per-entry dep-file stat.
+            if (load_now - created_at <= ttl) {
+                const entry = try self.allocator.create(Entry);
+                entry.* = .{
+                    .hash = hash,
+                    .dep_file = try self.allocator.dupe(u8, dep_file),
+                    .dep_mtime = dep_mtime,
+                    .dep_size = dep_size,
+                    .path = try self.allocator.dupe(u8, path),
+                    .env_vars = env_vars,
+                    .created_at = created_at,
+                    .cached_at = cached_at,
+                    .last_validated = last_validated,
+                    .ttl = ttl,
+                };
                 try self.put(entry);
             } else {
-                // Entry expired, clean it up
-                entry.deinit(self.allocator);
-                self.allocator.destroy(entry);
+                var env_it = env_vars.iterator();
+                while (env_it.next()) |kv| {
+                    self.allocator.free(kv.key_ptr.*);
+                    self.allocator.free(kv.value_ptr.*);
+                }
+                env_vars.deinit();
             }
         }
     }
@@ -471,6 +492,7 @@ pub fn createEntry(
     // Compute hash
     const hash = string.hashDependencyFile(dep_file);
 
+    const now = @as(i64, @intCast(io_helper.clockGettime().sec));
     entry.* = .{
         .hash = hash,
         .dep_file = try allocator.dupe(u8, dep_file),
@@ -478,9 +500,9 @@ pub fn createEntry(
         .dep_size = @intCast(stat.size),
         .path = try allocator.dupe(u8, path),
         .env_vars = env_vars,
-        .created_at = @as(i64, @intCast(io_helper.clockGettime().sec)),
-        .cached_at = @as(i64, @intCast(io_helper.clockGettime().sec)),
-        .last_validated = @as(i64, @intCast(io_helper.clockGettime().sec)),
+        .created_at = now,
+        .cached_at = now,
+        .last_validated = now,
     };
 
     return entry;
@@ -579,4 +601,69 @@ test "EnvCache fast cache" {
     const cache_stats = cache.stats();
     try std.testing.expect(cache_stats.total_entries == 10);
     try std.testing.expect(cache_stats.fast_cache_entries <= 8);
+}
+
+test "EnvCache V2 persists dep_size and safely replaces fast_cache entries" {
+    const allocator = std.testing.allocator;
+    const tmp_dep = "/tmp/pantry_test_env_cache_v2_dep.yaml";
+    const tmp_cache = "/tmp/pantry_test_env_cache_v2.cache";
+    {
+        const file = try io_helper.createFile(tmp_dep, .{});
+        defer io_helper.closeFile(file);
+        try io_helper.writeAllToFile(file, "dependencies:\n  bun: 1.4.4\n");
+    }
+    defer io_helper.deleteFile(tmp_dep) catch {};
+    defer io_helper.deleteFile(tmp_cache) catch {};
+
+    const stat = try io_helper.statFile(tmp_dep);
+    const hash = string.hashProjectPath("/tmp/pantry_test_env_cache_v2_proj");
+    const now = @as(i64, @intCast(io_helper.clockGettime().sec));
+
+    {
+        var cache = EnvCache.init(allocator);
+        cache.cache_file_path = try allocator.dupe(u8, tmp_cache);
+        defer cache.deinit();
+
+        const e1 = try allocator.create(Entry);
+        e1.* = .{
+            .hash = hash,
+            .dep_file = try allocator.dupe(u8, tmp_dep),
+            .dep_mtime = @divFloor(stat.mtime, std.time.ns_per_s),
+            .dep_size = stat.size,
+            .path = try allocator.dupe(u8, "/tmp/env1"),
+            .env_vars = std.StringHashMap([]const u8).init(allocator),
+            .created_at = now,
+            .cached_at = now,
+            .last_validated = now,
+        };
+        try cache.put(e1);
+
+        // Replacing same hash must clear old fast_cache pointer (no UAF)
+        const e2 = try allocator.create(Entry);
+        e2.* = .{
+            .hash = hash,
+            .dep_file = try allocator.dupe(u8, tmp_dep),
+            .dep_mtime = @divFloor(stat.mtime, std.time.ns_per_s),
+            .dep_size = stat.size,
+            .path = try allocator.dupe(u8, "/tmp/env2"),
+            .env_vars = std.StringHashMap([]const u8).init(allocator),
+            .created_at = now,
+            .cached_at = now,
+            .last_validated = now,
+        };
+        try cache.put(e2);
+        const got = (try cache.get(hash)).?;
+        try std.testing.expectEqualStrings("/tmp/env2", got.path);
+    }
+
+    // Reload from disk and confirm dep_size survived round-trip
+    var reloaded = EnvCache.init(allocator);
+    reloaded.cache_file_path = try allocator.dupe(u8, tmp_cache);
+    defer reloaded.deinit();
+    try reloaded.load();
+    reloaded.dirty = false;
+
+    const loaded = (try reloaded.get(hash)).?;
+    try std.testing.expectEqualStrings("/tmp/env2", loaded.path);
+    try std.testing.expectEqual(stat.size, loaded.dep_size);
 }

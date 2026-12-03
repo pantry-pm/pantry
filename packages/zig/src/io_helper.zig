@@ -195,12 +195,31 @@ fn reportOversizedRead(path: []const u8, max_size: usize, err: anyerror) anyerro
 }
 
 fn readFileAllocFromFile(allocator: std.mem.Allocator, file: File, max_size: usize) ![]u8 {
+    if (file.stat(io)) |stat| {
+        if (stat.kind == .file) {
+            const size: usize = @intCast(stat.size);
+            if (size > max_size) return error.FileTooBig;
+            if (size == 0) return try allocator.alloc(u8, 0);
+            var buffer = try allocator.alloc(u8, size);
+            errdefer allocator.free(buffer);
+            var total: usize = 0;
+            while (total < size) {
+                const n = try platformRead(file.handle, buffer[total..]);
+                if (n == 0) break;
+                total += n;
+            }
+            if (total < size) {
+                return try allocator.realloc(buffer, total);
+            }
+            return buffer;
+        }
+    } else |_| {}
     return readFileAllocFromFd(allocator, file.handle, max_size);
 }
 
 fn readFileAllocFromFd(allocator: std.mem.Allocator, fd: std.posix.fd_t, max_size: usize) ![]u8 {
     var total: usize = 0;
-    var buffer = try allocator.alloc(u8, @min(max_size, 65536));
+    var buffer = try allocator.alloc(u8, @min(max_size, 4096));
     errdefer allocator.free(buffer);
 
     while (true) {
@@ -249,35 +268,34 @@ pub const StatResult = struct {
     kind: FileKind = .file, // File type (file, directory, etc.)
 };
 
-/// Stat a file path - get file metadata
-/// Uses Io.Dir for cross-platform compatibility
+/// Stat a file or directory path in a single syscall.
+/// Uses Io.Dir.statFile for cross-platform compatibility.
 pub fn statFile(path: []const u8) !StatResult {
-    // Try to open as file first
-    if (cwd().openFile(io, path, .{ .mode = .read_only })) |file| {
-        defer file.close(io);
-        const stat = file.stat(io) catch return error.FileNotFound;
-        return .{
-            .size = @intCast(stat.size),
-            .mtime = stat.mtime.toNanoseconds(),
-            .ctime = stat.ctime.toNanoseconds(),
-            .mode = if (@hasField(@TypeOf(stat), "mode")) stat.mode else if (is_windows) 0 else stat.permissions.toMode(),
-            .kind = std.meta.stringToEnum(FileKind, @tagName(stat.kind)) orelse .unknown,
-        };
-    } else |_| {
-        // Try to open as directory
-        if (cwd().openDir(io, path, .{})) |dir| {
-            defer dir.close(io);
-            return .{
-                .size = 0,
-                .mtime = 0,
-                .ctime = 0,
-                .mode = 0,
-                .kind = .directory,
-            };
-        } else |_| {
-            return error.FileNotFound;
-        }
-    }
+    const stat = cwd().statFile(io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return error.FileNotFound,
+        else => {
+            // Fallback for platforms where statFile rejects directories
+            if (cwd().openDir(io, path, .{})) |dir| {
+                defer dir.close(io);
+                return .{
+                    .size = 0,
+                    .mtime = 0,
+                    .ctime = 0,
+                    .mode = 0,
+                    .kind = .directory,
+                };
+            } else |_| {
+                return error.FileNotFound;
+            }
+        },
+    };
+    return .{
+        .size = @intCast(stat.size),
+        .mtime = stat.mtime.toNanoseconds(),
+        .ctime = stat.ctime.toNanoseconds(),
+        .mode = if (@hasField(@TypeOf(stat), "mode")) stat.mode else if (is_windows) 0 else stat.permissions.toMode(),
+        .kind = std.meta.stringToEnum(FileKind, @tagName(stat.kind)) orelse .unknown,
+    };
 }
 
 /// Create a file in the current working directory

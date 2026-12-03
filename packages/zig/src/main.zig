@@ -3436,12 +3436,72 @@ test "forwards the App Store and native release commands to ts-pantry" {
     try std.testing.expect(!isTsPantryCommand("publish:commit"));
 }
 
+/// Ultra-fast direct dispatch for lightweight read/print commands (`--version`,
+/// `dev:shellcode`, `shell:lookup`, `shell:route`, `dev:find-project-root`).
+/// Runs BEFORE `io_helper.initializeIo()` (no thread-pool init), BEFORE
+/// `registry.endpoint.install()`, and BEFORE building the ~50-command CLI tree.
+/// Writes directly to stdout so `pantry --version` (called by `buddy`,
+/// `bootstrap`, and CI) and `pantry shell:lookup`/`dev:shellcode` run in ~1ms.
+fn maybeUltraFastDispatch(allocator: std.mem.Allocator) void {
+    const args = io_helper.argsAlloc(allocator) catch return;
+    defer io_helper.argsFree(allocator, args);
+
+    if (args.len == 2 and (std.mem.eql(u8, args[1], "--version") or std.mem.eql(u8, args[1], "-V"))) {
+        const stdout = std.Io.File.stdout();
+        io_helper.writeAllToFile(stdout, "pantry " ++ version_options.version ++ " (" ++ version_options.commit_hash ++ ")\n") catch std.process.exit(1);
+        std.process.exit(0);
+    }
+
+    if (args.len == 2 and std.mem.eql(u8, args[1], "dev:shellcode")) {
+        const result = lib.commands.shellCodeCommand(allocator) catch return;
+        if (result.message) |msg| {
+            const stdout = std.Io.File.stdout();
+            io_helper.writeAllToFile(stdout, msg) catch std.process.exit(1);
+        }
+        std.process.exit(result.exit_code);
+    }
+
+    // Asked by the shell hooks before an auto-install (#204).
+    if (args.len == 3 and std.mem.eql(u8, args[1], "shell:route") and
+        args[2].len > 0 and args[2][0] != '-')
+    {
+        const result = lib.commands.shellRouteCommand(allocator, args[2]) catch return;
+        if (result.message) |msg| {
+            const stdout = std.Io.File.stdout();
+            io_helper.writeAllToFile(stdout, msg) catch {};
+            io_helper.writeAllToFile(stdout, "\n") catch {};
+        }
+        std.process.exit(result.exit_code);
+    }
+
+    if (args.len == 3 and std.mem.eql(u8, args[1], "shell:lookup") and
+        args[2].len > 0 and args[2][0] != '-')
+    {
+        const result = lib.commands.shellLookupCommand(allocator, args[2]) catch return;
+        if (result.message) |msg| {
+            const stdout = std.Io.File.stdout();
+            io_helper.writeAllToFile(stdout, msg) catch {};
+            io_helper.writeAllToFile(stdout, "\n") catch {};
+        }
+        std.process.exit(result.exit_code);
+    }
+
+    if ((args.len == 2 or (args.len == 3 and args[2].len > 0 and args[2][0] != '-')) and
+        std.mem.eql(u8, args[1], "dev:find-project-root"))
+    {
+        const detector = lib.deps.detector;
+        const start_dir = if (args.len == 3) args[2] else (io_helper.getCwdAlloc(allocator) catch return);
+        const deps_file = (detector.findDepsFile(allocator, start_dir) catch return) orelse std.process.exit(1);
+        const project_dir = detector.projectRootForDepsFile(deps_file.path);
+        const stdout = std.Io.File.stdout();
+        io_helper.writeAllToFile(stdout, project_dir) catch std.process.exit(1);
+        io_helper.writeAllToFile(stdout, "\n") catch std.process.exit(1);
+        std.process.exit(0);
+    }
+}
+
 fn maybeFastPathShellDispatch(allocator: std.mem.Allocator) void {
     const args = io_helper.argsAlloc(allocator) catch return;
-    // Free args on the fall-through path. defers do NOT run on std.process.exit,
-    // so the exit paths below still skip the free (the process terminates) — but
-    // when no fast-path matches and we return into the full CLI, this prevents
-    // leaking the argv allocation (DebugAllocator flagged it under ReleaseSafe).
     defer io_helper.argsFree(allocator, args);
 
     // Internal: perform a single native Mac App Store install in an isolated
@@ -3460,53 +3520,13 @@ fn maybeFastPathShellDispatch(allocator: std.mem.Allocator) void {
     if (args.len >= 2 and isTsPantryCommand(args[1])) {
         forwardToTsPantry(allocator, args[1..]);
     }
-
-    if (args.len == 3 and std.mem.eql(u8, args[1], "shell:lookup") and
-        args[2].len > 0 and args[2][0] != '-')
-    {
-        const result = lib.commands.shellLookupCommand(allocator, args[2]) catch return;
-        if (result.message) |msg| {
-            style.print("{s}\n", .{msg});
-        }
-        std.process.exit(result.exit_code);
-    }
-
-    // Asked by the shell hooks before an auto-install (#204).
-    if (args.len == 3 and std.mem.eql(u8, args[1], "shell:route") and
-        args[2].len > 0 and args[2][0] != '-')
-    {
-        const result = lib.commands.shellRouteCommand(allocator, args[2]) catch return;
-        if (result.message) |msg| {
-            style.print("{s}\n", .{msg});
-        }
-        std.process.exit(result.exit_code);
-    }
-
-    if (args.len == 2 and std.mem.eql(u8, args[1], "dev:shellcode")) {
-        const result = lib.commands.shellCodeCommand(allocator) catch return;
-        if (result.message) |msg| {
-            // Write to stdout for eval to capture (same as devShellcodeAction).
-            const stdout = std.Io.File.stdout();
-            io_helper.writeAllToFile(stdout, msg) catch std.process.exit(1);
-        }
-        std.process.exit(result.exit_code);
-    }
 }
 
 pub fn main() !void {
-    io_helper.initializeIo();
-    defer io_helper.deinitializeIo();
-
-    // Point HTTP at the configured registry (PANTRY_REGISTRY_URL) and attach
-    // its stored credential, so installs work against a private registry
-    // without every call site knowing about either. No-op by default.
-    lib.registry.endpoint.install();
-
     // Release builds use the fast SMP allocator — building the full command
     // tree (~50 commands, hundreds of small allocations) runs on every single
-    // invocation, including the hot `shell:lookup` fired on each `cd`. The
-    // DebugAllocator's per-allocation leak tracking dominated startup; keep it
-    // only for Debug/ReleaseSafe where its safety checks earn their cost.
+    // invocation. Keep DebugAllocator only for Debug/ReleaseSafe where its
+    // safety checks earn their cost.
     var debug_allocator = std.heap.DebugAllocator(.{}).init;
     const allocator = switch (builtin.mode) {
         .Debug, .ReleaseSafe => debug_allocator.allocator(),
@@ -3517,8 +3537,19 @@ pub fn main() !void {
         .ReleaseFast, .ReleaseSmall => {},
     };
 
-    // Hot path first: shell:lookup / dev:shellcode exit here when matched,
-    // skipping the launchpad warning + migration probe and the command tree.
+    // Ultra-fast path: pure read/print commands (`--version`, `dev:shellcode`,
+    // `shell:lookup`, `shell:route`, `dev:find-project-root`) exit here without
+    // spawning the concurrent I/O pool, reading credentials, or building CLI trees.
+    maybeUltraFastDispatch(allocator);
+
+    io_helper.initializeIo();
+    defer io_helper.deinitializeIo();
+
+    // Point HTTP at the configured registry (PANTRY_REGISTRY_URL) and attach
+    // its stored credential, so installs work against a private registry
+    // without every call site knowing about either. No-op by default.
+    lib.registry.endpoint.install();
+
     maybeFastPathShellDispatch(allocator);
 
     warnIfInvokedAsLaunchpad();

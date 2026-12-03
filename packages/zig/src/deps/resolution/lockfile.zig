@@ -101,6 +101,10 @@ pub const LockFile = struct {
     /// Built lazily on first getLockedVersion call.
     /// Keys/values point into `packages` hashmap memory (not separately allocated).
     name_index: std.StringHashMap([]const u8),
+    /// Set if parse() loaded a legacy lockfile containing multiple keys for the
+    /// same package name; lets addPackage() stay O(1) in the normal case while
+    /// still purging every stale duplicate from older lockfiles.
+    has_duplicate_names: bool = false,
 
     pub fn init(allocator: std.mem.Allocator) LockFile {
         return .{
@@ -127,9 +131,15 @@ pub const LockFile = struct {
     /// Build name→key index for O(1) lookups in getLockedVersion.
     /// Must be called once after loading/parsing, BEFORE any concurrent access.
     pub fn buildNameIndex(self: *LockFile) void {
+        self.has_duplicate_names = false;
+        self.name_index.clearRetainingCapacity();
+        self.name_index.ensureTotalCapacity(self.packages.count()) catch {};
         var it = self.packages.iterator();
         while (it.next()) |entry| {
             const pkg = entry.value_ptr.*;
+            if (self.name_index.contains(pkg.name)) {
+                self.has_duplicate_names = true;
+            }
             // Map package name → hashmap key (e.g. "react" → "react@16.14.0")
             // Values point into packages map memory — no separate allocation needed
             self.name_index.put(pkg.name, entry.key_ptr.*) catch {};
@@ -149,35 +159,45 @@ pub const LockFile = struct {
         resolved: []const u8,
         integrity: ?[]const u8,
     ) !void {
-        // Remove every previous key for this name before inserting the new
-        // resolved version. Older lockfiles can already contain duplicates,
-        // so do not assume there is only one entry to replace.
-        _ = self.name_index.remove(name);
-        var stale_keys: std.ArrayList([]const u8) = .empty;
-        defer {
-            for (stale_keys.items) |key| self.allocator.free(key);
-            stale_keys.deinit(self.allocator);
-        }
-
-        var package_it = self.packages.iterator();
-        while (package_it.next()) |entry| {
-            if (std.mem.eql(u8, entry.value_ptr.name, name))
-                try stale_keys.append(self.allocator, try self.allocator.dupe(u8, entry.key_ptr.*));
-        }
-
         var pkg = LockedPackage.init(self.allocator);
         errdefer pkg.deinit();
 
-        for (stale_keys.items) |stale_key| {
-            if (self.packages.fetchRemove(stale_key)) |removed| {
-                self.allocator.free(removed.key);
-                var stale_package = removed.value;
-                // The same version keeps every platform's artifact hash:
-                // they describe these exact bytes, whoever recorded them.
-                if (std.mem.eql(u8, stale_package.version, version) and pkg.artifacts.count() == 0) {
-                    std.mem.swap(std.StringHashMap([]const u8), &pkg.artifacts, &stale_package.artifacts);
+        if (!self.has_duplicate_names) {
+            // Fast O(1) path: look up and remove the single existing entry via name_index.
+            if (self.name_index.fetchRemove(name)) |indexed| {
+                if (self.packages.fetchRemove(indexed.value)) |removed| {
+                    self.allocator.free(removed.key);
+                    var stale_package = removed.value;
+                    if (std.mem.eql(u8, stale_package.version, version) and pkg.artifacts.count() == 0) {
+                        std.mem.swap(std.StringHashMap([]const u8), &pkg.artifacts, &stale_package.artifacts);
+                    }
+                    stale_package.deinit();
                 }
-                stale_package.deinit();
+            }
+        } else {
+            // Legacy lockfile with duplicate names: purge every matching key.
+            _ = self.name_index.remove(name);
+            var stale_keys: std.ArrayList([]const u8) = .empty;
+            defer {
+                for (stale_keys.items) |key| self.allocator.free(key);
+                stale_keys.deinit(self.allocator);
+            }
+
+            var package_it = self.packages.iterator();
+            while (package_it.next()) |entry| {
+                if (std.mem.eql(u8, entry.value_ptr.name, name))
+                    try stale_keys.append(self.allocator, try self.allocator.dupe(u8, entry.key_ptr.*));
+            }
+
+            for (stale_keys.items) |stale_key| {
+                if (self.packages.fetchRemove(stale_key)) |removed| {
+                    self.allocator.free(removed.key);
+                    var stale_package = removed.value;
+                    if (std.mem.eql(u8, stale_package.version, version) and pkg.artifacts.count() == 0) {
+                        std.mem.swap(std.StringHashMap([]const u8), &pkg.artifacts, &stale_package.artifacts);
+                    }
+                    stale_package.deinit();
+                }
             }
         }
 
@@ -212,12 +232,16 @@ pub const LockFile = struct {
         try pkg.artifacts.put(key, value);
     }
 
-    /// Get a locked package
+    /// Get a locked package (zero heap allocation in the common case)
     pub fn getPackage(self: *LockFile, name: []const u8, version: []const u8) ?*LockedPackage {
-        const key_buf = self.createKey(name, version) catch return null;
-        defer self.allocator.free(key_buf);
-
-        return self.packages.getPtr(key_buf);
+        var stack_buf: [512]u8 = undefined;
+        if (std.fmt.bufPrint(&stack_buf, "{s}@{s}", .{ name, version })) |key| {
+            return self.packages.getPtr(key);
+        } else |_| {
+            const key_buf = self.createKey(name, version) catch return null;
+            defer self.allocator.free(key_buf);
+            return self.packages.getPtr(key_buf);
+        }
     }
 
     /// Create a unique key for a package

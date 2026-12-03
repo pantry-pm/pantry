@@ -115,8 +115,14 @@ pub const PackageCache = struct {
 
     /// Check if package is cached
     pub fn has(self: *PackageCache, name: []const u8, version: []const u8) !bool {
-        const key = try getCacheKey(self.allocator, name, version);
-        defer self.allocator.free(key);
+        var key_buf: [512]u8 = undefined;
+        var owned_key: ?[]const u8 = null;
+        defer if (owned_key) |k| self.allocator.free(k);
+        const key = std.fmt.bufPrint(&key_buf, "{s}@{s}", .{ name, version }) catch blk: {
+            const k = try std.fmt.allocPrint(self.allocator, "{s}@{s}", .{ name, version });
+            owned_key = k;
+            break :blk k;
+        };
 
         self.lock.lock();
         defer self.lock.unlock();
@@ -138,8 +144,14 @@ pub const PackageCache = struct {
 
     /// Get cached package metadata
     pub fn get(self: *PackageCache, name: []const u8, version: []const u8) !?PackageMetadata {
-        const key = try getCacheKey(self.allocator, name, version);
-        defer self.allocator.free(key);
+        var key_buf: [512]u8 = undefined;
+        var owned_key: ?[]const u8 = null;
+        defer if (owned_key) |k| self.allocator.free(k);
+        const key = std.fmt.bufPrint(&key_buf, "{s}@{s}", .{ name, version }) catch blk: {
+            const k = try std.fmt.allocPrint(self.allocator, "{s}@{s}", .{ name, version });
+            owned_key = k;
+            break :blk k;
+        };
 
         self.lock.lock();
         defer self.lock.unlock();

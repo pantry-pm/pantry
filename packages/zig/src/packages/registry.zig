@@ -28,13 +28,10 @@ pub const PackageRegistry = struct {
         return aliases.resolveAlias(alias);
     }
 
-    /// Get all versions for a package (stub - versions not in current generated.zig)
+    /// Get all versions for a package
     pub fn getVersions(self: *PackageRegistry, name: []const u8) ?[]const []const u8 {
         const pkg = self.getPackage(name) orelse return null;
-        // Currently we don't store versions array, only latest version
-        // This would need to be added to the generated code
-        _ = pkg;
-        return null;
+        return pkg.versions;
     }
 
     /// Resolve version constraint
@@ -136,21 +133,40 @@ pub fn satisfiesConstraint(version: []const u8, constraint: []const u8) !bool {
     const prefix = constraint[0];
     switch (prefix) {
         '^' => {
-            // Caret: ^1.2.3 means >=1.2.3 <2.0.0
+            // Caret follows semver:
+            //   ^1.2.3 -> >=1.2.3 <2.0.0
+            //   ^0.2.3 -> >=0.2.3 <0.3.0
+            //   ^0.0.3 -> >=0.0.3 <0.0.4
             const min_version = constraint[1..];
             const cmp = try compareVersions(version, min_version);
             if (cmp == .lt) return false;
 
-            // Check upper bound (major version)
-            var parts = std.mem.splitScalar(u8, min_version, '.');
-            const major = parts.next() orelse return false;
-            const upper = try std.fmt.parseInt(u32, major, 10) + 1;
+            var min_parts = std.mem.splitScalar(u8, min_version, '.');
+            const min_major = try std.fmt.parseInt(u32, min_parts.next() orelse return false, 10);
+            const min_minor_opt = min_parts.next();
+            const min_patch_opt = min_parts.next();
 
             var ver_parts = std.mem.splitScalar(u8, version, '.');
-            const ver_major = ver_parts.next() orelse return false;
-            const ver_major_num = try std.fmt.parseInt(u32, ver_major, 10);
+            const ver_major = try std.fmt.parseInt(u32, ver_parts.next() orelse return false, 10);
+            const ver_minor = if (ver_parts.next()) |s| try std.fmt.parseInt(u32, s, 10) else 0;
+            const ver_patch = if (ver_parts.next()) |s| try std.fmt.parseInt(u32, s, 10) else 0;
 
-            return ver_major_num < upper;
+            if (min_major > 0) {
+                return ver_major == min_major;
+            }
+            if (ver_major != 0) return false;
+            if (min_minor_opt) |minor_str| {
+                const min_minor = try std.fmt.parseInt(u32, minor_str, 10);
+                if (min_minor > 0) {
+                    return ver_minor == min_minor;
+                }
+                if (ver_minor != 0) return false;
+                if (min_patch_opt) |patch_str| {
+                    const min_patch = try std.fmt.parseInt(u32, patch_str, 10);
+                    return ver_patch == min_patch;
+                }
+            }
+            return true;
         },
         '~' => {
             // Tilde: ~1.2.3 means >=1.2.3 <1.3.0

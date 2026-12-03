@@ -51,7 +51,7 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) !CommandR
     var failed: usize = 0;
 
     for (checks.items) |check| {
-        const icon = if (check.passed) "[32m✓[0m" else "[31m✗[0m";
+        const icon = if (check.passed) style.green ++ "✓" ++ style.reset else style.red ++ "✗" ++ style.reset;
 
         style.print("{s} {s}\n", .{ icon, check.name });
         style.print("  {s}\n", .{check.message});
@@ -163,58 +163,30 @@ fn checkPaths(allocator: std.mem.Allocator) !CheckResult {
     };
 }
 
-/// Check if config file exists and is valid
+/// Check if a project dependency/config file exists and is valid
 fn checkConfig(allocator: std.mem.Allocator) !CheckResult {
     const name = try allocator.dupe(u8, "Configuration File");
 
-    const config_result = lib.loadpantryConfig(allocator, .{ .name = "pantry" }) catch {
+    const detector = @import("../../deps/detector.zig");
+    if (detector.findDepsFile(allocator, ".") catch null) |deps_file| {
+        defer allocator.free(deps_file.path);
+        const message = try std.fmt.allocPrint(
+            allocator,
+            "Found {s} ({s})",
+            .{ std.fs.path.basename(deps_file.path), @tagName(deps_file.format) },
+        );
         return .{
             .name = name,
-            .passed = false,
-            .message = try allocator.dupe(u8, "No pantry.json or package.json found"),
-            .suggestion = try allocator.dupe(u8, "Run 'pantry init' to create a new project"),
-        };
-    };
-    defer {
-        var mut_result = config_result;
-        mut_result.deinit();
-    }
-
-    // Check if it's a valid JSON object
-    if (config_result.config != .object) {
-        return .{
-            .name = name,
-            .passed = false,
-            .message = try allocator.dupe(u8, "Config file is not a valid JSON object"),
-            .suggestion = try allocator.dupe(u8, "Check your pantry.json syntax"),
+            .passed = true,
+            .message = message,
         };
     }
-
-    const obj = config_result.config.object;
-
-    // Check for required fields
-    const has_name = obj.contains("name");
-    const has_version = obj.contains("version");
-
-    if (!has_name or !has_version) {
-        return .{
-            .name = name,
-            .passed = false,
-            .message = try allocator.dupe(u8, "Config missing required fields (name, version)"),
-            .suggestion = try allocator.dupe(u8, "Add 'name' and 'version' fields to pantry.json"),
-        };
-    }
-
-    const message = try std.fmt.allocPrint(
-        allocator,
-        "Found valid config ({s})",
-        .{@tagName(config_result.source)},
-    );
 
     return .{
         .name = name,
-        .passed = true,
-        .message = message,
+        .passed = false,
+        .message = try allocator.dupe(u8, "No pantry config or dependency file found"),
+        .suggestion = try allocator.dupe(u8, "Run 'pantry init' to create a new project"),
     };
 }
 
