@@ -329,10 +329,18 @@ pub const LockFile = struct {
             if (std.mem.eql(u8, existing, output.items)) return;
         } else |_| {}
 
-        const file = try io_helper.cwd().createFile(io_helper.io, path, .{});
-        defer file.close(io_helper.io);
-
-        try io_helper.writeAllToFile(file, output.items);
+        var rand_bytes: [8]u8 = undefined;
+        io_helper.randomBytes(&rand_bytes);
+        const suffix = std.mem.readInt(u64, &rand_bytes, .big);
+        const tmp_path = try std.fmt.allocPrint(self.allocator, "{s}.{x}.tmp", .{ path, suffix });
+        defer self.allocator.free(tmp_path);
+        errdefer io_helper.deleteFile(tmp_path) catch {};
+        {
+            const file = try io_helper.cwd().createFile(io_helper.io, tmp_path, .{});
+            defer file.close(io_helper.io);
+            try io_helper.writeAllToFile(file, output.items);
+        }
+        try io_helper.rename(tmp_path, path);
     }
 
     /// Read lock file from disk
@@ -347,6 +355,8 @@ pub const LockFile = struct {
     pub fn parse(allocator: std.mem.Allocator, json_str: []const u8) !LockFile {
         const parsed = try std.json.parseFromSlice(std.json.Value, allocator, json_str, .{});
         defer parsed.deinit();
+
+        if (parsed.value != .object) return error.InvalidLockFile;
 
         var lock_file = LockFile.init(allocator);
         errdefer lock_file.deinit();
@@ -778,13 +788,8 @@ pub fn resolveVersionWithLockfile(
 
 /// Check if lockfile exists in directory
 pub fn lockfileExists(cwd: []const u8) bool {
-    const allocator = std.heap.page_allocator;
-    const lockfile_path = std.fs.path.join(
-        allocator,
-        &[_][]const u8{ cwd, LOCK_FILE_NAME },
-    ) catch return false;
-    defer allocator.free(lockfile_path);
-
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const lockfile_path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ cwd, LOCK_FILE_NAME }) catch return false;
     io_helper.cwd().access(io_helper.io, lockfile_path, .{}) catch return false;
     return true;
 }

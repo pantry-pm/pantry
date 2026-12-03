@@ -54,17 +54,17 @@ pub fn topologicalSort(
         try adj_list.put(pkg.name, list);
     }
 
-    // Build graph edges and count in-degrees
+    // Build graph edges and count in-degrees (only for internal graph edges)
     for (packages) |pkg| {
         for (pkg.dependencies) |dep| {
-            // Add edge from dependency to package
+            // Add edge from dependency to package; external deps outside
+            // `packages` must not increment in_degree or Kahn's sort falsely
+            // reports CircularDependency.
             if (adj_list.getPtr(dep)) |list| {
                 try list.append(allocator, pkg.name);
-            }
-
-            // Increment in-degree of package
-            if (in_degree.getPtr(pkg.name)) |degree| {
-                degree.* += 1;
+                if (in_degree.getPtr(pkg.name)) |degree| {
+                    degree.* += 1;
+                }
             }
         }
     }
@@ -80,7 +80,7 @@ pub fn topologicalSort(
         }
     }
 
-    // Process queue
+    // Process queue with O(1) head cursor (avoids O(N^2) orderedRemove(0))
     var result = std.ArrayList([]const u8).empty;
     errdefer {
         for (result.items) |name| {
@@ -89,8 +89,9 @@ pub fn topologicalSort(
         result.deinit(allocator);
     }
 
-    while (queue.items.len > 0) {
-        const node = queue.orderedRemove(0);
+    var head: usize = 0;
+    while (head < queue.items.len) : (head += 1) {
+        const node = queue.items[head];
         try result.append(allocator, try allocator.dupe(u8, node));
 
         // Reduce in-degree of neighbors

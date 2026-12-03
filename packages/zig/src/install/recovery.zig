@@ -165,10 +165,15 @@ pub const InstallCheckpoint = struct {
         io_helper.deleteFile(path) catch {};
     }
 
-    /// Remove the checkpoint file (called on successful completion)
+    /// Remove the checkpoint file and any empty temp backup dir on completion.
     pub fn cleanup(self: *InstallCheckpoint) void {
         if (self.checkpoint_path) |path| {
             io_helper.deleteFile(path) catch {};
+        }
+        if (self.backup_dir) |backup| {
+            io_helper.deleteTree(backup) catch {};
+            self.allocator.free(backup);
+            self.backup_dir = null;
         }
     }
 

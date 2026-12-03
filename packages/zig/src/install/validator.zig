@@ -129,19 +129,20 @@ pub fn hasUsableDeclaredPrograms(allocator: std.mem.Allocator, package_name: []c
 }
 
 pub fn hasUsableDeclaredProgramsAtVersion(allocator: std.mem.Allocator, package_name: []const u8, package_root: []const u8, version: ?[]const u8) bool {
+    _ = allocator;
     const package = package_registry.getPackageByName(package_name) orelse return true;
     if (package.programs.len == 0) return true;
 
-    if (programsAreUsable(allocator, package, package_root, version)) return true;
+    if (programsAreUsable(package, package_root, version)) return true;
 
     var root = io_helper.openDirAbsoluteForIteration(package_root) catch return false;
     defer root.close();
     var it = root.iterate();
+    var version_root_buf: [std.fs.max_path_bytes]u8 = undefined;
     while (it.next() catch null) |entry| {
         if (entry.kind != .directory or !std.mem.startsWith(u8, entry.name, "v")) continue;
-        const version_root = std.fs.path.join(allocator, &.{ package_root, entry.name }) catch continue;
-        defer allocator.free(version_root);
-        if (programsAreUsable(allocator, package, version_root, entry.name[1..])) return true;
+        const version_root = std.fmt.bufPrint(&version_root_buf, "{s}/{s}", .{ package_root, entry.name }) catch continue;
+        if (programsAreUsable(package, version_root, entry.name[1..])) return true;
     }
 
     return false;
@@ -182,8 +183,9 @@ fn declaredProgramExtensions(program: []const u8) []const []const u8 {
     return &.{""};
 }
 
-fn programsAreUsable(allocator: std.mem.Allocator, package: *const package_registry.PackageInfo, package_root: []const u8, version: ?[]const u8) bool {
+fn programsAreUsable(package: *const package_registry.PackageInfo, package_root: []const u8, version: ?[]const u8) bool {
     var checked: usize = 0;
+    var candidate_buf: [std.fs.max_path_bytes]u8 = undefined;
     for (package.programs) |program| {
         // Catalog templates cannot be resolved without the package's recipe
         // variables. Concrete declarations are still enforced strictly.
@@ -193,11 +195,11 @@ fn programsAreUsable(allocator: std.mem.Allocator, package: *const package_regis
 
         var usable = false;
         locations: for ([_][]const u8{ "bin", "sbin", "" }) |directory| {
-            const base = std.fs.path.join(allocator, &.{ package_root, directory, program }) catch continue;
-            defer allocator.free(base);
             for (declaredProgramExtensions(program)) |extension| {
-                const candidate = std.mem.concat(allocator, u8, &.{ base, extension }) catch continue;
-                defer allocator.free(candidate);
+                const candidate = if (directory.len > 0)
+                    std.fmt.bufPrint(&candidate_buf, "{s}/{s}/{s}{s}", .{ package_root, directory, program, extension }) catch continue
+                else
+                    std.fmt.bufPrint(&candidate_buf, "{s}/{s}{s}", .{ package_root, program, extension }) catch continue;
                 if (isUsableExecutable(candidate)) {
                     usable = true;
                     break :locations;
@@ -212,6 +214,13 @@ fn programsAreUsable(allocator: std.mem.Allocator, package: *const package_regis
 fn isUsableExecutable(path: []const u8) bool {
     const stat = io_helper.statFile(path) catch return false;
     if (stat.kind != .file or stat.size == 0) return false;
+    if (@import("builtin").os.tag == .windows) {
+        const ext = std.fs.path.extension(path);
+        for (io_helper.windows_executable_extensions) |valid_ext| {
+            if (std.ascii.eqlIgnoreCase(ext, valid_ext)) return true;
+        }
+        return false;
+    }
     if (!io_helper.isExecutable(path)) return false;
     return true;
 }
@@ -225,7 +234,7 @@ pub fn reportUnusableDeclaredPrograms(allocator: std.mem.Allocator, package_name
         if (!programIsRequired(package, program, version)) continue;
         var single = package.*;
         single.programs = &.{program};
-        if (programsAreUsable(allocator, &single, package_root, version)) continue;
+        if (programsAreUsable(&single, package_root, version)) continue;
         for ([_][]const u8{ "bin", "sbin", "" }) |directory| {
             const base = std.fs.path.join(allocator, &.{ package_root, directory, program }) catch continue;
             defer allocator.free(base);

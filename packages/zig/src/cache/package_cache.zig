@@ -235,10 +235,20 @@ pub const PackageCache = struct {
         defer self.allocator.free(packages_dir);
         try io_helper.makePath(packages_dir);
 
-        // Write package data to cache
-        const file = try io_helper.createFile(cache_path, .{});
-        defer io_helper.closeFile(file);
-        try io_helper.writeAllToFile(file, data);
+        // Atomic write via unique sibling temp file so concurrent workers or a
+        // mid-write crash can never leave a truncated archive at cache_path.
+        var rand_bytes: [8]u8 = undefined;
+        io_helper.randomBytes(&rand_bytes);
+        const suffix = std.mem.readInt(u64, &rand_bytes, .big);
+        const tmp_path = try std.fmt.allocPrint(self.allocator, "{s}.{x}.tmp", .{ cache_path, suffix });
+        defer self.allocator.free(tmp_path);
+        errdefer io_helper.deleteFile(tmp_path) catch {};
+        {
+            const file = try io_helper.createFile(tmp_path, .{});
+            defer io_helper.closeFile(file);
+            try io_helper.writeAllToFile(file, data);
+        }
+        try io_helper.rename(tmp_path, cache_path);
 
         // Create metadata
         const key = try getCacheKey(self.allocator, name, version);

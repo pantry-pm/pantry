@@ -491,23 +491,18 @@ pub fn findBestMatch(versions: []const []const u8, constraint_str: []const u8) ?
     const constraint = parseConstraint(constraint_str) catch return null;
 
     var best: ?[]const u8 = null;
-    var best_v: ?Version = null;
 
     for (versions) |ver| {
         if (!satisfiesConstraint(ver, constraint)) continue;
-        const v = parseVersion(ver) catch continue;
-        if (best_v) |bv| {
-            // Pick higher version
-            if (v.major > bv.major or
-                (v.major == bv.major and v.minor > bv.minor) or
-                (v.major == bv.major and v.minor == bv.minor and v.patch > bv.patch))
-            {
+        _ = parseVersion(ver) catch continue;
+        if (best) |b| {
+            // Full comparison preserves 4th build components, OpenSSL letter
+            // suffixes, and prerelease vs release ordering.
+            if (compareVersions(ver, b) == .gt) {
                 best = ver;
-                best_v = v;
             }
         } else {
             best = ver;
-            best_v = v;
         }
     }
     return best;
@@ -522,24 +517,18 @@ pub fn findBestMatchFromJsonKeys(
     const constraint = parseConstraint(constraint_str) catch return null;
 
     var best: ?[]const u8 = null;
-    var best_v: ?Version = null;
 
     var it = versions_obj.iterator();
     while (it.next()) |entry| {
         const ver = entry.key_ptr.*;
         if (!satisfiesConstraint(ver, constraint)) continue;
-        const v = parseVersion(ver) catch continue;
-        if (best_v) |bv| {
-            if (v.major > bv.major or
-                (v.major == bv.major and v.minor > bv.minor) or
-                (v.major == bv.major and v.minor == bv.minor and v.patch > bv.patch))
-            {
+        _ = parseVersion(ver) catch continue;
+        if (best) |b| {
+            if (compareVersions(ver, b) == .gt) {
                 best = ver;
-                best_v = v;
             }
         } else {
             best = ver;
-            best_v = v;
         }
     }
     return best;

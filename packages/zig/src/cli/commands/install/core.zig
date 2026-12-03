@@ -1037,13 +1037,6 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
             }
         };
 
-        // Create backup of current state
-        checkpoint.createBackup(proj_dir) catch |err| {
-            if (options.verbose) {
-                style.print("Could not create backup: {}\n", .{err});
-            }
-        };
-
         // Load or create lockfile
         var lock_file = try lockfile_hooks.loadOrCreateLockfile(allocator, cwd);
         defer lock_file.deinit();
@@ -1289,19 +1282,23 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
             else
                 dep.name;
 
-            // Create pantry/{package} directory structure
-            const pkg_modules_dir = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ pantry_dir, pkg_name });
-            defer allocator.free(pkg_modules_dir);
-            try io_helper.makePath(pkg_modules_dir);
-
-            // Validate the resolved package name for path safety
-            if (std.mem.indexOf(u8, pkg_name, "..") != null or
-                std.mem.indexOfScalar(u8, pkg_name, '\\') != null)
+            // Validate the resolved package name for path safety BEFORE creating
+            // any directory under pantry_dir.
+            if (pkg_name.len == 0 or
+                pkg_name[0] == '/' or
+                std.mem.indexOf(u8, pkg_name, "..") != null or
+                std.mem.indexOfScalar(u8, pkg_name, '\\') != null or
+                std.mem.indexOfScalar(u8, pkg_name, 0) != null)
             {
                 style.printFailed(dep.name, "", "invalid package name");
                 failed_count += 1;
                 continue;
             }
+
+            // Create pantry/{package} directory structure
+            const pkg_modules_dir = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ pantry_dir, pkg_name });
+            defer allocator.free(pkg_modules_dir);
+            try io_helper.makePath(pkg_modules_dir);
 
             // Create symlink to source directory for build system
             const src_link_path = try std.fmt.allocPrint(allocator, "{s}/src", .{pkg_modules_dir});
@@ -1580,6 +1577,19 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
         // Clean up checkpoint file on completion (resume rarely useful, avoids polluting project)
         checkpoint.cleanup();
 
+        // Prune empty ~/.local/share/pantry/envs/* dir when everything landed in
+        // project-local pantry/ instead of the global env dir.
+        var cached_env_path: []const u8 = env_dir;
+        if (workspace.isEmptyEnvDir(env_dir)) {
+            io_helper.deleteTree(env_dir) catch {};
+            var local_bin_buf: [std.fs.max_path_bytes]u8 = undefined;
+            if (std.fmt.bufPrint(&local_bin_buf, "{s}/pantry/.bin", .{proj_dir})) |local_bin| {
+                if (io_helper.accessAbsolute(local_bin, .{})) |_| {
+                    cached_env_path = pantry_dir;
+                } else |_| {}
+            } else |_| {}
+        }
+
         // Update env cache so shell:lookup finds this env on next cd (no binary re-scan needed)
         {
             const env_cache_mod = lib.cache.env_cache;
@@ -1588,12 +1598,14 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
                 defer ec.deinit();
 
                 const project_hash_for_cache = string.md5Hash(proj_dir);
-                const dep_mtime: i128 = if (deps_file_path) |path| blk: {
-                    const f = io_helper.cwd().openFile(io_helper.io, path, .{}) catch break :blk 0;
-                    defer f.close(io_helper.io);
-                    const fstat = f.stat(io_helper.io) catch break :blk 0;
-                    break :blk @divFloor(fstat.mtime.toNanoseconds(), std.time.ns_per_s);
-                } else 0;
+                var dep_mtime: i128 = 0;
+                var dep_size: u64 = 0;
+                if (deps_file_path) |path| {
+                    if (io_helper.statFile(path)) |fstat| {
+                        dep_mtime = @divFloor(fstat.mtime, std.time.ns_per_s);
+                        dep_size = fstat.size;
+                    } else |_| {}
+                }
 
                 const now = @as(i64, @intCast((io_helper.clockGettime()).sec));
                 const entry = allocator.create(env_cache_mod.Entry) catch null;
@@ -1602,7 +1614,8 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
                         .hash = project_hash_for_cache,
                         .dep_file = allocator.dupe(u8, deps_file_path orelse "") catch "",
                         .dep_mtime = dep_mtime,
-                        .path = allocator.dupe(u8, env_dir) catch "",
+                        .dep_size = dep_size,
+                        .path = allocator.dupe(u8, cached_env_path) catch "",
                         .env_vars = std.StringHashMap([]const u8).init(allocator),
                         .created_at = now,
                         .cached_at = now,
@@ -2431,6 +2444,10 @@ fn installCompanionDepsFile(
 
     var pipeline_result = try pipeline.run(allocator, &shared_installer, pipeline_deps, project_root, options.verbose);
     defer pipeline_result.deinit(allocator);
+
+    if (workspace.isEmptyEnvDir(env_dir)) {
+        io_helper.deleteTree(env_dir) catch {};
+    }
 
     var failed_count: usize = 0;
     for (pipeline_result.results) |result| {

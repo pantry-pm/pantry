@@ -1891,7 +1891,7 @@ pub fn installWorkspaceCommandWithOptions(
 }
 
 /// True when `env_dir` contains no files/symlinks and at most an empty `bin/` directory.
-fn isEmptyEnvDir(env_dir: []const u8) bool {
+pub fn isEmptyEnvDir(env_dir: []const u8) bool {
     var dir = io_helper.openDirAbsoluteForIteration(env_dir) catch return true;
     defer dir.close();
 

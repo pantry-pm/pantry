@@ -1405,11 +1405,23 @@ pub const Installer = struct {
 
         // Content-addressed tarball cache: check if we already have this tarball on disk
         const cached_tarball = self.cache.get(spec.name, spec.version) catch null;
-        const tarball_data = if (cached_tarball) |meta| blk: {
+        var tarball_data: ?[]const u8 = if (cached_tarball) |meta| blk: {
             if (options.verbose) std.debug.print("[verbose:npm] found cached tarball for {s} @ {s}\n", .{ spec.name, spec.version });
             break :blk io_helper.readFileAlloc(self.allocator, meta.cache_path, 256 * 1024 * 1024) catch null;
         } else null;
 
+        // Evict corrupted cache hits so a single bad cached archive self-heals on retry.
+        if (tarball_data) |cached_bytes| {
+            if (options.expected_integrity) |expected| {
+                if (expected.len > 0 and !@import("pipeline.zig").verifyIntegrity(self.allocator, cached_bytes, expected)) {
+                    self.allocator.free(cached_bytes);
+                    tarball_data = null;
+                    self.cache.remove(spec.name, spec.version) catch {};
+                }
+            }
+        }
+
+        var downloaded_fresh = false;
         const tarball_bytes = tarball_data orelse blk: {
             if (options.verbose) std.debug.print("[verbose:npm] downloading tarball: {s}\n", .{tarball_url});
             // Download tarball via shared connection pool with retry (handles transient failures)
@@ -1445,22 +1457,24 @@ pub const Installer = struct {
                 return error.DownloadFailed;
             };
 
-            // Store in content-addressed cache for future installs
-            var checksum: [32]u8 = undefined;
-            std.crypto.hash.sha2.Sha256.hash(dl, &checksum, .{});
-            self.cache.put(spec.name, spec.version, tarball_url, checksum, dl) catch {};
-
+            downloaded_fresh = true;
             break :blk dl;
         };
         defer self.allocator.free(tarball_bytes);
 
-        // The bytes must be the ones the registry (or pantry.lock) vouched for
-        // before anything reaches disk.
+        // Verify integrity BEFORE storing in cache or touching disk so tampered
+        // or corrupted bytes can never poison ~/.pantry/cache.
         if (options.expected_integrity) |expected| {
             if (expected.len > 0 and !@import("pipeline.zig").verifyIntegrity(self.allocator, tarball_bytes, expected)) {
                 if (!options.quiet) style.print("  ✗ Integrity mismatch for {s}@{s} (expected {s})\n", .{ spec.name, spec.version, expected[0..@min(expected.len, 80)] });
                 return error.IntegrityMismatch;
             }
+        }
+
+        if (downloaded_fresh) {
+            var checksum: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash(tarball_bytes, &checksum, .{});
+            self.cache.put(spec.name, spec.version, tarball_url, checksum, tarball_bytes) catch {};
         }
         const recorded_integrity: ?[]const u8 = if (!options.record_integrity)
             null

@@ -137,9 +137,33 @@ pub fn installPhpDeps(allocator: std.mem.Allocator, project_dir: []const u8, ver
     return installed_count > 0;
 }
 
+fn isSafeComposerPackageName(name: []const u8) bool {
+    const slash = std.mem.indexOfScalar(u8, name, '/') orelse return false;
+    if (slash == 0 or slash + 1 >= name.len) return false;
+    if (std.mem.indexOfScalarPos(u8, name, slash + 1, '/') != null) return false;
+    const vendor = name[0..slash];
+    const pkg = name[slash + 1 ..];
+    if (std.mem.eql(u8, vendor, ".") or std.mem.eql(u8, vendor, "..")) return false;
+    if (std.mem.eql(u8, pkg, ".") or std.mem.eql(u8, pkg, "..")) return false;
+    for (name) |c| {
+        if (c == '/') continue;
+        if (!std.ascii.isAlphanumeric(c) and c != '.' and c != '_' and c != '-') return false;
+    }
+    return true;
+}
+
+fn isSuccessfulExit(term: std.process.Child.Term) bool {
+    return switch (term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+}
+
 /// Download and extract a single package, using cache when available
 fn downloadAndExtract(allocator: std.mem.Allocator, name: []const u8, vendor_dir: []const u8, cache_dir: []const u8, verbose: bool) !bool {
     _ = verbose;
+
+    if (!isSafeComposerPackageName(name)) return false;
 
     // Perf: Stack buffers for safe name, cache path, and package dir (avoids 3 heap allocs)
     var safe_name_buf: [256]u8 = undefined;
@@ -154,7 +178,7 @@ fn downloadAndExtract(allocator: std.mem.Allocator, name: []const u8, vendor_dir
 
     var pkg_dir_buf: [std.fs.max_path_bytes]u8 = undefined;
     const pkg_dir = std.fmt.bufPrint(&pkg_dir_buf, "{s}/{s}", .{ vendor_dir, name }) catch return false;
-    io_helper.makePath(pkg_dir) catch {};
+    io_helper.makePath(pkg_dir) catch return false;
 
     const cached = blk: {
         io_helper.accessAbsolute(cache_path, .{}) catch break :blk false;
@@ -168,7 +192,7 @@ fn downloadAndExtract(allocator: std.mem.Allocator, name: []const u8, vendor_dir
         }, .{}) catch return false;
         defer allocator.free(unzip_result.stdout);
         defer allocator.free(unzip_result.stderr);
-        return true;
+        return isSuccessfulExit(unzip_result.term);
     }
 
     // Perf: Stack buffer for API URL (avoids heap alloc)
@@ -199,7 +223,7 @@ fn downloadAndExtract(allocator: std.mem.Allocator, name: []const u8, vendor_dir
     defer allocator.free(unzip_result.stdout);
     defer allocator.free(unzip_result.stderr);
 
-    return true;
+    return isSuccessfulExit(unzip_result.term);
 }
 
 /// Extract dist URL using JSON parser (more robust than string search)

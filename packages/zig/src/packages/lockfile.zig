@@ -476,14 +476,20 @@ fn writeLockfileForce(allocator: std.mem.Allocator, lockfile: *const types.Lockf
 
     try buf.appendSlice(allocator, "\n  }\n}\n");
 
-    // Atomic write: write to temp file, then rename over the target.
-    // This prevents corruption if the process is killed mid-write.
-    const tmp_path = try std.fmt.allocPrint(allocator, "{s}.tmp", .{file_path});
+    // Atomic write: write to unique sibling temp file, CLOSE it before rename
+    // (required on Windows and prevents corruption if killed mid-write).
+    var rand_bytes: [8]u8 = undefined;
+    io_helper.randomBytes(&rand_bytes);
+    const suffix = std.mem.readInt(u64, &rand_bytes, .big);
+    const tmp_path = try std.fmt.allocPrint(allocator, "{s}.{x}.tmp", .{ file_path, suffix });
     defer allocator.free(tmp_path);
+    errdefer io_helper.cwd().deleteFile(io_helper.io, tmp_path) catch {};
 
-    const file = try io_helper.cwd().createFile(io_helper.io, tmp_path, .{});
-    defer file.close(io_helper.io);
-    try io_helper.writeAllToFile(file, buf.items);
+    {
+        const file = try io_helper.cwd().createFile(io_helper.io, tmp_path, .{});
+        defer file.close(io_helper.io);
+        try io_helper.writeAllToFile(file, buf.items);
+    }
 
     // Rename temp file to final path (atomic on POSIX)
     io_helper.rename(tmp_path, file_path) catch {

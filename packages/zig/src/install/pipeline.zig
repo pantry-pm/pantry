@@ -1011,7 +1011,11 @@ fn resolveFullTree(
 
     // Track resolved packages by name to deduplicate
     var seen = std.StringHashMap(void).init(allocator);
-    defer seen.deinit();
+    defer {
+        var seen_it = seen.keyIterator();
+        while (seen_it.next()) |key| allocator.free(key.*);
+        seen.deinit();
+    }
 
     // BFS wave queue: starts with top-level deps
     var current_wave = std.ArrayList(PipelineDep).empty;
@@ -1083,34 +1087,29 @@ fn resolveFullTree(
         for (results, 0..) |maybe_result, ri| {
             if (maybe_result) |res| {
                 const result = res;
-                // Add to resolved list if not seen
-                if (!seen.contains(result.version)) {
-                    // Use name as dedup key (hoisted: first version wins)
-                    const name_key = current_wave.items[ri].name;
-                    if (!seen.contains(name_key)) {
-                        try seen.put(try allocator.dupe(u8, name_key), {});
-                        try resolved.append(allocator, .{
-                            .name = result.version, // transfer ownership
-                            .version = result.version,
-                            .tarball_url = result.tarball_url,
-                            .integrity = result.integrity,
-                            .source = .npm,
-                            .optional = current_wave.items[ri].optional,
-                            .lock_only = !result.platform_ok,
-                            .pinned = inst.pinFor(current_wave.items[ri].name) != null,
-                        });
-                        // Fix: name should be the dep name, not the version
-                        resolved.items[resolved.items.len - 1].name = try allocator.dupe(u8, name_key);
+                // Use name as dedup key (hoisted: first version wins)
+                const name_key = current_wave.items[ri].name;
+                if (!seen.contains(name_key)) {
+                    const seen_key = try allocator.dupe(u8, name_key);
+                    errdefer allocator.free(seen_key);
+                    const owned_name = try allocator.dupe(u8, name_key);
+                    errdefer allocator.free(owned_name);
+                    try seen.put(seen_key, {});
+                    try resolved.append(allocator, .{
+                        .name = owned_name,
+                        .version = result.version,
+                        .tarball_url = result.tarball_url,
+                        .integrity = result.integrity,
+                        .source = .npm,
+                        .optional = current_wave.items[ri].optional,
+                        .lock_only = !result.platform_ok,
+                        .pinned = inst.pinFor(current_wave.items[ri].name) != null,
+                    });
 
-                        // Record in hoisted cache for dedup in later waves
-                        if (result.platform_ok) inst.hoisted_versions.put(name_key, result.version);
-                    } else {
-                        // Already resolved, free the result
-                        allocator.free(result.version);
-                        allocator.free(result.tarball_url);
-                        if (result.integrity) |i| allocator.free(i);
-                    }
+                    // Record in hoisted cache for dedup in later waves
+                    if (result.platform_ok) inst.hoisted_versions.put(name_key, result.version);
                 } else {
+                    // Already resolved, free the result
                     allocator.free(result.version);
                     allocator.free(result.tarball_url);
                     if (result.integrity) |i| allocator.free(i);
@@ -1458,12 +1457,22 @@ const DownloadThreadCtx = struct {
                 continue;
             };
 
-            // Check content-addressed cache
+            // Check content-addressed cache; evict and re-download once if a
+            // cached copy fails integrity verification rather than failing forever.
             const cached_tarball = ctx.installer.cache.get(pkg.name, pkg.version) catch null;
-            const tarball_data = if (cached_tarball) |meta|
+            var tarball_data: ?[]const u8 = if (cached_tarball) |meta|
                 io_helper.readFileAlloc(ctx.installer.allocator, meta.cache_path, 256 * 1024 * 1024) catch null
             else
                 null;
+            if (tarball_data) |cached_bytes| {
+                if (pkg.integrity) |integrity| {
+                    if (integrity.len > 0 and !verifyIntegrity(ctx.installer.allocator, cached_bytes, integrity)) {
+                        ctx.installer.allocator.free(cached_bytes);
+                        tarball_data = null;
+                        ctx.installer.cache.remove(pkg.name, pkg.version) catch {};
+                    }
+                }
+            }
 
             // Offline mode: if tarball isn't in the content-addressed cache, we refuse to
             // touch the network. A clear error message is surfaced via error_msg so the
@@ -1484,6 +1493,7 @@ const DownloadThreadCtx = struct {
                 continue;
             }
 
+            var downloaded_fresh = false;
             const tarball_bytes = tarball_data orelse dl_blk: {
                 // Download tarball with retry
                 var downloaded: ?[]const u8 = null;
@@ -1510,14 +1520,7 @@ const DownloadThreadCtx = struct {
                     ctx.results[i] = .{ .name = owned_name, .version = owned_version, .success = false, .error_msg = em };
                     continue;
                 };
-
-                // Store in content-addressed cache
-                var checksum: [32]u8 = undefined;
-                std.crypto.hash.sha2.Sha256.hash(dl, &checksum, .{});
-                ctx.installer.cache.put(pkg.name, pkg.version, pkg.tarball_url, checksum, dl) catch |err| {
-                    if (ctx.verbose) std.debug.print("[verbose:pipeline] cache put failed: {s}\n", .{@errorName(err)});
-                };
-
+                downloaded_fresh = true;
                 break :dl_blk dl;
             };
 
@@ -1527,9 +1530,8 @@ const DownloadThreadCtx = struct {
             }
             defer ctx.installer.allocator.free(tarball_bytes.?);
 
-            // Integrity verification — if the resolver gave us an integrity value
-            // (SRI or raw hex), make sure the bytes match before we touch disk.
-            // Unknown formats are accepted silently to avoid bricking installs.
+            // Integrity verification BEFORE writing into the content-addressed
+            // cache so tampered or corrupt bytes can never poison ~/.pantry/cache.
             if (pkg.integrity) |integrity| {
                 if (integrity.len > 0 and !verifyIntegrity(ctx.installer.allocator, tarball_bytes.?, integrity)) {
                     const em = std.fmt.allocPrint(
@@ -1545,6 +1547,14 @@ const DownloadThreadCtx = struct {
                     };
                     continue;
                 }
+            }
+
+            if (downloaded_fresh) {
+                var checksum: [32]u8 = undefined;
+                std.crypto.hash.sha2.Sha256.hash(tarball_bytes.?, &checksum, .{});
+                ctx.installer.cache.put(pkg.name, pkg.version, pkg.tarball_url, checksum, tarball_bytes.?) catch |err| {
+                    if (ctx.verbose) std.debug.print("[verbose:pipeline] cache put failed: {s}\n", .{@errorName(err)});
+                };
             }
 
             // Atomic extraction: extract into <install_dir>.partial first, then rename
@@ -1597,9 +1607,8 @@ const DownloadThreadCtx = struct {
             };
             io_helper.deleteTree(install_dir) catch {};
             io_helper.rename(partial_dir, install_dir) catch {
-                // Best-effort recovery: fall back to moving by copy, then clean up.
-                io_helper.makePath(install_dir) catch {};
-                // Leave a breadcrumb so partial contents are cleaned next run
+                // Leave install_dir absent on rename failure so future lockfile
+                // checks never treat an empty directory as an installed package.
                 io_helper.deleteTree(partial_dir) catch {};
                 ctx.results[i] = .{ .name = owned_name, .version = owned_version, .success = false, .error_msg = null };
                 continue;

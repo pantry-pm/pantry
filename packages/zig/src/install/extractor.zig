@@ -456,18 +456,9 @@ pub fn tryVerifyWithSidecarChecksum(
     const checksum_url = try std.fmt.allocPrint(allocator, "{s}.sha256", .{archive_url});
     defer allocator.free(checksum_url);
 
-    // Try to download checksum file to temp location
-    const checksum_file = try std.fmt.allocPrint(allocator, "{s}.sha256", .{archive_path});
-    defer allocator.free(checksum_file);
-
-    // Download checksum file using native HTTP (no curl subprocess)
-    io_helper.httpDownloadFile(allocator, checksum_url, checksum_file) catch {
+    // Fetch small sidecar checksum directly into memory (no temp file left on disk).
+    const checksum_content = io_helper.httpGetTimeout(allocator, checksum_url, &.{}, 15_000) catch {
         // No checksum file available (404 or network error)
-        return false;
-    };
-
-    // Read expected checksum from file (checksum files are small, 256 bytes is plenty)
-    const checksum_content = io_helper.readFileAlloc(allocator, checksum_file, 256) catch {
         return false;
     };
     defer allocator.free(checksum_content);
