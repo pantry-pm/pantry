@@ -4,46 +4,14 @@ import desktopCatalog from '../../../catalog/desktop.json'
 const DESKTOP_APPS = desktopCatalog.apps
 const DESKTOP_FONTS = desktopCatalog.fonts
 
-function weakEtag(body: string | Uint8Array): string {
-  const hash = new Bun.CryptoHasher('sha256').update(body).digest('hex').slice(0, 16)
-  return `W/"${hash}"`
-}
-
-function strongEtag(body: ArrayBuffer | Uint8Array | string): string {
-  const hash = new Bun.CryptoHasher('sha256').update(body).digest('hex').slice(0, 32)
-  return `"${hash}"`
-}
-
-/** RFC 9110 weak comparison for `If-None-Match` (handles `*` and comma-separated lists). */
-function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
-  if (!ifNoneMatch) return false
-  const trimmed = ifNoneMatch.trim()
-  if (trimmed === '*') return true
-  const stripWeak = (tag: string) => tag.startsWith('W/') ? tag.slice(2) : tag
-  const target = stripWeak(etag)
-  for (const part of trimmed.split(',')) {
-    if (stripWeak(part.trim()) === target) return true
-  }
-  return false
-}
-
-function safeDecodeUriComponent(value: string): string | null {
-  try {
-    return decodeURIComponent(value)
-  }
-  catch {
-    return null
-  }
-}
-
 const CATALOG_JSON = JSON.stringify(packageCatalog)
 const CATALOG_ETAG = weakEtag(CATALOG_JSON)
 const CATALOG_BYTE_LENGTH = String(Buffer.byteLength(CATALOG_JSON))
 const _desktopCatalogCache = new BoundedAsyncCache<string, { body: string, etag: string, byteLength: string }>(64, 5 * 60_000)
-import { timingSafeEqual } from 'node:crypto'
 import { resolve, dirname, relative } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { constantTimeEquals, etagMatches, safeDecodeUriComponent, strongEtag, weakEtag } from './http-cache'
 import { installRegistryShutdown } from './shutdown'
 import type { RegistryConfig, AuthStorage, PackagePaywall, PackageRecord, SearchResult } from './types'
 import { Registry, createLocalRegistry, createRegistryFromEnv } from './registry'
@@ -6649,17 +6617,6 @@ async function handleBinaryProxy(
 // Read lazily (see getRegistryToken rationale above).
 function getDashboardToken(): string | undefined {
   return process.env.PANTRY_TOKEN
-}
-
-function constantTimeEquals(a: string, b: string): boolean {
-  const rawA = Buffer.from(a)
-  const rawB = Buffer.from(b)
-  const maxLen = Math.max(rawA.byteLength, rawB.byteLength, 1)
-  const bufA = Buffer.alloc(maxLen)
-  const bufB = Buffer.alloc(maxLen)
-  rawA.copy(bufA)
-  rawB.copy(bufB)
-  return timingSafeEqual(bufA, bufB) && rawA.byteLength === rawB.byteLength
 }
 
 function getDashboardAuth(req: Request, url?: URL): boolean {

@@ -26,6 +26,10 @@ import {
   scanPackageArtifact,
   type MalwareScanner,
 } from './malware-scanning'
+import { constantTimeEquals, etagMatches, jsonCachedResponse, safeDecodeUriComponent, strongEtag } from './http-cache'
+
+const SAFE_VERSION_RE = /^[a-zA-Z0-9._+-]{1,64}$/
+const SAFE_PHP_SEGMENT_RE = /^[a-zA-Z0-9._-]{1,128}$/
 
 /**
  * Handle PHP package routes
@@ -43,13 +47,17 @@ export async function handlePhpRoutes(
   // Remove /php prefix
   const phpPath = path.replace(/^\/php/, '')
 
-  // GET /php/search
-  if (phpPath === '/search' && req.method === 'GET') {
+  // GET/HEAD /php/search
+  if (phpPath === '/search' && (req.method === 'GET' || req.method === 'HEAD')) {
     const query = url.searchParams.get('q') || ''
-    const limit = Math.min(Number.parseInt(url.searchParams.get('limit') || '20', 10), 100)
+    if (query.length > 256) {
+      return Response.json({ error: 'Search query too long' }, { status: 400, headers: corsHeaders })
+    }
+    const parsedLimit = Number.parseInt(url.searchParams.get('limit') || '20', 10)
+    const limit = Math.min(Math.max(Number.isFinite(parsedLimit) ? parsedLimit : 20, 1), 100)
     const results = await storage.search(query, limit)
 
-    return Response.json({
+    return jsonCachedResponse(req, {
       results: results.map(r => ({
         name: r.name,
         version: r.latest,
@@ -58,7 +66,7 @@ export async function handlePhpRoutes(
         authors: r.authors,
         type: r.type,
       })),
-    }, { headers: corsHeaders })
+    }, { ...corsHeaders, 'Cache-Control': 'public, max-age=60' })
   }
 
   // POST /php/publish
@@ -74,7 +82,12 @@ export async function handlePhpRoutes(
     if (!authResult.valid) {
       return Response.json({ error: authResult.error }, { status: 401, headers: corsHeaders })
     }
-    const packageName = `${decodeURIComponent(deleteMatch[1])}/${decodeURIComponent(deleteMatch[2])}`
+    const vendor = safeDecodeUriComponent(deleteMatch[1])
+    const pkg = safeDecodeUriComponent(deleteMatch[2])
+    if (!vendor || !pkg || !SAFE_PHP_SEGMENT_RE.test(vendor) || !SAFE_PHP_SEGMENT_RE.test(pkg) || vendor.includes('..') || pkg.includes('..')) {
+      return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
+    }
+    const packageName = `${vendor}/${pkg}`
     await storage.deletePackage(packageName)
     return Response.json({ success: true, message: `Deleted ${packageName}` }, { headers: corsHeaders })
   }
@@ -82,18 +95,30 @@ export async function handlePhpRoutes(
   // Package routes: /php/packages/{vendor}/{package}...
   const packageMatch = phpPath.match(/^\/packages\/([^/]+)\/([^/]+)(?:\/(.+))?$/)
   if (packageMatch) {
-    const packageName = `${decodeURIComponent(packageMatch[1])}/${decodeURIComponent(packageMatch[2])}`
+    const vendor = safeDecodeUriComponent(packageMatch[1])
+    const pkg = safeDecodeUriComponent(packageMatch[2])
+    if (!vendor || !pkg || !SAFE_PHP_SEGMENT_RE.test(vendor) || !SAFE_PHP_SEGMENT_RE.test(pkg) || vendor.includes('..') || pkg.includes('..')) {
+      return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
+    }
+    const packageName = `${vendor}/${pkg}`
     const rest = packageMatch[3]
+    const isRead = req.method === 'GET' || req.method === 'HEAD'
 
-    // GET /php/packages/{vendor}/{package}/versions
-    if (rest === 'versions' && req.method === 'GET') {
+    // GET/HEAD /php/packages/{vendor}/{package}/versions
+    if (rest === 'versions' && isRead) {
       const versions = await storage.listVersions(packageName)
-      return Response.json({ name: packageName, versions }, { headers: corsHeaders })
+      return jsonCachedResponse(req, { name: packageName, versions }, {
+        ...corsHeaders,
+        'Cache-Control': 'public, max-age=60, must-revalidate',
+      })
     }
 
-    // GET /php/packages/{vendor}/{package}/{version}/tarball
-    if (rest?.endsWith('/tarball') && req.method === 'GET') {
-      const version = rest.replace('/tarball', '')
+    // GET/HEAD /php/packages/{vendor}/{package}/{version}/tarball
+    if (rest?.endsWith('/tarball') && isRead) {
+      const version = safeDecodeUriComponent(rest.slice(0, -'/tarball'.length))
+      if (!version || !SAFE_VERSION_RE.test(version)) {
+        return Response.json({ error: 'Invalid version' }, { status: 400, headers: corsHeaders })
+      }
       const tarball = await storage.downloadTarball(packageName, version)
 
       if (!tarball) {
@@ -103,26 +128,43 @@ export async function handlePhpRoutes(
         )
       }
 
-      // Track download
-      analytics?.trackDownload({
-        packageName,
-        version,
-        timestamp: new Date().toISOString(),
-        userAgent: req.headers.get('user-agent') || undefined,
-      }).catch(err => console.warn('Analytics tracking failed:', err))
+      // Track download on GET (not HEAD probes)
+      if (req.method === 'GET') {
+        analytics?.trackDownload({
+          packageName,
+          version,
+          timestamp: new Date().toISOString(),
+          userAgent: req.headers.get('user-agent') || undefined,
+        }).catch(err => console.warn('Analytics tracking failed:', err))
+      }
 
-      return new Response(tarball, {
+      const etag = strongEtag(tarball)
+      const cacheHeaders = {
+        ...corsHeaders,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'ETag': etag,
+      }
+      if (etagMatches(req.headers.get('if-none-match'), etag)) {
+        return new Response(null, { status: 304, headers: cacheHeaders })
+      }
+
+      return new Response(req.method === 'HEAD' ? null : tarball, {
         headers: {
-          ...corsHeaders,
+          ...cacheHeaders,
           'Content-Type': 'application/gzip',
+          'Content-Length': String(tarball.byteLength),
           'Content-Disposition': `attachment; filename="${packageName.replace('/', '-')}-${version}.tar.gz"`,
         },
       })
     }
 
-    // GET /php/packages/{vendor}/{package}/{version}
-    if (rest && !rest.includes('/') && req.method === 'GET') {
-      const metadata = await storage.getPackage(packageName, rest)
+    // GET/HEAD /php/packages/{vendor}/{package}/{version}
+    if (rest && !rest.includes('/') && isRead) {
+      const version = safeDecodeUriComponent(rest)
+      if (!version || !SAFE_VERSION_RE.test(version)) {
+        return Response.json({ error: 'Invalid version' }, { status: 400, headers: corsHeaders })
+      }
+      const metadata = await storage.getPackage(packageName, version)
       if (!metadata) {
         return Response.json(
           { error: 'Package version not found' },
@@ -130,14 +172,14 @@ export async function handlePhpRoutes(
         )
       }
 
-      return Response.json({
+      return jsonCachedResponse(req, {
         ...metadata,
         composerRequire: generateComposerRequire(packageName, metadata.version),
-      }, { headers: corsHeaders })
+      }, { ...corsHeaders, 'Cache-Control': 'public, max-age=300, must-revalidate' })
     }
 
-    // GET /php/packages/{vendor}/{package}
-    if (!rest && req.method === 'GET') {
+    // GET/HEAD /php/packages/{vendor}/{package}
+    if (!rest && isRead) {
       const metadata = await storage.getPackage(packageName)
       if (!metadata) {
         return Response.json(
@@ -146,10 +188,10 @@ export async function handlePhpRoutes(
         )
       }
 
-      return Response.json({
+      return jsonCachedResponse(req, {
         ...metadata,
         composerRequire: generateComposerRequire(packageName, metadata.version),
-      }, { headers: corsHeaders })
+      }, { ...corsHeaders, 'Cache-Control': 'public, max-age=60, must-revalidate' })
     }
   }
 
@@ -179,14 +221,7 @@ function validateToken(authHeader: string | null): { valid: boolean, error?: str
     ? authHeader.slice(7)
     : authHeader
 
-  // Pad both to same length to prevent length-based timing leaks
-  const crypto = require('node:crypto')
-  const maxLen = Math.max(token.length, registryToken.length)
-  const tokenBuf = Buffer.alloc(maxLen)
-  const registryBuf = Buffer.alloc(maxLen)
-  Buffer.from(token).copy(tokenBuf)
-  Buffer.from(registryToken).copy(registryBuf)
-  if (!crypto.timingSafeEqual(tokenBuf, registryBuf) || token.length !== registryToken.length) {
+  if (!constantTimeEquals(token, registryToken)) {
     return { valid: false, error: 'Invalid token' }
   }
 
