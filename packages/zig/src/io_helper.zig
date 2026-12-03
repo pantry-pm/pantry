@@ -1307,10 +1307,20 @@ pub fn waitWithTimeout(child: *std.process.Child, timeout_ms: u64) !WaitWithTime
         const elapsed_ms: u64 = if (elapsed_raw <= 0) 0 else @intCast(elapsed_raw);
 
         if (elapsed_ms >= timeout_ms) {
-            // Best-effort termination. Waiter thread will reap process exit.
+            // Send SIGTERM first, then escalate to SIGKILL after a 2s grace period
+            // so a SIGTERM-ignoring child never hangs waitWithTimeout indefinitely.
             kill(child);
+            const term_start_ms = getMilliTimestamp();
+            var escalated = false;
 
             while (!state.done.load(.acquire)) {
+                if (!escalated) {
+                    const grace_raw = getMilliTimestamp() - term_start_ms;
+                    if (grace_raw >= 2000) {
+                        killForce(child);
+                        escalated = true;
+                    }
+                }
                 nanosleep(0, 10 * std.time.ns_per_ms);
             }
 
@@ -1353,6 +1363,18 @@ pub fn kill(child: *std.process.Child) void {
         if (@hasField(@TypeOf(child.*), "id")) {
             const pid = if (@typeInfo(@TypeOf(child.id)) == .optional) (child.id orelse return) else child.id;
             std.posix.kill(pid, std.posix.SIG.TERM) catch {};
+        }
+    } else if (comptime @hasDecl(@TypeOf(child.*), "kill")) {
+        child.kill(getIo());
+    }
+}
+
+/// Force-kill a spawned child process with SIGKILL (safe if already exited)
+pub fn killForce(child: *std.process.Child) void {
+    if (builtin.os.tag != .windows) {
+        if (@hasField(@TypeOf(child.*), "id")) {
+            const pid = if (@typeInfo(@TypeOf(child.id)) == .optional) (child.id orelse return) else child.id;
+            std.posix.kill(pid, std.posix.SIG.KILL) catch {};
         }
     } else if (comptime @hasDecl(@TypeOf(child.*), "kill")) {
         child.kill(getIo());

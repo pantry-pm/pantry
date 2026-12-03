@@ -174,8 +174,8 @@ fn classifyDep(name: []const u8, version: []const u8) DepKind {
     // link: and workspace: are local — skip
     if (std.mem.startsWith(u8, version, "link:")) return .skip;
     if (std.mem.startsWith(u8, version, "workspace:")) return .skip;
-    // Local paths
-    if (std.mem.startsWith(u8, version, "~") or std.mem.startsWith(u8, version, "/") or std.mem.startsWith(u8, version, ".")) return .skip;
+    // Local paths (~/path, /path, ./path — do not match tilde semver ranges like ~1.2.3)
+    if (std.mem.startsWith(u8, version, "~/") or std.mem.startsWith(u8, version, "/") or std.mem.startsWith(u8, version, ".")) return .skip;
     // Explicit npm prefix
     if (std.mem.startsWith(u8, name, "npm:")) return .npm;
     // auto: prefix means "try pantry registry first, then npm" — classify by the underlying name

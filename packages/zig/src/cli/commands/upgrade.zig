@@ -4,7 +4,7 @@ const io_helper = lib.io_helper;
 const style = lib.style;
 const downloader = lib.install.downloader;
 const CommandResult = lib.commands.common.CommandResult;
-const compareVersions = lib.commands.outdated_cmd.compareVersions;
+const compareVersions = lib.packages.semver.compareVersions;
 
 const REPO = "pantry-pm/pantry";
 
@@ -262,6 +262,8 @@ pub fn upgradeCommand(allocator: std.mem.Allocator, _: []const []const u8, optio
     defer allocator.free(tmp_parent);
 
     io_helper.makePath(tmp_parent) catch {};
+    // Always start with a clean extraction directory so a failed extract cannot install a stale binary.
+    io_helper.deleteTree(tmp_dir) catch {};
     io_helper.makePath(tmp_dir) catch {};
 
     downloader.downloadFileQuiet(allocator, url, tmp_zip, false) catch |err| {
@@ -275,11 +277,9 @@ pub fn upgradeCommand(allocator: std.mem.Allocator, _: []const []const u8, optio
         return CommandResult.err(allocator, msg);
     };
 
-    // Extract
+    // Extract cross-platform and verify extraction succeeded
     style.print("  Extracting...\n", .{});
-    _ = io_helper.spawnAndWait(.{
-        .argv = &.{ "unzip", "-o", tmp_zip, "-d", tmp_dir },
-    }) catch |err| {
+    lib.install.extractor.extractArchive(allocator, tmp_zip, tmp_dir, "zip") catch |err| {
         const msg = try std.fmt.allocPrint(
             allocator,
             "Failed to extract update ({s}). Archive may be corrupt; try: pantry upgrade --canary",

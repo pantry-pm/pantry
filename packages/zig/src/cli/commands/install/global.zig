@@ -282,7 +282,8 @@ fn installPackagesWithScope(allocator: std.mem.Allocator, packages: []const []co
     for (packages, 0..) |pkg_str, i| {
         var name = pkg_str;
         var version: []const u8 = "latest";
-        if (std.mem.indexOf(u8, pkg_str, "@")) |at_pos| {
+        const search_start: usize = if (pkg_str.len > 0 and pkg_str[0] == '@') 1 else 0;
+        if (std.mem.indexOfScalarPos(u8, pkg_str, search_start, '@')) |at_pos| {
             name = pkg_str[0..at_pos];
             version = pkg_str[at_pos + 1 ..];
         }

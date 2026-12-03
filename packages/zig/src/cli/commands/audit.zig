@@ -197,7 +197,9 @@ pub fn auditCommand(
         vulnerabilities.deinit(allocator);
     }
 
-    try queryVulnerabilities(allocator, deps_map, &vulnerabilities);
+    queryVulnerabilities(allocator, deps_map, &vulnerabilities) catch {
+        return CommandResult.err(allocator, "Security audit failed: unable to query advisory registry");
+    };
 
     // Filter vulnerabilities based on options
     var filtered_vulns = std.ArrayList(Vulnerability).empty;
@@ -282,6 +284,31 @@ fn runSecurityScanner(
     scanner_name: []const u8,
     severity: ScannerSeverity,
 ) !CommandResult {
+    // Validate scanner_name against path traversal (`..`, `\`, NUL, extra `/`)
+    if (scanner_name.len == 0 or scanner_name.len > 214 or
+        std.mem.indexOfAny(u8, scanner_name, "\\\x00") != null or
+        scanner_name[0] == '/' or scanner_name[scanner_name.len - 1] == '/')
+    {
+        return CommandResult.err(allocator, "Invalid security scanner package name");
+    }
+    const scanner_bin_name: []const u8 = if (scanner_name[0] == '@') blk_scope: {
+        const slash = std.mem.indexOfScalar(u8, scanner_name, '/') orelse
+            return CommandResult.err(allocator, "Invalid scoped security scanner package name");
+        if (slash <= 1 or slash + 1 >= scanner_name.len or std.mem.indexOfScalarPos(u8, scanner_name, slash + 1, '/') != null)
+            return CommandResult.err(allocator, "Invalid scoped security scanner package name");
+        const scope = scanner_name[1..slash];
+        const pkg = scanner_name[slash + 1 ..];
+        if (std.mem.eql(u8, scope, ".") or std.mem.eql(u8, scope, "..") or
+            std.mem.eql(u8, pkg, ".") or std.mem.eql(u8, pkg, ".."))
+            return CommandResult.err(allocator, "Invalid scoped security scanner package name");
+        break :blk_scope pkg;
+    } else blk_plain: {
+        if (std.mem.indexOfScalar(u8, scanner_name, '/') != null or
+            std.mem.eql(u8, scanner_name, ".") or std.mem.eql(u8, scanner_name, ".."))
+            return CommandResult.err(allocator, "Invalid security scanner package name");
+        break :blk_plain scanner_name;
+    };
+
     // Get current working directory
     const cwd = try io_helper.getCwdAlloc(allocator);
     defer allocator.free(cwd);
@@ -307,11 +334,11 @@ fn runSecurityScanner(
         };
     };
 
-    // Determine scanner binary path
+    // Determine scanner binary path (using normalized bin name so scoped scanners work)
     const bin_path = try std.fmt.allocPrint(
         allocator,
         "{s}/node_modules/.bin/{s}",
-        .{ cwd, scanner_name },
+        .{ cwd, scanner_bin_name },
     );
     defer allocator.free(bin_path);
 
@@ -600,7 +627,7 @@ fn queryVulnerabilities(
     const payload_value = std.json.Value{ .object = payload };
     const json_bytes = std.json.Stringify.valueAlloc(allocator, payload_value, .{}) catch |err| {
         std.debug.print("warning: audit: failed to serialize request payload: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
     defer allocator.free(json_bytes);
 
@@ -610,7 +637,7 @@ fn queryVulnerabilities(
 
     const uri = std.Uri.parse("https://registry.npmjs.org/-/npm/v1/security/advisories/bulk") catch |err| {
         std.debug.print("warning: audit: failed to parse advisory URL: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
 
     var req = client.request(.POST, uri, .{
@@ -619,7 +646,7 @@ fn queryVulnerabilities(
         },
     }) catch |err| {
         std.debug.print("warning: audit: failed to open HTTP request: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
     defer req.deinit();
 
@@ -627,24 +654,24 @@ fn queryVulnerabilities(
     const json_buf = @constCast(json_bytes);
     req.sendBodyComplete(json_buf) catch |err| {
         std.debug.print("warning: audit: failed to send request body: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
 
     var redirect_buffer: [4096]u8 = undefined;
     var response = req.receiveHead(&redirect_buffer) catch |err| {
         std.debug.print("warning: audit: failed to receive response: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
 
     if (response.head.status != .ok) {
         std.debug.print("warning: audit: npm advisory API returned status {}\n", .{response.head.status});
-        return;
+        return error.AdvisoryQueryFailed;
     }
 
     const body_reader = response.reader(&.{});
     const body = body_reader.allocRemaining(allocator, std.Io.Limit.limited(10 * 1024 * 1024)) catch |err| {
         std.debug.print("warning: audit: failed to read response body: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
     defer allocator.free(body);
 
@@ -654,11 +681,11 @@ fn queryVulnerabilities(
     //     "url": "https://github.com/advisories/GHSA-...", "cwe": ["CWE-79"] }, ... ] }
     const parsed = std.json.parseFromSlice(std.json.Value, allocator, body, .{}) catch |err| {
         std.debug.print("warning: audit: failed to parse response JSON: {}\n", .{err});
-        return;
+        return error.AdvisoryQueryFailed;
     };
     defer parsed.deinit();
 
-    if (parsed.value != .object) return;
+    if (parsed.value != .object) return error.AdvisoryQueryFailed;
 
     var pkg_iter = parsed.value.object.iterator();
     while (pkg_iter.next()) |pkg_entry| {

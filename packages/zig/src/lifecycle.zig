@@ -349,6 +349,7 @@ pub fn executeScript(
         wrapped_cmd,
     }, .{
         .cwd = options.cwd,
+        .timeout_ms = options.timeout_ms,
     }) catch |err| {
         const error_msg = try std.fmt.allocPrint(allocator, "Failed to execute script: {}", .{err});
         return ScriptResult{
@@ -478,6 +479,7 @@ pub fn runLifecycleScript(
             .ignore_scripts = options.ignore_scripts,
             .verbose = options.verbose,
             .timeout_ms = options.timeout_ms,
+            .modules_dir = options.modules_dir,
         });
     };
     defer allocator.free(root_package_json);
@@ -509,6 +511,7 @@ pub fn runLifecycleScript(
         .ignore_scripts = options.ignore_scripts,
         .verbose = options.verbose,
         .timeout_ms = options.timeout_ms,
+        .modules_dir = options.modules_dir,
     });
 }
 

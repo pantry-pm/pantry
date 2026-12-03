@@ -1848,15 +1848,18 @@ fn auditAction(ctx: *cli.BaseCommand.ParseContext) !void {
         audit_level = lib.commands.Severity.fromString(level_str);
     }
 
-    // Parse ignore CVEs
+    // Parse ignore CVEs (supports comma-separated list, e.g. --ignore GHSA-1,GHSA-2)
     var ignore_cves = std.ArrayList([]const u8).empty;
     defer ignore_cves.deinit(allocator);
 
-    var i: usize = 0;
-    while (ctx.getOption("ignore")) |_| : (i += 1) {
-        // Note: zig-cli doesn't support multiple same-name options easily
-        // This is a placeholder for the pattern
-        break;
+    if (ctx.getOption("ignore")) |ignore_str| {
+        var it = std.mem.splitScalar(u8, ignore_str, ',');
+        while (it.next()) |raw| {
+            const trimmed = std.mem.trim(u8, raw, " \t");
+            if (trimmed.len > 0) {
+                try ignore_cves.append(allocator, trimmed);
+            }
+        }
     }
 
     const prod_only = ctx.hasOption("prod");

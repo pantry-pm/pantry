@@ -54,6 +54,21 @@ pub fn cleanCommand(allocator: std.mem.Allocator, options: CleanOptions) !Comman
 
         if (options.global) {
             style.print("Cleaning global packages...\n", .{});
+            const global_dir = lib.core.Paths.globalDir(allocator) catch |err| {
+                style.print("Warning: Failed to resolve global directory: {}\n", .{err});
+                return .{ .exit_code = 1 };
+            };
+            defer allocator.free(global_dir);
+            for ([_][]const u8{ "packages", "bin" }) |sub| {
+                const sub_path = std.fs.path.join(allocator, &.{ global_dir, sub }) catch continue;
+                defer allocator.free(sub_path);
+                io_helper.deleteTree(sub_path) catch |err| {
+                    if (err != error.FileNotFound) {
+                        style.print("Warning: Failed to clean {s}: {}\n", .{ sub_path, err });
+                    }
+                };
+                io_helper.makePath(sub_path) catch {};
+            }
             style.print("  ✓ Cleaned global packages\n", .{});
         }
     }
