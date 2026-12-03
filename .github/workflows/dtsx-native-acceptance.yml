@@ -13,6 +13,10 @@ on:
         required: true
         type: string
 
+concurrency:
+  group: dtsx-native-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

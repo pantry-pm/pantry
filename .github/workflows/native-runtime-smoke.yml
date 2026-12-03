@@ -19,6 +19,10 @@ on:
       - .github/scripts/native-browser-smoke.ts
       - .github/native-runtime-smoke/pantry.json
 
+concurrency:
+  group: native-runtime-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

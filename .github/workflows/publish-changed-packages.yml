@@ -90,6 +90,7 @@ jobs:
   detect:
     name: Detect changed packages
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     outputs:
       domains: ${{ steps.owners.outputs.domains }}
       desktop: ${{ steps.owners.outputs.desktop }}
@@ -238,6 +239,7 @@ jobs:
     needs: detect
     if: github.ref == 'refs/heads/main' && needs.detect.outputs.desktop != '' && inputs.verify-tools-only != true
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: write

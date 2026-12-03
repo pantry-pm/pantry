@@ -4,7 +4,7 @@ name: Recover Catalog Publications
 # or be skipped without losing it; the next tick checks for a confirmed build.
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '41 * * * *'
   workflow_run:
     # Per-request publisher run-name values are also completion event names.
     workflows: [Update Packages, Publish Changed Packages, 'catalog:*']

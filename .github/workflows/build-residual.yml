@@ -34,6 +34,10 @@ env:
   # the rest compile from source. Recipe `platforms:` keeps each on valid runners.
   RESIDUAL_PACKAGES: 'karabiner-elements.pqrs.org,linear.app,strace.io,systemd.io,gource.io,vapoursynth.com,langchain.com,agpt.co,tea.xyz,gnu.org/xorriso,gnu.org/grub'
 
+concurrency:
+  group: build-residual-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

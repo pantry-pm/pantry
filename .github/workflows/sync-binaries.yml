@@ -55,6 +55,7 @@ jobs:
     name: Classify requested packages
     if: github.event.inputs.packages != ''
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     outputs:
       has_source: ${{ steps.classify.outputs.has_source }}
     steps:
@@ -86,6 +87,7 @@ jobs:
           - os: ubuntu-24.04-arm
             platform: linux-arm64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 260
     permissions:
       contents: read
 
@@ -170,6 +172,7 @@ jobs:
     needs: sync-prebuilt
     if: needs.sync-prebuilt.result == 'success'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
 
@@ -519,6 +522,7 @@ jobs:
     needs: [sync-prebuilt, verify-metadata, build-targeted, build]
     if: always() && (needs.sync-prebuilt.result == 'failure' || needs.verify-metadata.result == 'failure' || needs.build-targeted.result == 'failure' || needs.build.result == 'failure')
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
       - name: Build fields

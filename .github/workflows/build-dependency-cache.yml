@@ -3,6 +3,10 @@ name: Verify Shared Build Dependency Cache
 on:
   workflow_dispatch:
 
+concurrency:
+  group: build-dependency-cache-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

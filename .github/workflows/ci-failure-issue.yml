@@ -22,6 +22,10 @@ on:
       - Health Monitor
     types: [completed]
 
+concurrency:
+  group: ci-failure-issue-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   issues: write
@@ -30,6 +34,7 @@ jobs:
   report:
     if: ${{ github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/report-failure

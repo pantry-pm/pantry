@@ -17,6 +17,9 @@ concurrency:
   group: build-zig-${{ github.run_id }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   compile-all:
     name: compile-all

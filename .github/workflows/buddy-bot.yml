@@ -3,11 +3,11 @@ name: Buddy Bot
 on:
   schedule:
     # Check for rebase requests every 20 minutes
-    - cron: '*/20 * * * *'
+    - cron: '5,25,45 * * * *'
     # Update dependencies every 2 hours
-    - cron: '0 */2 * * *'
+    - cron: '11 */2 * * *'
     # Update dashboard 15 minutes after dependency updates (ensures updates are reflected)
-    - cron: '15 */2 * * *'
+    - cron: '26 */2 * * *'
 
   workflow_dispatch: # Manual trigger
     inputs:
@@ -110,9 +110,9 @@ jobs:
             # Determine based on cron schedule
             if [ "${{ github.event.schedule }}" = "5,25,45 * * * *" ]; then
               echo "run_check=true" >> $GITHUB_OUTPUT
-            elif [ "${{ github.event.schedule }}" = "0 */2 * * *" ]; then
+            elif [ "${{ github.event.schedule }}" = "11 */2 * * *" ]; then
               echo "run_update=true" >> $GITHUB_OUTPUT
-            elif [ "${{ github.event.schedule }}" = "15 */2 * * *" ]; then
+            elif [ "${{ github.event.schedule }}" = "26 */2 * * *" ]; then
               echo "run_dashboard=true" >> $GITHUB_OUTPUT
             fi
           fi
@@ -133,6 +133,8 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
 
       - name: Setup PHP and Composer (if needed)
         if: ${{ hashFiles('composer.json') != '' }}
@@ -171,6 +173,8 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: bun install
@@ -253,6 +257,8 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
 
       - name: Setup PHP and Composer (if needed)
         if: ${{ hashFiles('composer.json') != '' }}
@@ -361,6 +367,8 @@ jobs:
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
 
       - name: Install dependencies
         run: bun install

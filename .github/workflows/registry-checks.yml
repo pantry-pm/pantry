@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
   workflow_call:
 
+concurrency:
+  group: ${{ github.event_name == 'push' && format('registry-checks-{0}', github.ref) || format('registry-checks-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

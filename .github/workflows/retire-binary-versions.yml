@@ -17,6 +17,10 @@ on:
         required: true
         type: string
 
+concurrency:
+  group: retire-binary-versions-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

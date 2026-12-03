@@ -36,6 +36,10 @@ on:
         default: false
 env:
   PANTRY_CACHE_BUILD_DEPENDENCIES: 'true'
+concurrency:
+  group: native-recipe-catalog-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 jobs:
