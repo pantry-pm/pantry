@@ -1,8 +1,9 @@
 # Build-only Python inputs, resolved from the PyPI release JSON for each version.
 
-# https://pypi.org/pypi/Mako/1.3.10/json
-Mako==1.3.10 \
-    --hash=sha256:baef24a52fc4fc514a0887ac600f9f1cff3d82c61d4d700a1fa84d597b88db59
+# https://pypi.org/pypi/Mako/1.4.3/json
+Mako==1.4.3 \
+    --hash=sha256:723296007c870bfd6b3f0c3230dba7198096e5269297ebf5e4eff9e7ffa39d4f \
+    --hash=sha256:cd6537fe88d5fec315c55c2f8529bc4ce7a9a352ad7db3eeaa6a66e2dd4ec37a
 
 # https://pypi.org/pypi/MarkupSafe/3.0.3/json
 MarkupSafe==3.0.3 \

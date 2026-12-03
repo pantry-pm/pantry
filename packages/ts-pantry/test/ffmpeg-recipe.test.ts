@@ -29,6 +29,9 @@ test('the Darwin build leaves room for load command rewrites and Linux is untouc
   expect(script).toContain('ARGS="$ARGS --extra-ldflags=-Wl,-headerpad_max_install_names"')
   // The source archive is the vendor's 9.0.2, not a "9.0.2.1" that does not exist.
   expect(script).not.toContain('ffmpeg-9.0.2.1')
+  // Never auto-link undeclared host X11/XCB libraries like libxcb-shape.so.0.
+  expect(script).toContain('--disable-libxcb')
+  expect(script).toContain('--disable-xlib')
 })
 
 test('publication requires real encodes through every linked codec, without loader variables', async () => {

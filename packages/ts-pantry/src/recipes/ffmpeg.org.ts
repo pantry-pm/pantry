@@ -107,6 +107,10 @@ export const recipe: Recipe = {
         '--enable-libvpx',
         '--enable-libopus',
         '--enable-libwebp',
+        // Prevent ./configure from auto-linking undeclared host X11/XCB libraries
+        // (e.g. libxcb-shape.so.0 on Ubuntu builders), which breaks clean Linux hosts.
+        '--disable-libxcb',
+        '--disable-xlib',
       ],
       'CFLAGS': ['-Wno-incompatible-function-pointer-types'],
     },
