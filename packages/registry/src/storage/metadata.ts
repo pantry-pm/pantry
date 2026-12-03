@@ -506,8 +506,9 @@ export class FileMetadataStorage extends InMemoryMetadataStorage {
   }
 
   private scheduleSave(): void {
+    this.dirty = true
     if (this.saveTimeout)
-      clearTimeout(this.saveTimeout)
+      return
 
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null
@@ -521,19 +522,21 @@ export class FileMetadataStorage extends InMemoryMetadataStorage {
     if (this.saveTimeout) {
       clearTimeout(this.saveTimeout)
       this.saveTimeout = null
-      await this.save()
     }
-    else {
-      while (this.savePromise) await this.savePromise
+    if (this.dirty || this.savePromise) {
+      await this.save()
     }
   }
 
   // Guard against concurrent saves overwriting each other.
+  private dirty = false
   private savePromise: Promise<void> | null = null
 
   private async save(): Promise<void> {
+    await this.loading
     // Serialize saves so a long write can't be overtaken by a newer one.
     while (this.savePromise) await this.savePromise
+    if (!this.dirty) return
     this.savePromise = this._doSave()
     try {
       await this.savePromise
@@ -544,13 +547,20 @@ export class FileMetadataStorage extends InMemoryMetadataStorage {
   }
 
   private async _doSave(): Promise<void> {
+    this.dirty = false
     const payload = JSON.stringify(this.captureState(), null, 2)
     // Write to a temp file then rename — `rename(2)` is atomic on POSIX, so
     // a crash during write can't leave a half-written metadata file.
     const tmpPath = `${this.filePath}.tmp.${process.pid}.${Date.now()}`
-    await Bun.write(tmpPath, payload)
-    const fs = await import('node:fs/promises')
-    await fs.rename(tmpPath, this.filePath)
+    try {
+      await Bun.write(tmpPath, payload)
+      const fs = await import('node:fs/promises')
+      await fs.rename(tmpPath, this.filePath)
+    }
+    catch (err) {
+      this.dirty = true
+      throw err
+    }
   }
 
   // Persist after every mutation (packages, commits, publishers, paywalls, grants).

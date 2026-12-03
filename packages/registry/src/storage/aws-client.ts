@@ -252,7 +252,7 @@ export class S3Client {
         response = await fetch(`https://${host}${path}`, {
           method: 'PUT',
           headers: this.sign('PUT', path, host, headers, payload ?? ''),
-          body: payload === null ? undefined : new Uint8Array(payload),
+          body: payload === null ? undefined : new Uint8Array(payload.buffer as ArrayBuffer, payload.byteOffset, payload.byteLength),
           signal: AbortSignal.timeout(60_000),
         })
       }
@@ -463,8 +463,8 @@ export class S3Client {
     const dateStamp = amzDate.slice(0, 8)
     const credentialScope = `${dateStamp}/${this.region}/s3/aws4_request`
 
-    const isPut = method === 'PUT'
-    const signedHeaderList = isPut ? 'content-type;host' : 'host'
+    const signContentType = method === 'PUT' && typeof contentType === 'string' && contentType.length > 0
+    const signedHeaderList = signContentType ? 'content-type;host' : 'host'
 
     const queryParams = new URLSearchParams({
       'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
@@ -481,7 +481,7 @@ export class S3Client {
     const sortedParams = new URLSearchParams([...queryParams.entries()].sort())
     const canonicalQueryString = sortedParams.toString()
 
-    const canonicalHeaders = isPut
+    const canonicalHeaders = signContentType
       ? `content-type:${contentType}\nhost:${host}`
       : `host:${host}`
 

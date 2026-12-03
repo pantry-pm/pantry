@@ -320,9 +320,17 @@ export function rewriteManifestForPublish(
   const packageName = typeof manifest.name === 'string' ? manifest.name : undefined
   const root = findWorkspaceRoot(packageDir)
   if (!root) {
-    const ref = firstWorkspaceRange(manifest)!
-    throw new UnresolvableWorkspaceDependencyError(
-      `Cannot publish ${packageName ? `"${packageName}" ` : ''}— dependency "${ref.name}" (${ref.section}) uses "${ref.range}" but no workspace root (a package.json with "workspaces") was found at or above ${packageDir}. Refusing to publish an unresolvable workspace: range.`,
+    if (usesWorkspace) {
+      const ref = firstWorkspaceRange(manifest)!
+      throw new UnresolvableWorkspaceDependencyError(
+        `Cannot publish ${packageName ? `"${packageName}" ` : ''}— dependency "${ref.name}" (${ref.section}) uses "${ref.range}" but no workspace root (a package.json with "workspaces") was found at or above ${packageDir}. Refusing to publish an unresolvable workspace: range.`,
+        ref.name,
+        ref.section,
+      )
+    }
+    const ref = firstCatalogRange(manifest)!
+    throw new UnresolvableCatalogDependencyError(
+      `Cannot publish ${packageName ? `"${packageName}" ` : ''}— dependency "${ref.name}" (${ref.section}) uses "${ref.range}" but no workspace root (a package.json with "workspaces") was found at or above ${packageDir}. Refusing to publish an unresolvable catalog: range.`,
       ref.name,
       ref.section,
     )

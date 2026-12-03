@@ -98,11 +98,14 @@ export class BoundedAsyncCache<K, V> {
 
     const created = load()
       .then((value) => {
-        this.cache.set(key, value)
+        // Only populate the cache if this load was not invalidated by delete()/clear().
+        if (this.inFlight.get(key) === created)
+          this.cache.set(key, value)
         return value
       })
       .finally(() => {
-        this.inFlight.delete(key)
+        if (this.inFlight.get(key) === created)
+          this.inFlight.delete(key)
       })
     this.inFlight.set(key, created)
     return created

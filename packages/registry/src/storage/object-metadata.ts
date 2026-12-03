@@ -51,11 +51,11 @@ export class ObjectMetadataStorage extends InMemoryMetadataStorage {
     }
   }
 
-  // Persist after every mutation, debounced.
+  // Leading-edge flush timer: sustained traffic must never starve persistence.
   protected onMutate(): void {
     this.dirty = true
     if (this.saveTimeout)
-      clearTimeout(this.saveTimeout)
+      return
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null
       this.save().catch(err => console.error('ObjectMetadataStorage save failed:', (err as Error).message))

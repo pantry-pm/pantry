@@ -10,6 +10,12 @@ const CATALOG_ETAG = weakEtag(CATALOG_JSON)
 const CATALOG_BYTE_LENGTH = String(Buffer.byteLength(CATALOG_JSON))
 const CATALOG_GZIP_BYTE_LENGTH = String(CATALOG_GZIP.byteLength)
 const _desktopCatalogCache = new BoundedAsyncCache<string, { body: string, etag: string, byteLength: string }>(64, 5 * 60_000)
+const SSE_MAX_GLOBAL_CONNECTIONS = 500
+const SSE_MAX_PER_IP_CONNECTIONS = 10
+let _sseTotalConnections = 0
+const _ssePerIpConnections = new Map<string, number>()
+let _lastSsePayload: unknown
+let _lastSseFrame: Uint8Array | null = null
 import { resolve, dirname, relative } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -372,6 +378,22 @@ function forgetPublicPackagePage(name: string): void {
   publicPageCache.delete(`package:${name}`)
 }
 
+class NonCacheableResponseError extends Error {
+  readonly status: number
+  readonly statusText: string
+  readonly headers: [string, string][]
+  readonly body: Uint8Array<ArrayBuffer>
+
+  constructor(status: number, statusText: string, headers: [string, string][], body: Uint8Array<ArrayBuffer>) {
+    super(`Non-cacheable HTTP ${status}`)
+    this.name = 'NonCacheableResponseError'
+    this.status = status
+    this.statusText = statusText
+    this.headers = headers
+    this.body = body
+  }
+}
+
 async function cachedPublicResponse(
   key: string,
   load: () => Promise<Response>,
@@ -380,12 +402,16 @@ async function cachedPublicResponse(
 ): Promise<Response> {
   // Never cache non-200 responses (e.g. 404s) in the shared public page cache:
   // random 404 traffic would evict hot pages and pin stale 404s after publish.
-  let nonCacheable: Response | null = null
+  // Buffer the non-200 payload into a typed error so every coalesced waiter
+  // receives a fresh Response instead of crashing with HTTP 500.
+  let nonCacheable: NonCacheableResponseError | null = null
   const snapshot = await publicPageCache.getOrCreate(key, async () => {
     const response = await load()
     if (response.status !== 200) {
-      nonCacheable = response
-      throw nonCacheable
+      const headers = new Headers(response.headers)
+      if (extraVary) headers.set('Vary', mergeVary(headers.get('vary'), extraVary))
+      const bodyBytes = new Uint8Array(await response.arrayBuffer())
+      throw new NonCacheableResponseError(response.status, response.statusText, [...headers.entries()], bodyBytes)
     }
     const body = await response.text()
     const etag = response.headers.get('etag') || weakEtag(body)
@@ -400,18 +426,20 @@ async function cachedPublicResponse(
       statusText: response.statusText,
     }
   }).catch((err) => {
-    if (err === nonCacheable) return null
+    if (err instanceof NonCacheableResponseError) {
+      nonCacheable = err
+      return null
+    }
     throw err
   })
 
   if (!snapshot) {
-    if (nonCacheable && extraVary) {
-      const resp = nonCacheable as Response
-      const headers = new Headers(resp.headers)
-      headers.set('Vary', mergeVary(headers.get('vary'), extraVary))
-      return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers })
-    }
-    return nonCacheable!
+    const nc = nonCacheable!
+    return new Response(req?.method === 'HEAD' ? null : nc.body, {
+      status: nc.status,
+      statusText: nc.statusText,
+      headers: nc.headers,
+    })
   }
 
   if (req && etagMatches(req.headers.get('if-none-match'), snapshot.etag)) {
@@ -931,11 +959,36 @@ export function createHandler(
       // /packages dashboard updates instantly instead of polling. A periodic
       // comment line keeps the connection alive through proxies (Caddy/nginx).
       if (path === '/api/build-events-stream' && req.method === 'GET') {
+        const clientIp = rateLimitClientKey(req)
+        const ipCount = _ssePerIpConnections.get(clientIp) ?? 0
+        if (_sseTotalConnections >= SSE_MAX_GLOBAL_CONNECTIONS) {
+          return Response.json(
+            { error: 'Too many active event stream connections' },
+            { status: 503, headers: { ...corsHeaders, 'Retry-After': '10' } },
+          )
+        }
+        if (ipCount >= SSE_MAX_PER_IP_CONNECTIONS) {
+          return Response.json(
+            { error: 'Too many active event stream connections from this client' },
+            { status: 429, headers: { ...corsHeaders, 'Retry-After': '10' } },
+          )
+        }
+        _sseTotalConnections++
+        _ssePerIpConnections.set(clientIp, ipCount + 1)
+
         const store = await getReadyBuildStatus()
         const encoder = new TextEncoder()
+        const keepaliveFrame = encoder.encode(': keepalive\n\n')
         let unsubscribe: (() => void) | null = null
         let heartbeat: ReturnType<typeof setInterval> | null = null
+        let cleanedUp = false
         const cleanup = () => {
+          if (cleanedUp) return
+          cleanedUp = true
+          _sseTotalConnections = Math.max(0, _sseTotalConnections - 1)
+          const remaining = (_ssePerIpConnections.get(clientIp) ?? 1) - 1
+          if (remaining <= 0) _ssePerIpConnections.delete(clientIp)
+          else _ssePerIpConnections.set(clientIp, remaining)
           if (unsubscribe) {
             unsubscribe()
             unsubscribe = null
@@ -947,24 +1000,32 @@ export function createHandler(
         }
         const stream = new ReadableStream({
           start(controller) {
-            const send = (payload: unknown): boolean => {
+            const sendFrame = (frame: Uint8Array): boolean => {
               try {
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`))
+                controller.enqueue(frame)
                 return true
               }
               catch {
                 return false // controller closed (client gone)
               }
             }
+            const encodeStatus = (payload: unknown): Uint8Array => {
+              // Memoize frame encoding across subscribers receiving the same snapshot object.
+              if (payload === _lastSsePayload && _lastSseFrame) return _lastSseFrame
+              const frame = encoder.encode(`data: ${JSON.stringify(payload)}\n\n`)
+              _lastSsePayload = payload
+              _lastSseFrame = frame
+              return frame
+            }
             // Initial snapshot so the page renders immediately on connect.
-            send(store.getStatus())
+            sendFrame(encodeStatus(store.getStatus()))
             unsubscribe = store.subscribe((status) => {
-              if (!send(status))
+              if (!sendFrame(encodeStatus(status)))
                 cleanup()
             })
             heartbeat = setInterval(() => {
               try {
-                controller.enqueue(encoder.encode(': keepalive\n\n'))
+                controller.enqueue(keepaliveFrame)
               }
               catch {
                 cleanup()
@@ -1674,7 +1735,10 @@ export function createHandler(
         const location = held
           ? `${baseUrl}/packages/${encodeURIComponent(npmTarball.name)}/${encodeURIComponent(npmTarball.version)}/tarball`
           : `${npmRegistryUrl(npmTarball.name)}/-/${encodeURIComponent(npmTarball.file)}`
-        return new Response(null, { status: 302, headers: { ...corsHeaders, 'Location': location, 'Cache-Control': 'public, max-age=86400' } })
+        const redirectCache = exposure === 'private'
+          ? PRIVATE_CACHE_HEADERS
+          : { 'Cache-Control': 'public, max-age=86400' }
+        return new Response(null, { status: 302, headers: { ...corsHeaders, 'Location': location, ...redirectCache } })
       }
 
       // Binary proxy routes — proxy pantry binary tarballs from S3
@@ -2236,6 +2300,10 @@ export function createServer(
   const authSvc = new AuthService(auth)
   _authService = authSvc
   _authRateLimitBuckets.clear()
+  _sseTotalConnections = 0
+  _ssePerIpConnections.clear()
+  _lastSsePayload = undefined
+  _lastSseFrame = null
   const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
   const internalBaseUrl = process.env.REGISTRY_INTERNAL_URL || `http://127.0.0.1:${port}`
   let activeHandler: ReturnType<typeof createHandler> | undefined
@@ -5423,19 +5491,43 @@ async function handlePublisherApi(
         settings?: Record<string, unknown>
       }
       try {
-        body = await req.json() as typeof body
+        body = await readBoundedJson<typeof body>(req, 64 * 1024)
       }
-      catch {
+      catch (err) {
+        if (err instanceof RequestBodyTooLargeError) {
+          return Response.json({ error: err.message }, { status: 413, headers: corsHeaders })
+        }
         return Response.json({ error: 'Invalid JSON' }, { status: 400, headers: corsHeaders })
       }
-      if (!record.publishedBy && !admin) {
-        await registry.claimPublisherPackage(name, user.email)
+      const metaErr = validateMetadataLimits(body)
+      if (metaErr) {
+        return Response.json({ error: metaErr }, { status: 400, headers: corsHeaders })
       }
 
       // Hiding a package — from search (unlisted) or from everyone but the
       // people you choose (private) — is a paid feature. Refuse the change
       // rather than silently saving a setting that wouldn't be honoured.
-      const settings = body.settings as Record<string, unknown> | undefined
+      const rawSettings = body.settings as Record<string, unknown> | undefined
+      let sanitizedSettings: Record<string, unknown> | undefined
+      if (rawSettings !== undefined) {
+        if (!rawSettings || typeof rawSettings !== 'object' || Array.isArray(rawSettings)) {
+          return Response.json({ error: 'settings must be an object' }, { status: 400, headers: corsHeaders })
+        }
+        sanitizedSettings = {}
+        const ALLOWED_SETTINGS_KEYS = new Set([
+          'description', 'homepage', 'repository', 'license', 'keywords',
+          'npmPublish', 'npmPackageName', 'npmAccess', 'visibility',
+          'deprecated', 'deprecationMessage',
+        ])
+        for (const [k, v] of Object.entries(rawSettings)) {
+          if (ALLOWED_SETTINGS_KEYS.has(k)) sanitizedSettings[k] = v
+        }
+        const settingsMetaErr = validateMetadataLimits(sanitizedSettings)
+        if (settingsMetaErr) {
+          return Response.json({ error: settingsMetaErr }, { status: 400, headers: corsHeaders })
+        }
+      }
+      const settings = sanitizedSettings
       if (settings && 'visibility' in settings && !['public', 'unlisted', 'private'].includes(settings.visibility as string)) {
         return Response.json({ error: 'visibility must be public, unlisted or private' }, { status: 400, headers: corsHeaders })
       }
@@ -5460,6 +5552,12 @@ async function handlePublisherApi(
         }
       }
 
+      // Claim ownership only after all validation and tier checks succeed so a
+      // rejected 400/402 PATCH never permanently claims an unclaimed package.
+      if (!record.publishedBy && !admin) {
+        await registry.claimPublisherPackage(name, user.email)
+      }
+
       // The storage layer keeps a strict single-owner check as its own line of
       // defence. A team member has already been authorized above, so the write
       // is made *as* the seat holder rather than by loosening that invariant.
@@ -5473,7 +5571,7 @@ async function handlePublisherApi(
         homepage: body.homepage,
         repository: body.repository,
         license: body.license,
-        settings: body.settings as any,
+        settings: settings as any,
       }, admin)
       forgetPublicPackagePage(name)
       return Response.json({ package: updated }, { headers: corsHeaders })

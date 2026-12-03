@@ -15,6 +15,7 @@ import { isS3ObjectNotFound } from './aws-client'
  */
 export class ObjectSnapshot {
   private hydrated = false
+  private dirty = false
   private saveTimeout: ReturnType<typeof setTimeout> | null = null
   private savePromise: Promise<void> | null = null
 
@@ -40,10 +41,11 @@ export class ObjectSnapshot {
     }
   }
 
-  /** Persist after a mutation, debounced. */
+  /** Leading-edge save timer so continuous traffic cannot starve persistence. */
   scheduleSave(): void {
+    this.dirty = true
     if (this.saveTimeout)
-      clearTimeout(this.saveTimeout)
+      return
     this.saveTimeout = setTimeout(() => {
       this.saveTimeout = null
       this.save().catch(err => console.error(`ObjectSnapshot save failed (${this.key}):`, (err as Error).message))
@@ -55,14 +57,21 @@ export class ObjectSnapshot {
       throw new Error(`Snapshot not hydrated: ${this.key}`)
     // Serialize saves so a slow upload can't be overtaken by a newer one.
     while (this.savePromise) await this.savePromise
-    this.savePromise = this.s3.putObject({
+    if (!this.dirty) return
+    this.dirty = false
+    const upload = this.s3.putObject({
       bucket: this.bucket,
       key: this.key,
       body: JSON.stringify(this.getState()),
       contentType: 'application/json',
     }).then(() => {})
+    this.savePromise = upload
     try {
-      await this.savePromise
+      await upload
+    }
+    catch (err) {
+      this.dirty = true
+      throw err
     }
     finally {
       this.savePromise = null
@@ -75,6 +84,8 @@ export class ObjectSnapshot {
       clearTimeout(this.saveTimeout)
       this.saveTimeout = null
     }
-    await this.save()
+    if (!this.hydrated) return
+    if (this.dirty || this.savePromise)
+      await this.save()
   }
 }

@@ -187,7 +187,16 @@ export async function buildPackument(
 ): Promise<Record<string, unknown> | null> {
   const listed = await source.listVersions(name)
   if (!listed.length) return null
-  const stored = await Promise.all(listed.map(version => source.getPackageVersion(name, version)))
+  // Bounded worker pool prevents unbounded DynamoDB/S3 fanout on packages with many versions.
+  const stored: Array<PackageMetadata | null> = Array.from({ length: listed.length }, () => null)
+  let nextIdx = 0
+  const workers = Math.min(8, listed.length)
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (nextIdx < listed.length) {
+      const idx = nextIdx++
+      stored[idx] = await source.getPackageVersion(name, listed[idx]!)
+    }
+  }))
   const versions: Record<string, unknown> = {}
   const time: Record<string, string> = {}
   for (const metadata of stored) {
