@@ -994,12 +994,11 @@ export function createHandler(
           },
         })
       }
-      // Builders report progress here (building/built/failed). Authenticated so
-      // outsiders can't inject fake build status — builders send the registry
-      // token (see report-build.ts). Best-effort on the builder side.
+      // Builders report progress here (building/built/failed). Operator/admin-only
+      // so regular user accounts cannot inject fake build status.
       if (path === '/api/build-events' && req.method === 'POST') {
-        if (!(await isAuthorizedRequest(req)))
-          return Response.json({ error: 'Authentication required' }, { status: 401, headers: corsHeaders })
+        if (!(await isAdminRequest(req)))
+          return Response.json({ error: 'Admin authentication required' }, { status: 401, headers: corsHeaders })
         const body = await req.json().catch(() => null)
         if (!body)
           return Response.json({ error: 'invalid body' }, { status: 400, headers: corsHeaders })
@@ -1043,8 +1042,8 @@ export function createHandler(
       // Leases are persisted before returning. Retrying with the same owner
       // returns the same claim; failed runs become claimable after expiry.
       if ((path === '/api/rebuild-queue/claim' || path === '/api/rebuild-queue/lease') && req.method === 'POST') {
-        if (!(await isAuthorizedRequest(req)))
-          return Response.json({ error: 'Authentication required' }, { status: 401, headers: corsHeaders })
+        if (!(await isAdminRequest(req)))
+          return Response.json({ error: 'Admin authentication required' }, { status: 401, headers: corsHeaders })
         const body = await req.json().catch(() => ({})) as { owner?: unknown }
         const owner = body?.owner ?? crypto.randomUUID()
         if (typeof owner !== 'string' || !/^[a-zA-Z0-9._/-]{1,128}$/.test(owner))
@@ -1056,8 +1055,8 @@ export function createHandler(
           claimed: claim?.domains ?? [], count: claim?.domains.length ?? 0 }, { headers: corsHeaders })
       }
       if (path === '/api/rebuild-queue/ack' && req.method === 'POST') {
-        if (!(await isAuthorizedRequest(req)))
-          return Response.json({ error: 'Authentication required' }, { status: 401, headers: corsHeaders })
+        if (!(await isAdminRequest(req)))
+          return Response.json({ error: 'Admin authentication required' }, { status: 401, headers: corsHeaders })
         const body = await req.json().catch(() => null) as { claimId?: unknown } | null
         if (typeof body?.claimId !== 'string' || !/^[a-f0-9-]{36}$/.test(body.claimId))
           return Response.json({ error: 'valid claimId required' }, { status: 400, headers: corsHeaders })
@@ -1086,11 +1085,11 @@ export function createHandler(
         return Response.json({ domain, logs: (await getReadyBuildStatus()).getLogs(domain) }, { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } })
       }
       // Builders stream batches of build-output lines here while a build runs, so
-      // the per-package log panel updates live. Authenticated (registry token) so
-      // outsiders can't inject fake log output. Best-effort on the builder side.
+      // the per-package log panel updates live. Operator/admin-only so regular
+      // accounts cannot inject fake log output.
       if (path === '/api/build-logs' && req.method === 'POST') {
-        if (!(await isAuthorizedRequest(req)))
-          return Response.json({ error: 'Authentication required' }, { status: 401, headers: corsHeaders })
+        if (!(await isAdminRequest(req)))
+          return Response.json({ error: 'Admin authentication required' }, { status: 401, headers: corsHeaders })
         const body = await req.json().catch(() => null) as any
         const domain = typeof body?.domain === 'string' ? body.domain : ''
         const lines = Array.isArray(body?.lines) ? body.lines.filter((l: unknown) => typeof l === 'string') : []
@@ -2236,6 +2235,7 @@ export function createServer(
   const auth = authStorage || createAuthStorage()
   const authSvc = new AuthService(auth)
   _authService = authSvc
+  _authRateLimitBuckets.clear()
   const baseUrl = process.env.BASE_URL || `http://localhost:${port}`
   const internalBaseUrl = process.env.REGISTRY_INTERNAL_URL || `http://127.0.0.1:${port}`
   let activeHandler: ReturnType<typeof createHandler> | undefined
@@ -2578,13 +2578,7 @@ async function validateToken(authHeader: string | null): Promise<{ valid: boolea
   if (!registryToken) {
     return { valid: false, error: 'Registry has no publish token configured — set PANTRY_TOKEN in the registry service environment' }
   }
-  const crypto = require('node:crypto')
-  const maxLen = Math.max(token.length, registryToken.length)
-  const tokenBuf = Buffer.alloc(maxLen)
-  const registryBuf = Buffer.alloc(maxLen)
-  Buffer.from(token).copy(tokenBuf)
-  Buffer.from(registryToken).copy(registryBuf)
-  if (!crypto.timingSafeEqual(tokenBuf, registryBuf) || token.length !== registryToken.length) {
+  if (!constantTimeEquals(token, registryToken)) {
     return { valid: false, error: 'Invalid token' }
   }
 
@@ -2677,15 +2671,8 @@ async function isAdminRequest(req: Request): Promise<boolean> {
     if (token) {
       const registryToken = getRegistryToken()
       // Only the shared registry token confers admin; user API tokens do not.
-      if (registryToken && token.length === registryToken.length) {
-        const maxLen = Math.max(token.length, registryToken.length)
-        const a = Buffer.alloc(maxLen)
-        const b = Buffer.alloc(maxLen)
-        Buffer.from(token).copy(a)
-        Buffer.from(registryToken).copy(b)
-        if (require('node:crypto').timingSafeEqual(a, b))
-          return true
-      }
+      if (registryToken && constantTimeEquals(token, registryToken))
+        return true
     }
 
     if (_authService) {
@@ -3058,26 +3045,36 @@ async function requirePackageOwner(
   packageName: string,
   corsHeaders: Record<string, string>,
 ): Promise<Response | null> {
-  const identity = await identifyReader(req)
-  if (!identity.authenticated) {
+  const identity = await packageManagerIdentity(req)
+  if (!identity) {
     return Response.json(
       { error: 'Authentication required', hint: 'pantry token set --registry <registry-url>' },
       { status: 401, headers: corsHeaders },
     )
   }
-  if (identity.userId === '_admin') return null
 
   const record = await registry.getPublisherPackageRecord(packageName)
   if (!record) {
     return Response.json({ error: 'Package not found' }, { status: 404, headers: corsHeaders })
   }
-  // An unowned private package (published with the registry token) is the
-  // operator's; "first to price it claims it" would hand it to a stranger.
-  if (!record.publishedBy && isPrivatePackage(record))
-    return await isAdminRequest(req) ? null : Response.json({ error: 'Package not found' }, { status: 404, headers: corsHeaders })
-  if (record.publishedBy && record.publishedBy !== identity.userId) {
+  if (identity.admin) return null
+
+  // Unclaimed packages (published before publishers were recorded or via the
+  // operator token) are operator-managed — never let an arbitrary account
+  // hijack them by attaching a paywall.
+  if (!record.publishedBy) {
+    if (isPrivatePackage(record) && !(await canReadPackage(registry.metadata, record, await packageReaderFor(req)))
+      && !(await registry.metadata.getPaywall(packageName))?.enabled)
+      return Response.json({ error: 'Package not found' }, { status: 404, headers: corsHeaders })
+    return Response.json(
+      { error: 'Only the publisher of this package can change its price' },
+      { status: 403, headers: corsHeaders },
+    )
+  }
+
+  if (record.publishedBy !== identity.actor) {
     // A team member acts for the seat holder who owns the package.
-    if (_authService && await _authService.canActFor(identity.userId, record.publishedBy))
+    if (_authService && await _authService.canActFor(identity.actor, record.publishedBy))
       return null
     // Someone who can't see a private package doesn't learn that it exists —
     // unless it is for sale, in which case its storefront already says so.
@@ -4555,6 +4552,9 @@ async function validateAndScanCorePackage(
  *   - packages: [{ name, tarball (base64), packageDir?, version? }]
  */
 const MAX_COMMIT_TARBALL_SIZE = 50 * 1024 * 1024 // 50MB per tarball
+const MAX_COMMIT_PACKAGES = 200
+const MAX_COMMIT_BASE64_LENGTH = Math.ceil(MAX_COMMIT_TARBALL_SIZE * 4 / 3) + 4
+const COMMIT_SHA_PATTERN = /^[a-f0-9]{7,64}$/i
 
 async function handleCommitPublish(
   req: Request,
@@ -4601,9 +4601,21 @@ async function handleCommitPublish(
       )
     }
 
-    if (!metadata.sha || !metadata.packages?.length) {
+    if (!metadata.sha || !Array.isArray(metadata.packages) || !metadata.packages.length) {
       return Response.json(
         { error: 'Missing sha or packages in metadata' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+    if (typeof metadata.sha !== 'string' || !COMMIT_SHA_PATTERN.test(metadata.sha)) {
+      return Response.json(
+        { error: 'Invalid commit SHA (expected 7-64 hex characters)' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+    if (metadata.packages.length > MAX_COMMIT_PACKAGES) {
+      return Response.json(
+        { error: `Too many packages in commit publish (max ${MAX_COMMIT_PACKAGES})` },
         { status: 400, headers: corsHeaders },
       )
     }
@@ -4617,6 +4629,13 @@ async function handleCommitPublish(
     }> = []
 
     for (const pkg of metadata.packages) {
+      const nameError = validatePublishName(pkg?.name)
+      if (nameError) {
+        return Response.json({ error: nameError }, { status: 400, headers: corsHeaders })
+      }
+      const ownerError = await requirePublishRights(registry, authResult.userId, pkg.name, corsHeaders)
+      if (ownerError) return ownerError
+
       const tarballFile = formData.get(`package:${pkg.name}`)
       if (!tarballFile || !(tarballFile instanceof File)) {
         continue
@@ -4688,9 +4707,21 @@ async function handleCommitPublish(
       )
     }
 
-    if (!body.sha || !body.packages?.length) {
+    if (!body.sha || !Array.isArray(body.packages) || !body.packages.length) {
       return Response.json(
         { error: 'Missing sha or packages' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+    if (typeof body.sha !== 'string' || !COMMIT_SHA_PATTERN.test(body.sha)) {
+      return Response.json(
+        { error: 'Invalid commit SHA (expected 7-64 hex characters)' },
+        { status: 400, headers: corsHeaders },
+      )
+    }
+    if (body.packages.length > MAX_COMMIT_PACKAGES) {
+      return Response.json(
+        { error: `Too many packages in commit publish (max ${MAX_COMMIT_PACKAGES})` },
         { status: 400, headers: corsHeaders },
       )
     }
@@ -4704,6 +4735,26 @@ async function handleCommitPublish(
     }> = []
 
     for (const pkg of body.packages) {
+      const nameError = validatePublishName(pkg?.name)
+      if (nameError) {
+        return Response.json({ error: nameError }, { status: 400, headers: corsHeaders })
+      }
+      const ownerError = await requirePublishRights(registry, authResult.userId, pkg.name, corsHeaders)
+      if (ownerError) return ownerError
+
+      if (typeof pkg.tarball !== 'string') {
+        return Response.json(
+          { error: `Invalid base64 tarball data for ${pkg.name}` },
+          { status: 400, headers: corsHeaders },
+        )
+      }
+      if (pkg.tarball.length > MAX_COMMIT_BASE64_LENGTH) {
+        return Response.json(
+          { error: `Tarball for ${pkg.name} exceeds maximum size of 50MB` },
+          { status: 413, headers: corsHeaders },
+        )
+      }
+
       let tarball: ArrayBuffer
       try {
         tarball = Uint8Array.from(atob(pkg.tarball), c => c.charCodeAt(0)).buffer
@@ -4817,26 +4868,78 @@ function signupRejection(email: string): string | null {
   return null
 }
 
+// Bounded per-IP/action rate limiter for credential/signup endpoints (login,
+// signup, dashboard login) to block brute-force and password-hashing DoS.
+const _authRateLimitBuckets = new Map<string, { count: number, resetAt: number }>()
+const AUTH_RATE_LIMIT_WINDOW_MS = 60_000
+const AUTH_RATE_LIMIT_MAX_KEYS = 10_000
+
+function checkAuthRateLimit(
+  req: Request,
+  action: string,
+  headers: Record<string, string>,
+): Response | null {
+  const configuredMax = Number.parseInt(process.env.PANTRY_AUTH_RATE_LIMIT_MAX || '', 10)
+  const maxAttempts = Number.isFinite(configuredMax) && configuredMax >= 0 ? configuredMax : 30
+  if (maxAttempts === 0) return null
+
+  const ip = rateLimitClientKey(req)
+  const key = `${action}:${ip}`
+  const now = Date.now()
+  let bucket = _authRateLimitBuckets.get(key)
+  if (!bucket || now >= bucket.resetAt) {
+    bucket = { count: 0, resetAt: now + AUTH_RATE_LIMIT_WINDOW_MS }
+  }
+  bucket.count++
+  // Delete before set so insertion order tracks recency for bounded eviction.
+  _authRateLimitBuckets.delete(key)
+  _authRateLimitBuckets.set(key, bucket)
+  if (_authRateLimitBuckets.size > AUTH_RATE_LIMIT_MAX_KEYS) {
+    const oldest = _authRateLimitBuckets.keys().next().value
+    if (oldest !== undefined) _authRateLimitBuckets.delete(oldest)
+  }
+
+  if (bucket.count > maxAttempts) {
+    const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))
+    return Response.json(
+      { error: 'Too many authentication attempts — please try again shortly' },
+      {
+        status: 429,
+        headers: {
+          ...headers,
+          'Cache-Control': 'private, no-store',
+          'Retry-After': String(retryAfter),
+        },
+      },
+    )
+  }
+  return null
+}
+
 async function handleAuthRoutes(
   path: string,
   req: Request,
   auth: AuthService,
   corsHeaders: Record<string, string>,
 ): Promise<Response | null> {
+  const authHeaders = { ...corsHeaders, 'Cache-Control': 'private, no-store' }
+
   // POST /auth/signup — create a new account
   if (path === '/auth/signup' && req.method === 'POST') {
+    const limited = checkAuthRateLimit(req, 'auth-signup', authHeaders)
+    if (limited) return limited
     try {
       const body = await req.json() as { email?: string, name?: string, password?: string }
       const rejection = signupRejection(body.email || '')
       if (rejection)
-        return Response.json({ error: rejection }, { status: 403, headers: corsHeaders })
+        return Response.json({ error: rejection }, { status: 403, headers: authHeaders })
       await auth.signup(body.email || '', body.name || '', body.password || '')
       const { sessionToken, user: loggedInUser } = await auth.login(body.email || '', body.password || '')
 
       return new Response(JSON.stringify({ success: true, user: loggedInUser, sessionToken }), {
         status: 201,
         headers: {
-          ...corsHeaders,
+          ...authHeaders,
           'Content-Type': 'application/json',
           'Set-Cookie': `pantry_session=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`,
         },
@@ -4844,12 +4947,14 @@ async function handleAuthRoutes(
     }
     catch (err: any) {
       const status = err instanceof AuthError ? err.status : 400
-      return Response.json({ error: err.message }, { status, headers: corsHeaders })
+      return Response.json({ error: err.message }, { status, headers: authHeaders })
     }
   }
 
   // POST /auth/login — authenticate and create session
   if (path === '/auth/login' && req.method === 'POST') {
+    const limited = checkAuthRateLimit(req, 'auth-login', authHeaders)
+    if (limited) return limited
     try {
       const body = await req.json() as { email?: string, password?: string }
       const { sessionToken, user } = await auth.login(body.email || '', body.password || '')
@@ -4857,7 +4962,7 @@ async function handleAuthRoutes(
       return new Response(JSON.stringify({ success: true, user, sessionToken }), {
         status: 200,
         headers: {
-          ...corsHeaders,
+          ...authHeaders,
           'Content-Type': 'application/json',
           'Set-Cookie': `pantry_session=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`,
         },
@@ -4865,7 +4970,7 @@ async function handleAuthRoutes(
     }
     catch (err: any) {
       const status = err instanceof AuthError ? err.status : 401
-      return Response.json({ error: err.message }, { status, headers: corsHeaders })
+      return Response.json({ error: err.message }, { status, headers: authHeaders })
     }
   }
 
@@ -4878,7 +4983,7 @@ async function handleAuthRoutes(
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
       headers: {
-        ...corsHeaders,
+        ...authHeaders,
         'Content-Type': 'application/json',
         'Set-Cookie': 'pantry_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
       },
@@ -4889,51 +4994,51 @@ async function handleAuthRoutes(
   if (path === '/auth/me' && req.method === 'GET') {
     const sessionToken = extractSessionToken(req)
     if (!sessionToken) {
-      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: authHeaders })
     }
     const user = await auth.validateSession(sessionToken)
     if (!user) {
       return new Response(JSON.stringify({ error: 'Session expired' }), {
         status: 401,
         headers: {
-          ...corsHeaders,
+          ...authHeaders,
           'Content-Type': 'application/json',
           'Set-Cookie': 'pantry_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
         },
       })
     }
-    return Response.json({ user }, { headers: corsHeaders })
+    return Response.json({ user }, { headers: authHeaders })
   }
 
   // GET /auth/tokens — list API tokens for the current user
   if (path === '/auth/tokens' && req.method === 'GET') {
     const sessionToken = extractSessionToken(req)
     if (!sessionToken) {
-      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: authHeaders })
     }
     const user = await auth.validateSession(sessionToken)
     if (!user) {
-      return Response.json({ error: 'Session expired' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Session expired' }, { status: 401, headers: authHeaders })
     }
     const tokens = await auth.listApiTokens(user.email)
-    return Response.json({ tokens }, { headers: corsHeaders })
+    return Response.json({ tokens }, { headers: authHeaders })
   }
 
   // POST /auth/tokens — create a new API token
   if (path === '/auth/tokens' && req.method === 'POST') {
     const sessionToken = extractSessionToken(req)
     if (!sessionToken) {
-      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: authHeaders })
     }
     const user = await auth.validateSession(sessionToken)
     if (!user) {
-      return Response.json({ error: 'Session expired' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Session expired' }, { status: 401, headers: authHeaders })
     }
 
     try {
       const body = await req.json() as { name?: string, permissions?: ('publish' | 'read')[], expiresInDays?: number }
       if ('binaryPublishDomains' in body)
-        return Response.json({ error: 'Native package grants can only be issued by a registry operator' }, { status: 403, headers: corsHeaders })
+        return Response.json({ error: 'Native package grants can only be issued by a registry operator' }, { status: 403, headers: authHeaders })
       const validPermissions = ['publish', 'read'] as const
       const permissions = Array.isArray(body.permissions)
         ? body.permissions.filter((p): p is 'publish' | 'read' => validPermissions.includes(p as any))
@@ -4942,11 +5047,11 @@ async function handleAuthRoutes(
         permissions,
         expiresInDays: body.expiresInDays,
       })
-      return Response.json({ success: true, ...result }, { status: 201, headers: corsHeaders })
+      return Response.json({ success: true, ...result }, { status: 201, headers: authHeaders })
     }
     catch (err: any) {
       const status = err instanceof AuthError ? err.status : 400
-      return Response.json({ error: err.message }, { status, headers: corsHeaders })
+      return Response.json({ error: err.message }, { status, headers: authHeaders })
     }
   }
 
@@ -4955,17 +5060,17 @@ async function handleAuthRoutes(
   if (tokenDeleteMatch && req.method === 'DELETE') {
     const sessionToken = extractSessionToken(req)
     if (!sessionToken) {
-      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Not authenticated' }, { status: 401, headers: authHeaders })
     }
     const user = await auth.validateSession(sessionToken)
     if (!user) {
-      return Response.json({ error: 'Session expired' }, { status: 401, headers: corsHeaders })
+      return Response.json({ error: 'Session expired' }, { status: 401, headers: authHeaders })
     }
 
     const tokenId = safeDecodeUriComponent(tokenDeleteMatch[1])
-    if (!tokenId) return Response.json({ error: 'Invalid token ID' }, { status: 400, headers: corsHeaders })
+    if (!tokenId) return Response.json({ error: 'Invalid token ID' }, { status: 400, headers: authHeaders })
     await auth.deleteApiToken(user.email, tokenId)
-    return Response.json({ success: true }, { headers: corsHeaders })
+    return Response.json({ success: true }, { headers: authHeaders })
   }
 
   return null
@@ -4995,6 +5100,8 @@ async function handleSiteAuth(
   // Login page
   if (path === '/login') {
     if (req.method === 'POST') {
+      const limited = checkAuthRateLimit(req, 'site-login', corsHeaders)
+      if (limited) return limited
       let formData: Awaited<ReturnType<typeof req.formData>> | undefined
       try {
         formData = await req.formData()
@@ -5041,6 +5148,8 @@ async function handleSiteAuth(
       return new Response(null, { status: 302, headers: { ...htmlHeaders, Location: '/login' } })
     }
     if (req.method === 'POST') {
+      const limited = checkAuthRateLimit(req, 'site-signup', corsHeaders)
+      if (limited) return limited
       let formData: Awaited<ReturnType<typeof req.formData>> | undefined
       try {
         formData = await req.formData()
@@ -6808,13 +6917,12 @@ async function handleDashboard(
   }
   const htmlHeaders = { ...noCacheHeaders, 'Content-Type': 'text/html' }
 
-  // Helper to build dashboard URLs that preserve the auth token
+  // Helper to build dashboard URLs — never leak the HttpOnly cookie token into
+  // URLs or rendered HTML links; only preserve an explicit query-string token
+  // when a cookie-stripping proxy requires it.
   const tokenParam = url.searchParams.get('token') || ''
-  // eslint-disable-next-line max-statements-per-line -- semicolon is inside regex, not a statement separator
-  const tokenFromCookie = (req.headers.get('cookie') || '').match(/pantry_token=([^;]+)/)?.[1] || ''
-  const activeToken = tokenParam || tokenFromCookie
-  const qs = activeToken ? `?token=${encodeURIComponent(activeToken)}` : ''
-  const qsAmp = activeToken ? `&token=${encodeURIComponent(activeToken)}` : ''
+  const qs = tokenParam ? `?token=${encodeURIComponent(tokenParam)}` : ''
+  const qsAmp = tokenParam ? `&token=${encodeURIComponent(tokenParam)}` : ''
 
   // Logout
   if (path === '/dashboard/logout') {
@@ -6831,14 +6939,17 @@ async function handleDashboard(
   // Login page
   if (path === '/dashboard/login') {
     if (req.method === 'POST') {
+      const rateLimited = checkAuthRateLimit(req, 'dashboard-login', noCacheHeaders)
+      if (rateLimited) return rateLimited
       const formData = await req.formData()
-      const token = formData.get('token') as string
-      if (token === getDashboardToken()) {
+      const token = typeof formData.get('token') === 'string' ? formData.get('token') as string : ''
+      const dashboardToken = getDashboardToken()
+      if (dashboardToken && token && constantTimeEquals(token, dashboardToken)) {
         return new Response(null, {
           status: 302,
           headers: {
             ...noCacheHeaders,
-            'Location': `/dashboard?token=${encodeURIComponent(token)}`,
+            'Location': '/dashboard',
             'Set-Cookie': `pantry_token=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400`,
           },
         })

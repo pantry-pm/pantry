@@ -533,7 +533,7 @@ describe('e2e: binary proxy + analytics + dashboard', () => {
       expect(html).toContain('Sign In')
     })
 
-    it('POST /dashboard/login with valid token sets cookie and redirects with token param', async () => {
+    it('POST /dashboard/login with valid token sets cookie and redirects without leaking token in URL', async () => {
       const formData = new FormData()
       formData.set('token', TEST_TOKEN)
 
@@ -543,7 +543,7 @@ describe('e2e: binary proxy + analytics + dashboard', () => {
         redirect: 'manual',
       })
       expect(res.status).toBe(302)
-      expect(res.headers.get('location')).toContain('/dashboard?token=')
+      expect(res.headers.get('location')).toBe('/dashboard')
 
       const cookie = res.headers.get('set-cookie')
       expect(cookie).toContain('pantry_token=')
