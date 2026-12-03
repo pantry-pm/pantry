@@ -3,7 +3,7 @@
  *
  * @domain `crates.io/qsv`
  * @programs `qsv`
- * @version `29.0.0` (60 versions available)
+ * @version `30.0.0` (61 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install crates.io/qsv`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "qsv"
  * console.log(pkg.description) // "Ultra-fast CSV data-wrangling toolkit"
  * console.log(pkg.programs)    // ["qsv"]
- * console.log(pkg.versions[0]) // "29.0.0" (latest)
+ * console.log(pkg.versions[0]) // "30.0.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/crates-io/qsv.md
@@ -69,6 +69,7 @@ export const cratesioqsvPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '30.0.0',
     '29.0.0',
     '28.0.0',
     '27.0.1',

@@ -3,7 +3,7 @@
  *
  * @domain `notion.so`
  * @programs `notion`
- * @version `7.44.1` (8 versions available)
+ * @version `7.46.0` (9 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install notion.so`
@@ -22,6 +22,7 @@ export const notionsoPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '7.46.0',
     '7.44.1',
     '7.44.0',
     '7.43.2',

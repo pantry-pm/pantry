@@ -3,7 +3,7 @@
  *
  * @domain `ffmpeg.org`
  * @programs `ffmpeg`, `ffplay`, `ffprobe`
- * @version `9.1` (94 versions available)
+ * @version `9.1` (97 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install ffmpeg.org`
@@ -83,16 +83,19 @@ export const ffmpegorgPackage = {
     '9.0.2',
     '9.0.1',
     '9.0',
+    '8.1.4',
     '8.1.3',
     '8.1.2',
     '8.1.1',
     '8.1',
     '8.1.0',
+    '8.0.4',
     '8.0.3',
     '8.0.2',
     '8.0.1',
     '8.0',
     '8.0.0',
+    '7.1.6',
     '7.1.5',
     '7.1.4',
     '7.1.3',

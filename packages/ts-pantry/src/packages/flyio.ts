@@ -3,7 +3,7 @@
  *
  * @domain `fly.io`
  * @programs `fly`, `flyctl`
- * @version `0.5.19` (630 versions available)
+ * @version `0.5.26` (637 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install fly.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "fly"
  * console.log(pkg.description) // "Command line tools for fly.io services"
  * console.log(pkg.programs)    // ["fly", "flyctl"]
- * console.log(pkg.versions[0]) // "0.5.19" (latest)
+ * console.log(pkg.versions[0]) // "0.5.26" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/fly-io.md
@@ -68,6 +68,13 @@ export const flyioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.5.26',
+    '0.5.25',
+    '0.5.24',
+    '0.5.23',
+    '0.5.22',
+    '0.5.21',
+    '0.5.20',
     '0.5.19',
     '0.5.18',
     '0.5.17',

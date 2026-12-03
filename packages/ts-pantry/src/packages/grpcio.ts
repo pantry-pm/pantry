@@ -3,7 +3,7 @@
  *
  * @domain `grpc.io`
  * @programs `grpc_csharp_plugin`, `grpc_node_plugin`, `grpc_cpp_plugin`, `grpc_python_plugin`, `grpc_objective_c_plugin`, ... (+2 more)
- * @version `1.85.4` (53 versions available)
+ * @version `1.86.0` (54 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install grpc.io`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "grpc"
  * console.log(pkg.description) // "The C based gRPC (C++, Python, Ruby, Objective-..."
  * console.log(pkg.programs)    // ["grpc_csharp_plugin", "grpc_node_plugin", ...]
- * console.log(pkg.versions[0]) // "1.85.4" (latest)
+ * console.log(pkg.versions[0]) // "1.86.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/grpc-io.md
@@ -92,6 +92,7 @@ export const grpcioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.86.0',
     '1.85.4',
     '1.85.3',
     '1.85.2',

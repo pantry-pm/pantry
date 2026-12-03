@@ -3,7 +3,7 @@
  *
  * @domain `github.com/ggerganov/llama.cpp`
  * @programs `llama-cli`, `llama.cpp`
- * @version `12845` (6514 versions available)
+ * @version `12969` (6534 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install github.com/ggerganov/llama.cpp`
@@ -17,7 +17,7 @@
  * console.log(pkg.name)        // "LLaMA.cpp"
  * console.log(pkg.description) // "LLM inference in C/C++"
  * console.log(pkg.programs)    // ["llama-cli", "llama.cpp"]
- * console.log(pkg.versions[0]) // "12845" (latest)
+ * console.log(pkg.versions[0]) // "12969" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/github-com/ggerganov/llama-cpp.md
@@ -73,6 +73,26 @@ export const llamacppPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '12969',
+    '12966',
+    '12963',
+    '12962',
+    '12957',
+    '12952',
+    '12951',
+    '12950',
+    '12948',
+    '12946',
+    '12945',
+    '12942',
+    '12939',
+    '12938',
+    '12937',
+    '12936',
+    '12935',
+    '12934',
+    '12932',
+    '12931',
     '12845',
     '12844',
     '12843',

@@ -3,7 +3,7 @@
  *
  * @domain `projen.io`
  * @programs `projen`
- * @version `0.105.15` (231 versions available)
+ * @version `0.105.21` (237 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install projen.io`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "projen"
  * console.log(pkg.description) // "Rapidly build modern applications with advanced..."
  * console.log(pkg.programs)    // ["projen"]
- * console.log(pkg.versions[0]) // "0.105.15" (latest)
+ * console.log(pkg.versions[0]) // "0.105.21" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/projen-io.md
@@ -75,6 +75,12 @@ export const projenioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.105.21',
+    '0.105.20',
+    '0.105.19',
+    '0.105.18',
+    '0.105.17',
+    '0.105.16',
     '0.105.15',
     '0.105.14',
     '0.105.13',

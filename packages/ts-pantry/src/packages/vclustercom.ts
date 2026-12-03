@@ -3,7 +3,7 @@
  *
  * @domain `vcluster.com`
  * @programs `vcluster`
- * @version `0.38.0` (58 versions available)
+ * @version `0.38.0` (59 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install vcluster.com`
@@ -80,6 +80,7 @@ export const vclustercomPackage = {
   */
   versions: [
     '0.38.0',
+    '0.37.8',
     '0.37.7',
     '0.37.6',
     '0.37.5',

@@ -3,7 +3,7 @@
  *
  * @domain `haskell.org`
  * @programs `ghc`, `ghc-{{version.marketing}}`, `ghc-{{version}}`, `ghc-pkg`, `ghc-pkg-{{version.marketing}}`, ... (+23 more)
- * @version `9.14.1` (38 versions available)
+ * @version `9.14.2` (39 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install haskell.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "haskell"
  * console.log(pkg.description) // "Mirror of the Glasgow Haskell Compiler. Please ..."
  * console.log(pkg.programs)    // ["ghc", "ghc-{{version.marketing}}", ...]
- * console.log(pkg.versions[0]) // "9.14.1" (latest)
+ * console.log(pkg.versions[0]) // "9.14.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/haskell-org.md
@@ -108,6 +108,7 @@ export const haskellorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '9.14.2',
     '9.14.1',
     '9.12.4',
     '9.12.3',

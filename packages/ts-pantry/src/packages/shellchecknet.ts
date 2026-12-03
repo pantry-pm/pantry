@@ -3,7 +3,7 @@
  *
  * @domain `shellcheck.net`
  * @programs `shellcheck`
- * @version `0.11.0` (4 versions available)
+ * @version `0.12.0` (29 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install shellcheck.net`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "shellcheck"
  * console.log(pkg.description) // "ShellCheck, a static analysis tool for shell sc..."
  * console.log(pkg.programs)    // ["shellcheck"]
- * console.log(pkg.versions[0]) // "0.11.0" (latest)
+ * console.log(pkg.versions[0]) // "0.12.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/shellcheck-net.md
@@ -75,6 +75,7 @@ export const shellchecknetPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.12.0',
     '0.11.0',
     '0.10.0',
     '0.9.0',

@@ -3,7 +3,7 @@
  *
  * @domain `openssl.org`
  * @programs `openssl`, `c_rehash`
- * @version `4.1.0` (73 versions available)
+ * @version `4.1.1` (76 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install openssl.org`
@@ -24,7 +24,7 @@
  * console.log(pkg.name)        // "OpenSSL"
  * console.log(pkg.description) // "TLS/SSL and crypto library with QUIC APIs"
  * console.log(pkg.programs)    // ["openssl", "c_rehash"]
- * console.log(pkg.versions[0]) // "4.1.0" (latest)
+ * console.log(pkg.versions[0]) // "4.1.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/openssl-org.md
@@ -80,7 +80,9 @@ export const opensslPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '4.1.1',
     '4.1.0',
+    '4.0.4',
     '4.0.3',
     '4.0.2',
     '4.0.1',
@@ -91,6 +93,7 @@ export const opensslPackage = {
     '3.6.2',
     '3.6.1',
     '3.6.0',
+    '3.5.10',
     '3.5.9',
     '3.5.8',
     '3.5.7',

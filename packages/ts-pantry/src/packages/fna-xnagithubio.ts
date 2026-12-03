@@ -2,7 +2,7 @@
  * **fna-xna.github** - FAudio - Accuracy-focused XAudio reimplementation for open platforms
  *
  * @domain `fna-xna.github.io`
- * @version `26.11` (47 versions available)
+ * @version `26.12` (48 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install fna-xna.github.io`
@@ -17,7 +17,7 @@
  * const pkg = pantry.fnaxnagithubio
  * console.log(pkg.name)        // "fna-xna.github"
  * console.log(pkg.description) // "FAudio - Accuracy-focused XAudio reimplementati..."
- * console.log(pkg.versions[0]) // "26.11" (latest)
+ * console.log(pkg.versions[0]) // "26.12" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/fna-xna-github-io.md
@@ -66,6 +66,7 @@ export const fnaxnagithubioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '26.12',
     '26.11',
     '26.10',
     '26.09',

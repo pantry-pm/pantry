@@ -3,7 +3,7 @@
  *
  * @domain `velero.io`
  * @programs `velero`
- * @version `1.19.0` (25 versions available)
+ * @version `1.19.0` (26 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install velero.io`
@@ -68,6 +68,7 @@ export const veleroioPackage = {
   */
   versions: [
     '1.19.0',
+    '1.18.5',
     '1.18.4',
     '1.18.3',
     '1.18.2',
