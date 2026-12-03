@@ -67,7 +67,8 @@ pub fn initCommand(allocator: std.mem.Allocator, args: []const []const u8) !Comm
         break :blk true;
     };
 
-    if (file_exists) {
+    var allow_overwrite = force;
+    if (file_exists and !force) {
         // File exists
         style.print("pantry.json already exists\n", .{});
         style.print("Do you want to overwrite it? (y/N): ", .{});
@@ -85,6 +86,7 @@ pub fn initCommand(allocator: std.mem.Allocator, args: []const []const u8) !Comm
                 .message = try allocator.dupe(u8, "Cancelled"),
             };
         }
+        allow_overwrite = true;
     }
 
     // Get project name from directory
@@ -144,8 +146,8 @@ pub fn initCommand(allocator: std.mem.Allocator, args: []const []const u8) !Comm
         try generateBasicTemplate(allocator, safe_name, version, safe_desc);
     defer allocator.free(template);
 
-    // Check if pantry.json already exists (unless --force)
-    if (!force) {
+    // Check if pantry.json already exists (unless --force or interactive confirmation)
+    if (!allow_overwrite) {
         const exists = blk: {
             io_helper.cwd().access(io_helper.io, "pantry.json", .{}) catch break :blk false;
             break :blk true;

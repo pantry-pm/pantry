@@ -295,17 +295,22 @@ pub const Store = struct {
             }
         }
 
-        const tmp_path = try std.fmt.allocPrint(self.allocator, "{s}.tmp", .{self.path});
+        var rand_bytes: [8]u8 = undefined;
+        io_helper.randomBytes(&rand_bytes);
+        const tmp_path = try std.fmt.allocPrint(self.allocator, "{s}.tmp-{x}", .{ self.path, rand_bytes });
         defer self.allocator.free(tmp_path);
 
+        const perms: io_helper.File.Permissions = if (comptime @import("builtin").os.tag == .windows)
+            .default_file
+        else
+            io_helper.File.Permissions.fromMode(0o600);
+        const file = try io_helper.createFileAbsolute(tmp_path, .{ .exclusive = true, .permissions = perms });
+        errdefer io_helper.deleteFile(tmp_path) catch {};
         {
-            const file = try io_helper.createFileAbsolute(tmp_path, .{});
             defer io_helper.closeFile(file);
             try io_helper.writeAllToFile(file, buf.items);
         }
-        errdefer io_helper.deleteFile(tmp_path) catch {};
 
-        try restrictPermissions(tmp_path);
         try io_helper.rename(tmp_path, self.path);
     }
 };

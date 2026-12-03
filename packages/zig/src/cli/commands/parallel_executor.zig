@@ -115,12 +115,12 @@ fn executeScript(ctx: ExecutionContext) !ScriptResult {
             .exit_code = 1,
             .stdout = try ctx.allocator.dupe(u8, ""),
             .stderr = err_msg,
-            .duration_ms = @intCast(@as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time),
+            .duration_ms = @intCast(@max(0, @as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time)),
             .allocator = ctx.allocator,
         };
     };
 
-    const duration = @as(u64, @intCast(@as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time));
+    const duration = @as(u64, @intCast(@max(0, @as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - start_time)));
     const exit_code: u8 = switch (result.term) {
         .exited => |code| code,
         else => 1,

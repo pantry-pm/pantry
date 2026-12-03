@@ -99,17 +99,9 @@ pub fn execute(allocator: std.mem.Allocator, args: []const []const u8) !CommandR
     var pkg_iter = package_map.iterator();
     while (pkg_iter.next()) |entry| {
         const instances = entry.value_ptr.items;
+        // Any package installed in more than one location is a dedupe candidate
+        // (including same-version nested duplicates, which deduplicatePackage removes).
         if (instances.len < 2) continue;
-
-        // Count unique versions
-        var unique_versions = std.StringHashMap(void).init(allocator);
-        defer unique_versions.deinit();
-
-        for (instances) |inst| {
-            unique_versions.put(inst.version, {}) catch continue;
-        }
-
-        if (unique_versions.count() < 2) continue;
 
         // Build version and location arrays
         var versions = try allocator.alloc([]const u8, instances.len);
@@ -220,7 +212,8 @@ fn scanNodeModules(
 
     var iter = dir.iterate();
     while (iter.next() catch null) |entry| {
-        if (entry.kind != .directory and entry.kind != .sym_link) continue;
+        // Skip symlinks to avoid infinite recursion on cyclic workspace/node_modules links.
+        if (entry.kind != .directory) continue;
         if (entry.name.len == 0) continue;
 
         // Skip hidden dirs and .bin
@@ -236,7 +229,7 @@ fn scanNodeModules(
 
             var scope_iter = scope_dir.iterate();
             while (scope_iter.next() catch null) |scoped_entry| {
-                if (scoped_entry.kind != .directory and scoped_entry.kind != .sym_link) continue;
+                if (scoped_entry.kind != .directory) continue;
 
                 const full_name = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ entry.name, scoped_entry.name });
                 defer allocator.free(full_name);

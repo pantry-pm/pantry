@@ -264,22 +264,18 @@ test "parseGitHubUrl with non-GitHub URL" {
     try std.testing.expect(archive == null);
 }
 
-/// Escape single quotes in a string for safe embedding in JS single-quoted strings.
-/// Replaces `'` with `\\x27`.
+/// Escape special characters in a string for safe embedding in JS single-quoted strings.
 fn escapeSingleQuotes(allocator: std.mem.Allocator, input: []const u8) ![]const u8 {
-    // Fast path: no quotes to escape
-    if (std.mem.indexOf(u8, input, "'") == null) {
-        return try allocator.dupe(u8, input);
-    }
-
     var result = try std.ArrayList(u8).initCapacity(allocator, input.len + 16);
     errdefer result.deinit(allocator);
 
     for (input) |c| {
-        if (c == '\'') {
-            try result.appendSlice(allocator, "\\x27");
-        } else {
-            try result.append(allocator, c);
+        switch (c) {
+            '\\' => try result.appendSlice(allocator, "\\\\"),
+            '\'' => try result.appendSlice(allocator, "\\x27"),
+            '\n' => try result.appendSlice(allocator, "\\n"),
+            '\r' => try result.appendSlice(allocator, "\\r"),
+            else => try result.append(allocator, c),
         }
     }
 
@@ -293,8 +289,6 @@ fn executeTsConfigFile(allocator: std.mem.Allocator, file_path: []const u8) ![]c
     const runtimes = [_][]const u8{ "bun", "node" };
 
     for (runtimes) |runtime| {
-        // Escape single quotes in the file path for JS string safety.
-        // Replace ' with \x27 which is valid inside JS single-quoted strings.
         const safe_path = try escapeSingleQuotes(allocator, file_path);
         defer allocator.free(safe_path);
 
@@ -309,13 +303,16 @@ fn executeTsConfigFile(allocator: std.mem.Allocator, file_path: []const u8) ![]c
         );
         defer allocator.free(wrapper_script);
 
-        // Bun uses --eval, Node uses eval
-        const eval_flag = if (std.mem.eql(u8, runtime, "bun")) "--eval" else "eval";
+        // Both Bun and Node use --eval; Node also needs --input-type=module for ESM import.
+        const argv: []const []const u8 = if (std.mem.eql(u8, runtime, "node"))
+            &[_][]const u8{ runtime, "--input-type=module", "--eval", wrapper_script }
+        else
+            &[_][]const u8{ runtime, "--eval", wrapper_script };
 
         // Try to execute with this runtime using io_helper for cross-platform compatibility
         const result = io_helper.childRun(
             allocator,
-            &[_][]const u8{ runtime, eval_flag, wrapper_script },
+            argv,
         ) catch continue; // Try next runtime if this one fails
 
         defer allocator.free(result.stdout);

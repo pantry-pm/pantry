@@ -99,8 +99,10 @@ pub const FileWatcher = struct {
             }
 
             if (changes.len > 0) {
-                // Update last change time
-                const now = @as(i64, @intCast((io_helper.clockGettime()).sec * 1000));
+                // Update last change time with millisecond precision (discarding .nsec
+                // caused ~90% of edits within the same integer second to be dropped).
+                const start_ts = io_helper.clockGettime();
+                const now = @as(i64, @intCast(start_ts.sec)) * 1000 + @divFloor(@as(i64, @intCast(start_ts.nsec)), std.time.ns_per_ms);
                 self.last_change_time.store(now, .release);
 
                 // Wait for debounce period
@@ -108,7 +110,9 @@ pub const FileWatcher = struct {
 
                 // Check if more changes occurred during debounce
                 const last_change = self.last_change_time.load(.acquire);
-                const time_since_last = @as(i64, @intCast((io_helper.clockGettime()).sec * 1000)) - last_change;
+                const end_ts = io_helper.clockGettime();
+                const end_ms = @as(i64, @intCast(end_ts.sec)) * 1000 + @divFloor(@as(i64, @intCast(end_ts.nsec)), std.time.ns_per_ms);
+                const time_since_last = end_ms - last_change;
 
                 if (time_since_last >= self.options.debounce_ms) {
                     // No more changes, trigger callback

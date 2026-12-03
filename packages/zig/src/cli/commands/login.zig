@@ -160,30 +160,33 @@ fn usernameOf(allocator: std.mem.Allocator, body: []const u8) ?[]const u8 {
     return allocator.dupe(u8, name.string) catch null;
 }
 
-/// Written beside it, readable by you alone, then moved into place.
+/// Written beside it with owner-only permissions from creation, then moved into place.
 fn writePrivate(allocator: std.mem.Allocator, path: []const u8, content: []const u8) !void {
-    const tmp = try std.fmt.allocPrint(allocator, "{s}.pantry-tmp", .{path});
+    var rand_bytes: [8]u8 = undefined;
+    io_helper.randomBytes(&rand_bytes);
+    const tmp = try std.fmt.allocPrint(allocator, "{s}.pantry-tmp-{x}", .{ path, rand_bytes });
     defer allocator.free(tmp);
+    const perms: io_helper.File.Permissions = if (comptime builtin.os.tag == .windows)
+        .default_file
+    else
+        io_helper.File.Permissions.fromMode(0o600);
+    const file = try io_helper.createFileAbsolute(tmp, .{ .exclusive = true, .permissions = perms });
+    errdefer io_helper.deleteFile(tmp) catch {};
     {
-        const file = try io_helper.createFileAbsolute(tmp, .{});
         defer io_helper.closeFile(file);
         try io_helper.writeAllToFile(file, content);
-    }
-    errdefer io_helper.deleteFile(tmp) catch {};
-    if (comptime builtin.os.tag != .windows) {
-        var buf: [std.fs.max_path_bytes:0]u8 = undefined;
-        if (tmp.len >= buf.len) return error.NameTooLong;
-        @memcpy(buf[0..tmp.len], tmp);
-        buf[tmp.len] = 0;
-        if (std.c.chmod(@ptrCast(&buf), 0o600) != 0) return error.ChmodFailed;
     }
     try io_helper.rename(tmp, path);
 }
 
 fn openInBrowser(allocator: std.mem.Allocator, url: []const u8) bool {
+    if (!std.mem.startsWith(u8, url, "https://") and !std.mem.startsWith(u8, url, "http://")) return false;
+    for (url) |c| {
+        if (c < 0x20 or c == 0x7f or c == '"' or c == '&' or c == '|' or c == '^' or c == '<' or c == '>') return false;
+    }
     const argv: []const []const u8 = switch (builtin.os.tag) {
         .macos => &.{ "open", url },
-        .windows => &.{ "cmd", "/c", "start", url },
+        .windows => &.{ "rundll32.exe", "url.dll,FileProtocolHandler", url },
         else => &.{ "xdg-open", url },
     };
     const result = io_helper.childRun(allocator, argv) catch return false;

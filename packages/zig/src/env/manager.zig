@@ -153,9 +153,9 @@ pub const EnvManager = struct {
             if (entry.kind != .directory) continue;
             if (entry.name.len != 32) continue; // MD5 hex = 32 chars
 
-            // Parse hex string back to hash
+            // Parse hex string back to hash (skip non-hex 32-char dirs like project_hash-dhash)
             var hash: [16]u8 = undefined;
-            _ = try std.fmt.hexToBytes(&hash, entry.name);
+            _ = std.fmt.hexToBytes(&hash, entry.name) catch continue;
             try envs.append(self.allocator, hash);
         }
 

@@ -184,10 +184,7 @@ pub const ShellIntegrator = struct {
             try lines.append(self.allocator, line);
         }
 
-        // Rewrite file
-        const f = try io_helper.cwd().createFile(io_helper.io, file, .{ .truncate = true });
-        defer f.close(io_helper.io);
-
+        // Build rewritten buffer completely before touching the shell rc file.
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(self.allocator);
         for (lines.items, 0..) |line, i| {
@@ -196,7 +193,17 @@ pub const ShellIntegrator = struct {
                 try out.append(self.allocator, '\n');
             }
         }
-        try io_helper.writeAllToFile(f, out.items);
+
+        // Write atomically via sibling temp file + rename so an error never leaves a 0-byte rc file.
+        const tmp_path = try std.fmt.allocPrint(self.allocator, "{s}.pantry-tmp", .{file});
+        defer self.allocator.free(tmp_path);
+        {
+            const f = try io_helper.cwd().createFile(io_helper.io, tmp_path, .{ .truncate = true });
+            defer f.close(io_helper.io);
+            try io_helper.writeAllToFile(f, out.items);
+        }
+        errdefer io_helper.deleteFile(tmp_path) catch {};
+        try io_helper.rename(tmp_path, file);
     }
 };
 

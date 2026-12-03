@@ -1507,16 +1507,27 @@ fn createTarballDefault(
 
     try @import("publish_stage.zig").copyFiltered(allocator, package_dir, staging_pkg, &rules);
 
-    // Always include root-level markdown files, LICENSE, and CHANGELOG
-    // These are important for npm registry display
-    const always_include = [_][]const u8{ "*.md", "LICENSE", "LICENSE.*", "CHANGELOG", "CHANGELOG.*" };
-    for (always_include) |pattern| {
-        const cp_cmd = try std.fmt.allocPrint(allocator, "cp {s}/{s} {s}/ 2>/dev/null || true", .{ package_dir, pattern, staging_pkg });
-        defer allocator.free(cp_cmd);
-        const include_result = io_helper.childRun(allocator, &[_][]const u8{ "sh", "-c", cp_cmd }) catch continue;
-        allocator.free(include_result.stdout);
-        allocator.free(include_result.stderr);
-    }
+    // Always include root-level markdown files, LICENSE, and CHANGELOG via
+    // native directory iteration (no shell interpolation, cross-platform safe).
+    if (io_helper.openDirAbsoluteForIteration(package_dir)) |dir_val| {
+        var dir = dir_val;
+        defer dir.close();
+        var iter = dir.iterate();
+        while (iter.next() catch null) |entry| {
+            if (entry.kind != .file) continue;
+            const include = std.mem.endsWith(u8, entry.name, ".md") or
+                std.mem.eql(u8, entry.name, "LICENSE") or
+                std.mem.startsWith(u8, entry.name, "LICENSE.") or
+                std.mem.eql(u8, entry.name, "CHANGELOG") or
+                std.mem.startsWith(u8, entry.name, "CHANGELOG.");
+            if (!include) continue;
+            const src = std.fs.path.join(allocator, &[_][]const u8{ package_dir, entry.name }) catch continue;
+            defer allocator.free(src);
+            const dst = std.fs.path.join(allocator, &[_][]const u8{ staging_pkg, entry.name }) catch continue;
+            defer allocator.free(dst);
+            io_helper.copyFile(src, dst) catch continue;
+        }
+    } else |_| {}
 
     // Rewrite workspace: protocol ranges in the staged package.json (same
     // semantics as `bun publish`). Only the staged copy is modified — the

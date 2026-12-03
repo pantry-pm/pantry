@@ -83,7 +83,6 @@ pub const RollbackManager = struct {
         errdefer self.allocator.free(backup_path);
 
         io_helper.cwd().copyFile(io_helper.io, path, io_helper.cwd(), backup_path, .{}) catch |err| {
-            self.allocator.free(backup_path);
             return err;
         };
 

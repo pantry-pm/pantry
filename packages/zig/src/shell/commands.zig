@@ -1853,9 +1853,18 @@ pub const ShellCommands = struct {
 
             // Resolve health-check binaries (pg_isready, redis-cli, mysqladmin…)
             // via the project's pantry/.bin while keeping system bins (curl) on
-            // PATH — otherwise the check can't find them and never confirms
-            // readiness.
-            const wrapped = std.fmt.allocPrint(self.allocator, "PATH=\"{s}/pantry/.bin:$PATH\" {s}", .{ project_root, health_cmd }) catch health_cmd;
+            // PATH — single-quote project_root so $, `, " cannot expand in sh.
+            const bin_dir = std.fmt.allocPrint(self.allocator, "{s}/pantry/.bin", .{project_root}) catch null;
+            defer if (bin_dir) |b| self.allocator.free(b);
+            const wrapped = if (bin_dir) |b| blk: {
+                var cmd_buf: std.ArrayList(u8) = .empty;
+                errdefer cmd_buf.deinit(self.allocator);
+                cmd_buf.appendSlice(self.allocator, "PATH=") catch break :blk health_cmd;
+                appendShellSingleQuoted(self.allocator, &cmd_buf, b) catch break :blk health_cmd;
+                cmd_buf.appendSlice(self.allocator, ":\"$PATH\" ") catch break :blk health_cmd;
+                cmd_buf.appendSlice(self.allocator, health_cmd) catch break :blk health_cmd;
+                break :blk cmd_buf.toOwnedSlice(self.allocator) catch health_cmd;
+            } else health_cmd;
             defer if (wrapped.ptr != health_cmd.ptr) self.allocator.free(wrapped);
 
             // Wait up to ~30s (60 × 500ms), breaking as soon as the service is
@@ -2473,38 +2482,26 @@ pub const ShellCommands = struct {
             break :blk self_exe_buf[0..len];
         };
 
-        const wrapped_cmd = if (home_dir) |h|
-            std.fmt.allocPrint(
-                self.allocator,
-                "export PATH=\"{s}/pantry/.bin:{s}:$PATH\" HOME=\"{s}\"; {s}",
-                .{ project_root, self_exe_dir, h, base_cmd },
-            ) catch return
-        else
-            std.fmt.allocPrint(
-                self.allocator,
-                "export PATH=\"{s}/pantry/.bin:{s}:$PATH\"; {s}",
-                .{ project_root, self_exe_dir, base_cmd },
-            ) catch return;
-        defer self.allocator.free(wrapped_cmd);
+        const path_prefix = std.fmt.allocPrint(self.allocator, "{s}/pantry/.bin:{s}", .{ project_root, self_exe_dir }) catch return;
+        defer self.allocator.free(path_prefix);
 
-        var pr_buf: [std.fs.max_path_bytes:0]u8 = undefined;
-        @memcpy(pr_buf[0..project_root.len], project_root);
-        pr_buf[project_root.len] = 0;
-
-        const original_cwd = io_helper.getCwdAlloc(self.allocator) catch return;
-        defer self.allocator.free(original_cwd);
-
-        if (std.c.chdir(&pr_buf) != 0) return;
-        defer {
-            var oc_buf: [std.fs.max_path_bytes:0]u8 = undefined;
-            @memcpy(oc_buf[0..original_cwd.len], original_cwd);
-            oc_buf[original_cwd.len] = 0;
-            _ = std.c.chdir(&oc_buf);
+        var cmd_buf: std.ArrayList(u8) = .empty;
+        defer cmd_buf.deinit(self.allocator);
+        cmd_buf.appendSlice(self.allocator, "export PATH=") catch return;
+        appendShellSingleQuoted(self.allocator, &cmd_buf, path_prefix) catch return;
+        cmd_buf.appendSlice(self.allocator, ":\"$PATH\"") catch return;
+        if (home_dir) |h| {
+            cmd_buf.appendSlice(self.allocator, " HOME=") catch return;
+            appendShellSingleQuoted(self.allocator, &cmd_buf, h) catch return;
         }
+        cmd_buf.appendSlice(self.allocator, "; ") catch return;
+        cmd_buf.appendSlice(self.allocator, base_cmd) catch return;
+        const wrapped_cmd = cmd_buf.items;
 
-        const result = io_helper.childRun(
+        const result = io_helper.childRunWithOptions(
             self.allocator,
             &[_][]const u8{ "sh", "-c", wrapped_cmd },
+            .{ .cwd = project_root },
         ) catch |err| {
             if (!required) {
                 style.print("  ⚠️  {s} failed: {s} (optional, continuing)\n", .{ cmd_name, @errorName(err) });
@@ -3400,4 +3397,16 @@ test "ShellCommands resolves aliased semver deps, prefers deps.yml over config/d
     try std.testing.expect(has_curl);
     try std.testing.expect(has_sqlite);
     try std.testing.expect(!has_zlib_root);
+}
+
+fn appendShellSingleQuoted(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
+    try out.append(allocator, '\'');
+    for (value) |c| {
+        if (c == '\'') {
+            try out.appendSlice(allocator, "'\\''");
+        } else {
+            try out.append(allocator, c);
+        }
+    }
+    try out.append(allocator, '\'');
 }

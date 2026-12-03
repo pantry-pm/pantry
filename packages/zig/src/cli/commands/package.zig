@@ -125,6 +125,7 @@ pub fn removeCommand(allocator: std.mem.Allocator, args: []const []const u8, opt
         defer allocator.free(modules_dir);
 
         for (removed_packages.items) |pkg| {
+            if (pkg.len == 0 or pkg[0] == '/' or pkg[0] == '\\' or std.mem.indexOf(u8, pkg, "..") != null or std.mem.indexOfScalar(u8, pkg, '\\') != null) continue;
             var pd_buf: [std.fs.max_path_bytes]u8 = undefined;
             const pkg_dir = std.fmt.bufPrint(&pd_buf, "{s}/{s}", .{ modules_dir, pkg }) catch continue;
             io_helper.deleteTree(pkg_dir) catch {};
@@ -489,12 +490,8 @@ fn removeFromConfigFile(allocator: std.mem.Allocator, cwd: []const u8, packages:
     const config_path = common.findConfigFile(allocator, cwd) catch return;
     defer allocator.free(config_path);
 
-    // Read the config file content
-    const content = try io_helper.readFileAlloc(allocator, config_path, 1024 * 1024);
-    defer allocator.free(content);
-
-    // Parse the JSON to verify structure and find packages
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, content, .{});
+    // Read and parse JSON/JSONC (strips comments and trailing commas)
+    const parsed = try common.readConfigFile(allocator, config_path);
     defer parsed.deinit();
 
     if (parsed.value != .object) return;
@@ -528,10 +525,16 @@ fn removeFromConfigFile(allocator: std.mem.Allocator, cwd: []const u8, packages:
     try serializeJsonWithRemovals(allocator, &output, parsed.value, packages_to_remove);
     try output.append(allocator, '\n');
 
-    // Write the updated content back
-    const file = try io_helper.createFile(config_path, .{ .truncate = true });
-    defer file.close(io_helper.io);
-    try io_helper.writeAllToFile(file, output.items);
+    // Write the updated content atomically via temp file + rename
+    const tmp_path = try std.fmt.allocPrint(allocator, "{s}.tmp", .{config_path});
+    defer allocator.free(tmp_path);
+    {
+        const file = try io_helper.createFile(tmp_path, .{ .truncate = true });
+        defer file.close(io_helper.io);
+        try io_helper.writeAllToFile(file, output.items);
+    }
+    errdefer io_helper.deleteFile(tmp_path) catch {};
+    try io_helper.rename(tmp_path, config_path);
 }
 
 /// Serialize JSON value to output, removing specified packages from dependencies
@@ -2881,27 +2884,10 @@ fn createTarball(
         try workspace_publish.rewriteStagedManifest(allocator, staged_pkg_json, package_dir);
     }
 
-    // Compute unpacked size and file count from staging directory before tarball creation
+    // Compute unpacked size and file count natively (no shell interpolation, works on Windows & spaces)
     var unpacked_size: u64 = 0;
     var total_files: usize = 0;
-    {
-        const du_cmd = try std.fmt.allocPrint(allocator, "find {s} -type f -exec stat -f%z {{}} + 2>/dev/null || find {s} -type f -exec stat -c%s {{}} +", .{ staging_pkg, staging_pkg });
-        defer allocator.free(du_cmd);
-        const du = io_helper.childRun(allocator, &[_][]const u8{ "sh", "-c", du_cmd }) catch null;
-        if (du) |d| {
-            defer allocator.free(d.stdout);
-            defer allocator.free(d.stderr);
-            var lines = std.mem.splitScalar(u8, d.stdout, '\n');
-            while (lines.next()) |line| {
-                const trimmed = std.mem.trim(u8, line, " \t\r");
-                if (trimmed.len == 0) continue;
-                if (std.fmt.parseInt(u64, trimmed, 10)) |sz| {
-                    unpacked_size += sz;
-                    total_files += 1;
-                } else |_| {}
-            }
-        }
-    }
+    measureDirFiles(allocator, staging_pkg, &unpacked_size, &total_files, 0);
 
     // Print "packed" lines for key files (like bun does)
     {
@@ -4471,4 +4457,28 @@ fn promptAndSaveToken(allocator: std.mem.Allocator) ![]u8 {
     style.print("\nNote: Make sure .env is in your .gitignore!\n\n", .{});
 
     return try allocator.dupe(u8, token);
+}
+
+fn measureDirFiles(
+    allocator: std.mem.Allocator,
+    dir_path: []const u8,
+    total_size: *u64,
+    total_files: *usize,
+    depth: usize,
+) void {
+    if (depth >= 32) return;
+    var dir = io_helper.openDirAbsoluteForIteration(dir_path) catch return;
+    defer dir.close();
+    var iter = dir.iterate();
+    while (iter.next() catch null) |entry| {
+        const child = std.fs.path.join(allocator, &[_][]const u8{ dir_path, entry.name }) catch continue;
+        defer allocator.free(child);
+        if (entry.kind == .directory) {
+            measureDirFiles(allocator, child, total_size, total_files, depth + 1);
+        } else if (entry.kind == .file) {
+            const st = io_helper.statFile(child) catch continue;
+            total_size.* += @intCast(st.size);
+            total_files.* += 1;
+        }
+    }
 }

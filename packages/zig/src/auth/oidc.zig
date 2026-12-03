@@ -75,6 +75,9 @@ pub const OIDCToken = struct {
         /// Runner environment (e.g., "github-hosted")
         runner_environment: ?[]const u8 = null,
 
+        /// Deployment environment name (GitHub Actions `environment` claim)
+        environment: ?[]const u8 = null,
+
         /// GitLab specific claims
         namespace_id: ?[]const u8 = null,
         namespace_path: ?[]const u8 = null,
@@ -102,6 +105,7 @@ pub const OIDCToken = struct {
             if (self.sha) |s| allocator.free(s);
             if (self.job_workflow_ref) |jwr| allocator.free(jwr);
             if (self.runner_environment) |re| allocator.free(re);
+            if (self.environment) |e| allocator.free(e);
             if (self.namespace_id) |nid| allocator.free(nid);
             if (self.namespace_path) |np| allocator.free(np);
             if (self.project_id) |pid| allocator.free(pid);
@@ -315,14 +319,31 @@ pub const TrustedPublisher = struct {
                 return false;
             }
 
-            // Validate workflow if specified
+            // Validate workflow if specified (match exact workflow path before '@ref')
             if (self.workflow) |workflow| {
                 if (claims.job_workflow_ref) |job_workflow_ref| {
                     // job_workflow_ref format: "owner/repo/.github/workflows/release.yml@refs/heads/main"
-                    if (std.mem.indexOf(u8, job_workflow_ref, workflow) == null) {
+                    const wf_path = if (std.mem.indexOfScalar(u8, job_workflow_ref, '@')) |at|
+                        job_workflow_ref[0..at]
+                    else
+                        job_workflow_ref;
+                    var expected_wf_buf: [1024]u8 = undefined;
+                    const expected_wf = if (std.mem.startsWith(u8, workflow, ".github/"))
+                        std.fmt.bufPrint(&expected_wf_buf, "{s}/{s}/{s}", .{ self.owner, self.repository, workflow }) catch return false
+                    else
+                        std.fmt.bufPrint(&expected_wf_buf, "{s}/{s}/.github/workflows/{s}", .{ self.owner, self.repository, workflow }) catch return false;
+                    if (!std.mem.eql(u8, wf_path, expected_wf)) {
                         return false;
                     }
                 } else {
+                    return false;
+                }
+            }
+
+            // Validate deployment environment if specified
+            if (self.environment) |required_env| {
+                const claim_env = claims.environment orelse return false;
+                if (!std.mem.eql(u8, required_env, claim_env)) {
                     return false;
                 }
             }
@@ -437,6 +458,7 @@ pub fn decodeTokenUnsafe(allocator: std.mem.Allocator, token: []const u8) !OIDCT
     );
     defer parsed.deinit();
 
+    if (parsed.value != .object) return error.InvalidToken;
     const claims_obj = parsed.value.object;
 
     // Extract claims
@@ -491,13 +513,14 @@ fn extractClaims(allocator: std.mem.Allocator, obj: std.json.ObjectMap) !OIDCTok
     const exp = obj.get("exp") orelse return error.MissingClaims;
     const iat = obj.get("iat") orelse return error.MissingClaims;
 
-    // Extract required claims
+    // Extract required claims with strict JSON type/bounds guards
+    if (iss != .string or sub != .string) return error.MissingClaims;
     const iss_str = try allocator.dupe(u8, iss.string);
     const sub_str = try allocator.dupe(u8, sub.string);
 
     const aud_str = if (aud == .string)
         try allocator.dupe(u8, aud.string)
-    else if (aud == .array)
+    else if (aud == .array and aud.array.items.len > 0 and aud.array.items[0] == .string)
         try allocator.dupe(u8, aud.array.items[0].string)
     else
         return error.MissingClaims;
@@ -524,6 +547,7 @@ fn extractClaims(allocator: std.mem.Allocator, obj: std.json.ObjectMap) !OIDCTok
     const sha = if (obj.get("sha")) |s| if (s == .string) try allocator.dupe(u8, s.string) else null else null;
     const job_workflow_ref = if (obj.get("job_workflow_ref")) |jwr| if (jwr == .string) try allocator.dupe(u8, jwr.string) else null else null;
     const runner_environment = if (obj.get("runner_environment")) |re| if (re == .string) try allocator.dupe(u8, re.string) else null else null;
+    const environment = if (obj.get("environment")) |e| if (e == .string) try allocator.dupe(u8, e.string) else null else null;
 
     // GitLab specific claims
     const namespace_id = if (obj.get("namespace_id")) |nid| if (nid == .string) try allocator.dupe(u8, nid.string) else null else null;
@@ -555,6 +579,7 @@ fn extractClaims(allocator: std.mem.Allocator, obj: std.json.ObjectMap) !OIDCTok
         .sha = sha,
         .job_workflow_ref = job_workflow_ref,
         .runner_environment = runner_environment,
+        .environment = environment,
         .namespace_id = namespace_id,
         .namespace_path = namespace_path,
         .project_id = project_id,
