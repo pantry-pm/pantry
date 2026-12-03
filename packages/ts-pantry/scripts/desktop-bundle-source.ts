@@ -54,7 +54,15 @@ export async function desktopBundleVersion(source: DesktopBundleSource, expected
     return version
   }
   finally {
-    if (mounted) execFileSync('hdiutil', ['detach', mount, '-quiet'])
+    if (mounted) {
+      try {
+        execFileSync('hdiutil', ['detach', mount, '-quiet'], { stdio: 'ignore' })
+      }
+      catch {
+        try { execFileSync('hdiutil', ['detach', '-force', mount, '-quiet'], { stdio: 'ignore' }) }
+        catch { /* best-effort detach so rmSync still runs */ }
+      }
+    }
     rmSync(root, { recursive: true, force: true })
   }
 }

@@ -1114,30 +1114,46 @@ export interface InstallerConstraint {
 }
 
 export function parseInstallerConstraint(constraint: string): InstallerConstraint | null {
-  const match = constraint.match(/^([~^]|>=|<=|>|<|=)(\d+(?:\.\d+){0,10}(?:-[0-9A-Za-z.-]+)?(?:[+_][0-9A-Za-z.-]+)?)/)
+  const match = constraint.match(/^([~^]|>=|<=|>|<|=)(\d+(?:\.\d+){0,10}(?:[a-z]\d*)?(?:-[0-9A-Za-z.-]+)?(?:\.pantry\d+)?(?:[+_][0-9A-Za-z.-]+)?)/)
   if (!match) return null
   return { operator: match[1] as InstallerConstraint['operator'], target: match[2] }
 }
 
+function splitPantryRevision(version: string): { base: string, revision: number } {
+  const match = /^(.*)\.pantry(\d+)$/.exec(version)
+  if (!match) return { base: version, revision: 0 }
+  return { base: match[1], revision: Number.parseInt(match[2], 10) }
+}
+
 function numericCore(version: string): number[] {
-  return version.split(/[+_-]/, 1)[0].split('.').map(part => Number.parseInt(part, 10))
+  const { base } = splitPantryRevision(version)
+  return base.split(/[+_-]/, 1)[0].split('.').map(part => Number.parseInt(part, 10))
 }
 
 function compareInstallerVersions(a: string, b: string): number {
-  const left = numericCore(a)
-  const right = numericCore(b)
+  const leftSplit = splitPantryRevision(a)
+  const rightSplit = splitPantryRevision(b)
+  const left = numericCore(leftSplit.base)
+  const right = numericCore(rightSplit.base)
   for (let i = 0; i < Math.max(left.length, right.length, 3); i++) {
     const difference = (left[i] || 0) - (right[i] || 0)
     if (difference) return difference
   }
 
-  const leftPrerelease = a.includes('-')
-  const rightPrerelease = b.includes('-')
+  const leftPrerelease = leftSplit.base.includes('-')
+  const rightPrerelease = rightSplit.base.includes('-')
   if (leftPrerelease !== rightPrerelease) return leftPrerelease ? -1 : 1
 
-  const leftDev = Number.parseInt(a.match(/-dev\.(\d+)/)?.[1] || '0', 10)
-  const rightDev = Number.parseInt(b.match(/-dev\.(\d+)/)?.[1] || '0', 10)
-  return leftDev - rightDev
+  const leftDev = Number.parseInt(leftSplit.base.match(/-dev\.(\d+)/)?.[1] || '0', 10)
+  const rightDev = Number.parseInt(rightSplit.base.match(/-dev\.(\d+)/)?.[1] || '0', 10)
+  if (leftDev !== rightDev) return leftDev - rightDev
+
+  if (leftSplit.base !== rightSplit.base) {
+    const lex = leftSplit.base.localeCompare(rightSplit.base, undefined, { numeric: true })
+    if (lex !== 0) return lex
+  }
+
+  return leftSplit.revision - rightSplit.revision
 }
 
 export function satisfiesInstallerConstraint(version: string, constraint: InstallerConstraint): boolean {
@@ -1678,10 +1694,12 @@ export async function extractArchive(archivePath: string, destDir: string, forma
     }
   }
   else if (format === 'tar.xz') {
-    await execFileAsync('tar', ['xJf', archivePath, '-C', destDir])
+    const tarBin = process.platform === 'win32' ? windowsSystemTar() : 'tar'
+    await execFileAsync(tarBin, ['xJf', archivePath, '-C', destDir])
   }
   else if (format === 'tar.gz') {
-    await execFileAsync('tar', ['xzf', archivePath, '-C', destDir])
+    const tarBin = process.platform === 'win32' ? windowsSystemTar() : 'tar'
+    await execFileAsync(tarBin, ['xzf', archivePath, '-C', destDir])
   }
   else {
     throw new Error(`Unsupported archive format: ${format}`)

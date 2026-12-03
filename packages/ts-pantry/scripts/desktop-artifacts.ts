@@ -29,7 +29,7 @@ export function verifyDesktopInstall(prefix: string, expectedVersion: string, pl
     const bundle = join(prefix, name)
     const plist = join(bundle, 'Contents/Info.plist')
     if (!existsSync(plist)) throw new Error(`${name}: missing Info.plist`)
-    const metadata = JSON.parse(execFileSync('python3', ['-c', 'import json,plistlib,sys; print(json.dumps(plistlib.load(open(sys.argv[1],"rb"))))', plist], { encoding: 'utf8' }))
+    const metadata = JSON.parse(execFileSync('python3', ['-c', 'import json,plistlib,sys; d=plistlib.load(open(sys.argv[1],"rb")); print(json.dumps({k:d.get(k) for k in ("CFBundleShortVersionString","CFBundleVersion","CFBundleExecutable")}, default=str))', plist], { encoding: 'utf8' }))
     if (!desktopVersionMatches(expectedVersion, metadata.CFBundleShortVersionString ?? '', metadata.CFBundleVersion ?? '', pattern)) {
       throw new Error(`${name}: requested ${expectedVersion}, downloaded ${metadata.CFBundleShortVersionString} (${metadata.CFBundleVersion})`)
     }

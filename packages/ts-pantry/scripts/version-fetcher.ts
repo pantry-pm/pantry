@@ -308,22 +308,37 @@ const CATALOG_ADD_LIMIT = Math.max(1, Number.parseInt(process.env.VERSION_CATALO
 
 /** Newest first, by the same dotted-numeric ordering the catalog is written in. */
 export function sortVersionsDesc(versions: string[]): string[] {
+  const splitRev = (v: string) => {
+    const m = /^(.*)\.pantry(\d+)$/.exec(v)
+    return m ? { base: m[1], rev: Number.parseInt(m[2], 10) } : { base: v, rev: 0 }
+  }
   return [...versions].sort((a, b) => {
-    const parse = (v: string) => (v.split('-')[0] ?? '').split('.').map((part) => {
-      const n = Number.parseInt(part, 10)
-      return Number.isNaN(n) ? 0 : n
-    })
-    const x = parse(a)
-    const y = parse(b)
-    for (let i = 0; i < Math.max(x.length, y.length); i++) {
-      const diff = (y[i] ?? 0) - (x[i] ?? 0)
-      if (diff !== 0) return diff
+    const sa = splitRev(a)
+    const sb = splitRev(b)
+    const partsA = (sa.base.split('-')[0] ?? '').split('.')
+    const partsB = (sb.base.split('-')[0] ?? '').split('.')
+    for (let i = 0; i < Math.max(partsA.length, partsB.length); i++) {
+      const pa = partsA[i] ?? '0'
+      const pb = partsB[i] ?? '0'
+      const numA = /^\d+$/.test(pa) ? Number.parseInt(pa, 10) : Number.NaN
+      const numB = /^\d+$/.test(pb) ? Number.parseInt(pb, 10) : Number.NaN
+      if (!Number.isNaN(numA) && !Number.isNaN(numB)) {
+        if (numA !== numB) return numB - numA
+      }
+      else if (pa !== pb) {
+        const cmp = pb.localeCompare(pa, undefined, { numeric: true })
+        if (cmp !== 0) return cmp
+      }
     }
     // Equal numerics: a release outranks a prerelease.
-    const preA = a.includes('-')
-    const preB = b.includes('-')
+    const preA = sa.base.includes('-')
+    const preB = sb.base.includes('-')
     if (preA !== preB) return preA ? 1 : -1
-    return preA && preB ? -comparePrerelease(a.slice(a.indexOf('-') + 1), b.slice(b.indexOf('-') + 1)) : 0
+    if (preA && preB) {
+      const cmp = -comparePrerelease(sa.base.slice(sa.base.indexOf('-') + 1), sb.base.slice(sb.base.indexOf('-') + 1))
+      if (cmp !== 0) return cmp
+    }
+    return sb.rev - sa.rev
   })
 }
 

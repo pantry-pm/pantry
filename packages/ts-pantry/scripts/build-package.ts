@@ -1899,7 +1899,7 @@ else {
   const bashScript = generateBuildScript(
     recipe as PackageRecipe,
     pkgName,
-    version,
+    templateVars['version'] || version,
     platform,
     prefix,
     buildDir,
@@ -1909,6 +1909,7 @@ else {
     await dependencyRuntimeEnvironment(depPaths, async (domain, selectedVersion) =>
       (await loadRecipe(domain, platform, selectedVersion)).recipe.runtime?.env,
     ),
+    templateVars['version.raw'],
   )
 
   const scriptPath = join(buildDir, '_build.sh')

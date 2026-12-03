@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { UpstreamUnavailable } from './version-fetcher'
+import { sortVersionsDesc, UpstreamUnavailable } from './version-fetcher'
 
 /**
  * Telling "nothing new upstream" apart from "could not ask upstream".
@@ -29,5 +29,14 @@ describe('UpstreamUnavailable', () => {
 
   it('does not claim a rate limit for an ordinary failure', () => {
     expect(new UpstreamUnavailable('a/b', 404, false).message).not.toContain('rate limit')
+  })
+})
+
+describe('sortVersionsDesc', () => {
+  it('orders .pantryN revisions ahead of their base and compares channel suffixes naturally', () => {
+    expect(sortVersionsDesc(['4.10', '4.10.pantry1', '4.10.pantry2', '4.10.1']))
+      .toEqual(['4.10.1', '4.10.pantry2', '4.10.pantry1', '4.10'])
+    expect(sortVersionsDesc(['2026.02.27-stable_06', '2026.02.27-stable_07', '2026.02.27-stable_10']))
+      .toEqual(['2026.02.27-stable_10', '2026.02.27-stable_07', '2026.02.27-stable_06'])
   })
 })

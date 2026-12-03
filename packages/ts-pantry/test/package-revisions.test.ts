@@ -330,3 +330,30 @@ test('a short numeric release is revised as .pantryN, never as its vendor next p
   expect(() => assertNoCollidingRevisionIdentities('gnu.org/sed', ['4.10.1', '4.10'], { '4.10': 1 })).toThrow('4.10.pantry1')
   expect(() => assertNoCollidingRevisionIdentities('facebook.com/zstd', ['1.5.7.2', '1.5.7'], { '1.5.7': 2 })).not.toThrow()
 })
+
+test('installer constraints handle .pantryN packaging revisions accurately', () => {
+  expect(satisfiesInstallerConstraint('4.10.pantry1', parseInstallerConstraint('^4.10')!)).toBe(true)
+  expect(satisfiesInstallerConstraint('4.10.pantry1', parseInstallerConstraint('~4.10')!)).toBe(true)
+  expect(satisfiesInstallerConstraint('4.10.pantry1', parseInstallerConstraint('>=4.10')!)).toBe(true)
+  expect(satisfiesInstallerConstraint('4.10.pantry1', parseInstallerConstraint('=4.10.pantry1')!)).toBe(true)
+  expect(satisfiesInstallerConstraint('4.10.pantry2', parseInstallerConstraint('>=4.10.pantry1')!)).toBe(true)
+  expect(satisfiesInstallerConstraint('4.10', parseInstallerConstraint('>=4.10.pantry1')!)).toBe(false)
+  expect(satisfiesInstallerConstraint('4.10.pantry1', parseInstallerConstraint('=4.10')!)).toBe(false)
+})
+
+test('buildTokens preserves distinct version.raw and buildkit Clang wrapper matches runtime $real_cc', async () => {
+  const { generateBuildScript } = await import('../scripts/buildkit')
+  const tokens = buildTokens('example.org', '1.2.3', 'darwin-arm64', '/prefix', '/src', {}, 'v1.2.3', '1_2_3')
+  expect(applyTokens('{{version}}|{{version.raw}}', tokens)).toBe('1.2.3|1_2_3')
+  const script = generateBuildScript(
+    { build: { script: ['true'] } },
+    'example.org',
+    '1.2.3',
+    'linux-x86-64',
+    '/prefix',
+    '/src',
+    {},
+  )
+  expect(script).toContain('case "$real_cc" in')
+  expect(script).not.toContain('case "__REAL_CC__" in')
+})

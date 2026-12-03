@@ -132,6 +132,7 @@ export function buildTokens(
   buildDir: string,
   depPaths: Record<string, string>,
   versionTag?: string,
+  versionRaw?: string,
 ): Token[] {
   const dashIdx = platform.indexOf('-')
   const os = dashIdx === -1 ? platform : platform.slice(0, dashIdx)
@@ -146,7 +147,7 @@ export function buildTokens(
   const tokens: Token[] = [
     // Version tokens
     { from: 'version', to: version },
-    { from: 'version.raw', to: version },
+    { from: 'version.raw', to: versionRaw ?? version },
     { from: 'version.major', to: major },
     { from: 'version.minor', to: minor },
     { from: 'version.patch', to: patch },
@@ -574,8 +575,9 @@ export function generateBuildScript(
   versionTag?: string,
   pythonModulePaths: readonly string[] = [],
   dependencyEnvironment: RuntimeEnvironment = {},
+  versionRaw?: string,
 ): string {
-  const tokens = buildTokens(pkg, version, platform, prefix, buildDir, depPaths, versionTag)
+  const tokens = buildTokens(pkg, version, platform, prefix, buildDir, depPaths, versionTag, versionRaw)
   const dashIdx = platform.indexOf('-')
   const os = dashIdx === -1 ? platform : platform.slice(0, dashIdx)
   const arch = dashIdx === -1 ? 'x86-64' : platform.slice(dashIdx + 1)
@@ -1193,7 +1195,7 @@ export function generateBuildScript(
   // `-fno-fat-lto-objects -fno-lto` LAST so they override any earlier/implicit
   // LTO (GCC takes the last LTO flag). Skipped for clang (no such flag) and
   // non-Linux. LTO is optional; binaries stay correct.
-  sections.push('case "__REAL_CC__" in')
+  sections.push('case "$real_cc" in')
   sections.push('  *clang*) ;;')
   sections.push('  *) [ "$(uname)" = "Linux" ] && args+=("-fno-fat-lto-objects" "-fno-lto") ;;')
   sections.push('esac')

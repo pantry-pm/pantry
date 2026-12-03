@@ -137,12 +137,32 @@ export async function discoverRecipes(): Promise<Array<{ recipe: Recipe, kind: '
 }
 
 async function metadata(domain: string): Promise<RegistryMetadata | null> {
-  const response = await fetch(`${REGISTRY}/binaries/${domain}/metadata.json?verify=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) })
-  if (response.status === 404) return null
-  if (!response.ok) throw new Error(`${domain}: registry HTTP ${response.status}`)
-  const data = await response.json() as RegistryMetadata
-  if (!data || typeof data !== 'object' || !data.versions) throw new Error(`${domain}: invalid registry metadata`)
-  return data
+  const attempts = 3
+  let lastError: unknown
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      const response = await fetch(`${REGISTRY}/binaries/${domain}/metadata.json?verify=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) })
+      if (response.status === 404) return null
+      if (!response.ok) {
+        if ([408, 429, 500, 502, 503, 504].includes(response.status) && attempt < attempts - 1) {
+          await Bun.sleep(500 * 2 ** attempt)
+          continue
+        }
+        throw new Error(`${domain}: registry HTTP ${response.status}`)
+      }
+      const data = await response.json() as RegistryMetadata
+      if (!data || typeof data !== 'object' || !data.versions) throw new Error(`${domain}: invalid registry metadata`)
+      return data
+    }
+    catch (err) {
+      lastError = err
+      if (attempt < attempts - 1) {
+        await Bun.sleep(500 * 2 ** attempt)
+        continue
+      }
+    }
+  }
+  throw lastError
 }
 
 export async function planEntry(recipe: Recipe, kind: 'app' | 'font', previous: Entry | undefined, published: RegistryMetadata | null, force = false): Promise<Entry> {
@@ -225,8 +245,24 @@ async function main(): Promise<void> {
     const entries: Entry[] = []
     // Bound concurrency: one slow vendor cannot serialize the entire catalog.
     for (let offset = 0; offset < recipes.length; offset += 6) {
-      entries.push(...await Promise.all(recipes.slice(offset, offset + 6).map(async ({ recipe, kind }) =>
-        planEntry(recipe, kind, previous.find(entry => entry.domain === recipe.domain), await metadata(recipe.domain), forced.has(recipe.domain)))))
+      entries.push(...await Promise.all(recipes.slice(offset, offset + 6).map(async ({ recipe, kind }) => {
+        const prev = previous.find(entry => entry.domain === recipe.domain)
+        try {
+          return await planEntry(recipe, kind, prev, await metadata(recipe.domain), forced.has(recipe.domain))
+        }
+        catch (err) {
+          return {
+            domain: recipe.domain,
+            name: recipe.name,
+            kind,
+            repo: recipe.versionSource?.type === 'github-releases' ? recipe.versionSource.repo : null,
+            latest: null,
+            published: prev?.published ?? null,
+            needsUpdate: false,
+            error: String(err),
+          } satisfies Entry
+        }
+      })))
     }
     plan = { schema: 1, packages: entries.sort((a, b) => a.domain.localeCompare(b.domain)) }
   }

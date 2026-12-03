@@ -50,8 +50,8 @@ export async function uploadToS3(options: UploadOptions): Promise<void> {
     const tarball = files.find(file => file.endsWith('.tar.gz'))
     if (!tarball) continue
 
-    const expectedPrefix = `${canonical(`${pkgName}-${options.version}`)}-`
-    if (!canonical(tarball).startsWith(expectedPrefix)) {
+    const expectedTarball = canonical(`${pkgName}-${options.version}.tar.gz`)
+    if (canonical(tarball) !== expectedTarball) {
       console.log(`   Skipping stale artifact ${tarball}`)
       continue
     }

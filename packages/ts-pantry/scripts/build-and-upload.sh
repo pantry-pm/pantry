@@ -57,8 +57,9 @@ echo "Bucket: ${BUCKET}"
 echo "Region: ${REGION}"
 echo ""
 
-# Clean up previous builds
+# Clean up previous builds and guarantee cleanup on any exit/failure
 rm -rf "${BUILD_DIR}" "${INSTALL_DIR}" "${ARTIFACT_DIR}"
+trap 'rm -rf "${BUILD_DIR}" "${INSTALL_DIR}" "${ARTIFACT_DIR}"' EXIT
 mkdir -p "${BUILD_DIR}" "${INSTALL_DIR}" "${ARTIFACT_DIR}"
 
 # Step 1: Build
