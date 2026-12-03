@@ -76,8 +76,8 @@ pub fn devFindProjectRootCommand(allocator: std.mem.Allocator, start_dir: []cons
     };
     defer allocator.free(deps_file.path);
 
-    // Get the directory of the dependency file
-    const project_dir = std.fs.path.dirname(deps_file.path) orelse start_dir;
+    // Resolve project root (handling nested config/deps.ts, .config/deps.ts, .config/pantry.ts)
+    const project_dir = detector.projectRootForDepsFile(deps_file.path);
 
     style.print("{s}\n", .{project_dir});
 

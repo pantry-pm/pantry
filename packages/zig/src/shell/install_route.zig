@@ -343,6 +343,115 @@ test "zsh: cd runs pantry install only in pantry projects" {
     try expectRouting(testing.allocator, "zsh");
 }
 
+fn expectShellcodeContracts(allocator: std.mem.Allocator, shell: []const u8) !void {
+    const f = try Fixture.init(allocator);
+    defer f.deinit();
+
+    const template = try generatedTemplate(allocator);
+    defer allocator.free(template);
+    try f.write("pantry.sh", template);
+
+    // Stub pantry that always misses shell:lookup so project-local pantry/.bin
+    // activation, caching, and config/deps.ts root resolution are all exercised.
+    try f.write("bin/pantry",
+        \\#!/bin/sh
+        \\echo "$*" >> "$PANTRY_STUB_LOG"
+        \\case "$1" in
+        \\  shell:lookup) exit 1 ;;
+        \\  shell:route) { [ -f "$2/pantry.lock" ] || [ -f "$2/deps.yaml" ] || [ -f "$2/config/deps.ts" ]; } && exit 0; exit 1 ;;
+        \\esac
+        \\exit 0
+        \\
+    );
+    const stub = try f.path("bin/pantry");
+    defer allocator.free(stub);
+    const chmod = try io_helper.childRun(allocator, &.{ "chmod", "+x", stub });
+    allocator.free(chmod.stdout);
+    allocator.free(chmod.stderr);
+
+    // Project A: Stacks-like layout using config/deps.ts + pantry/.bin + nested subdir
+    try f.write("proj-a/config/deps.ts", "export default { dependencies: { bun: '1.4.4' } }\n");
+    try f.write("proj-a/pantry/.bin/tool-a", "#!/bin/sh\necho a\n");
+    try f.write("proj-a/sub/deep/.keep", "");
+    // Project B: plain deps.yaml + pantry/.bin (tests A -> B deactivation & switch)
+    try f.write("proj-b/deps.yaml", "dependencies:\n  bun: 1.4.4\n");
+    try f.write("proj-b/pantry/.bin/tool-b", "#!/bin/sh\necho b\n");
+    // Project C: opted out via autoActivate: false
+    try f.write("proj-optout/deps.yaml", "autoActivate: false\ndependencies:\n  bun: 1.4.4\n");
+    try f.write("proj-optout/pantry/.bin/tool-c", "#!/bin/sh\necho c\n");
+    // Project D: bracket path for literal PATH removal check
+    try f.write("proj-[1]/deps.yaml", "dependencies:\n  bun: 1.4.4\n");
+    try f.write("proj-[1]/pantry/.bin/tool-d", "#!/bin/sh\necho d\n");
+
+    const script =
+        \\set -e
+        \\export HOME="$ROOT/home" PATH="$ROOT/bin:$PATH" PANTRY_STUB_LOG="$ROOT/log" PANTRY_QUIET=1 PANTRY_NO_UPDATE_CHECK=1
+        \\mkdir -p "$HOME"; : > "$PANTRY_STUB_LOG"
+        \\unset PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH PANTRY_BIN_PATH PANTRY_DEP_FILE PANTRY_DEP_MTIME
+        \\unset PANTRY_NO_AUTO_INSTALL PANTRY_AUTOCD
+        \\cd "$ROOT"
+        \\. "$ROOT/pantry.sh"
+        \\# 1. Enter nested subdir of config/deps.ts project: root must be proj-a, NOT proj-a/config
+        \\cd "$ROOT/proj-a/sub/deep" && __pantry_switch_environment
+        \\[ "$PANTRY_CURRENT_PROJECT" = "$ROOT/proj-a" ]
+        \\[ "$PANTRY_BIN_PATH" = "$ROOT/proj-a/pantry/.bin" ]
+        \\case ":$PATH:" in *":$ROOT/proj-a/pantry/.bin:"*) ;; *) exit 11 ;; esac
+        \\# 2. cd up to proj-a root: stays in same project, no second shell:lookup
+        \\lookups_before=$(wc -l < "$PANTRY_STUB_LOG")
+        \\cd "$ROOT/proj-a" && __pantry_switch_environment
+        \\lookups_after=$(wc -l < "$PANTRY_STUB_LOG")
+        \\[ "$lookups_before" -eq "$lookups_after" ]
+        \\# 3. Direct switch proj-a -> proj-b: removes proj-a/.bin, prepends proj-b/.bin
+        \\cd "$ROOT/proj-b" && __pantry_switch_environment
+        \\[ "$PANTRY_CURRENT_PROJECT" = "$ROOT/proj-b" ]
+        \\case ":$PATH:" in *":$ROOT/proj-a/pantry/.bin:"*) exit 12 ;; esac
+        \\case ":$PATH:" in *":$ROOT/proj-b/pantry/.bin:"*) ;; *) exit 13 ;; esac
+        \\# 4. Opted-out project deactivates proj-b and does not activate proj-optout
+        \\cd "$ROOT/proj-optout" && __pantry_switch_environment
+        \\[ -z "${PANTRY_CURRENT_PROJECT:-}" ]
+        \\case ":$PATH:" in *":$ROOT/proj-b/pantry/.bin:"*) exit 14 ;; esac
+        \\case ":$PATH:" in *":$ROOT/proj-optout/pantry/.bin:"*) exit 15 ;; esac
+        \\# 5. Re-enter proj-a/sub/deep from shell-side cache: zero additional shell:lookup
+        \\lookups_before=$(wc -l < "$PANTRY_STUB_LOG")
+        \\cd "$ROOT/proj-a/sub/deep" && __pantry_switch_environment
+        \\lookups_after=$(wc -l < "$PANTRY_STUB_LOG")
+        \\[ "$lookups_before" -eq "$lookups_after" ]
+        \\[ "$PANTRY_CURRENT_PROJECT" = "$ROOT/proj-a" ]
+        \\# 6. Path containing glob characters ([1]) activates and deactivates cleanly
+        \\cd "$ROOT/proj-[1]" && __pantry_switch_environment
+        \\case ":$PATH:" in *":$ROOT/proj-[1]/pantry/.bin:"*) ;; *) exit 16 ;; esac
+        \\cd "$ROOT" && __pantry_switch_environment
+        \\case ":$PATH:" in *":$ROOT/proj-[1]/pantry/.bin:"*) exit 17 ;; esac
+        \\# 7. Hook preserves non-zero $? from previous command
+        \\set +e
+        \\if [ -n "${ZSH_VERSION:-}" ]; then
+        \\  (exit 42); __pantry_chpwd; rc=$?
+        \\else
+        \\  (exit 42); __pantry_prompt_command; rc=$?
+        \\fi
+        \\set -e
+        \\[ "$rc" -eq 42 ]
+    ;
+    const env_script = try std.fmt.allocPrint(allocator, "ROOT='{s}'\n{s}", .{ f.root, script });
+    defer allocator.free(env_script);
+    const res = try io_helper.childRun(allocator, &.{ shell, "-c", env_script });
+    defer allocator.free(res.stdout);
+    defer allocator.free(res.stderr);
+    if (res.term != .exited or res.term.exited != 0) {
+        std.debug.print("{s} shellcode contract test failed (exit {any}):\nstdout: {s}\nstderr: {s}\n", .{ shell, res.term, res.stdout, res.stderr });
+        return error.ShellContractFailed;
+    }
+}
+
+test "bash: shellcode handles config/deps.ts, subdirs, caching, brackets, and exit status" {
+    try expectShellcodeContracts(testing.allocator, "bash");
+}
+
+test "zsh: shellcode handles config/deps.ts, subdirs, caching, brackets, and exit status" {
+    if (!haveShell(testing.allocator, "zsh")) return error.SkipZigTest;
+    try expectShellcodeContracts(testing.allocator, "zsh");
+}
+
 test "den: cd runs pantry install only in pantry projects" {
     const allocator = testing.allocator;
     if (!haveShell(allocator, "den")) return error.SkipZigTest;

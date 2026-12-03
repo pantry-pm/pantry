@@ -6,8 +6,6 @@ const shell_template = @embedFile("templates/shell_integration.sh");
 
 pub const ShellConfig = struct {
     show_messages: bool = true,
-    activation_message: []const u8 = "✅ Environment activated",
-    deactivation_message: []const u8 = "Environment deactivated",
     verbose: bool = false,
 };
 
@@ -26,82 +24,56 @@ pub const ShellCodeGenerator = struct {
         _ = self;
     }
 
-    /// Generate shell integration code
+    /// Generate full shell integration code (functions + hooks + initial check)
     pub fn generate(self: *ShellCodeGenerator) ![]const u8 {
-        // Perf: Shell code is typically 8-12KB — pre-size to avoid 1-2 ArrayList resizes
-        var result = try std.ArrayList(u8).initCapacity(self.allocator, 12288);
+        var result = try std.ArrayList(u8).initCapacity(self.allocator, shell_template.len + 160);
         errdefer result.deinit(self.allocator);
 
-        // Header
-        try result.appendSlice(self.allocator, "# Pantry Shell Integration (Zig)\n");
-        try result.appendSlice(self.allocator, "# Generated: ");
+        try result.appendSlice(self.allocator, "# Pantry Shell Integration (Zig)\n# Generated: ");
         try result.appendSlice(self.allocator, @tagName(builtin.os.tag));
         try result.appendSlice(self.allocator, "-");
         try result.appendSlice(self.allocator, @tagName(builtin.cpu.arch));
         try result.appendSlice(self.allocator, "\n\n");
 
-        // Configuration
-        const show_msg = if (self.config.show_messages) "true" else "false";
-        try result.appendSlice(self.allocator, "__PANTRY_SHOW_MESSAGES=\"");
-        try result.appendSlice(self.allocator, show_msg);
-        try result.appendSlice(self.allocator, "\"\n");
+        if (!self.config.show_messages) {
+            try result.appendSlice(self.allocator, "PANTRY_QUIET=1\n");
+        }
+        if (self.config.verbose) {
+            try result.appendSlice(self.allocator, "__PANTRY_DEBUG=1\n");
+        }
+        if (!self.config.show_messages or self.config.verbose) {
+            try result.appendSlice(self.allocator, "\n");
+        }
 
-        try result.appendSlice(self.allocator, "__PANTRY_ACTIVATION_MSG=\"");
-        try result.appendSlice(self.allocator, self.config.activation_message);
-        try result.appendSlice(self.allocator, "\"\n");
-
-        try result.appendSlice(self.allocator, "__PANTRY_DEACTIVATION_MSG=\"");
-        try result.appendSlice(self.allocator, self.config.deactivation_message);
-        try result.appendSlice(self.allocator, "\"\n");
-
-        const verbose = if (self.config.verbose) "true" else "false";
-        try result.appendSlice(self.allocator, "__PANTRY_VERBOSE=\"");
-        try result.appendSlice(self.allocator, verbose);
-        try result.appendSlice(self.allocator, "\"\n\n");
-
-        // Embed optimized shell functions (compile-time)
         try result.appendSlice(self.allocator, shell_template);
 
         return try result.toOwnedSlice(self.allocator);
     }
 
-    /// Generate minimal shell code (no hooks, just functions)
+    /// Generate minimal shell code (all helper + switch functions, no automatic hooks)
     pub fn generateMinimal(self: *ShellCodeGenerator) ![]const u8 {
-        var result = try std.ArrayList(u8).initCapacity(self.allocator, 2048);
+        const hooks_marker = "# Hook registration";
+        const body = if (std.mem.indexOf(u8, shell_template, hooks_marker)) |idx|
+            shell_template[0..idx]
+        else
+            shell_template;
+
+        var result = try std.ArrayList(u8).initCapacity(self.allocator, body.len + 128);
         errdefer result.deinit(self.allocator);
 
-        // Just the switch function, no hooks
         try result.appendSlice(self.allocator, "# Pantry Shell Functions\n\n");
 
-        // Configuration
-        const show_msg = if (self.config.show_messages) "true" else "false";
-        try result.appendSlice(self.allocator, "__PANTRY_SHOW_MESSAGES=\"");
-        try result.appendSlice(self.allocator, show_msg);
-        try result.appendSlice(self.allocator, "\"\n");
-
-        try result.appendSlice(self.allocator, "__PANTRY_ACTIVATION_MSG=\"");
-        try result.appendSlice(self.allocator, self.config.activation_message);
-        try result.appendSlice(self.allocator, "\"\n");
-
-        try result.appendSlice(self.allocator, "__PANTRY_DEACTIVATION_MSG=\"");
-        try result.appendSlice(self.allocator, self.config.deactivation_message);
-        try result.appendSlice(self.allocator, "\"\n\n");
-
-        // Only the core function
-        var lines = std.mem.splitScalar(u8, shell_template, '\n');
-        var in_function = false;
-        while (lines.next()) |line| {
-            if (std.mem.indexOf(u8, line, "__pantry_switch_environment()") != null) {
-                in_function = true;
-            }
-            if (in_function) {
-                try result.appendSlice(self.allocator, line);
-                try result.appendSlice(self.allocator, "\n");
-            }
-            if (in_function and std.mem.indexOf(u8, line, "# Hook registration") != null) {
-                break;
-            }
+        if (!self.config.show_messages) {
+            try result.appendSlice(self.allocator, "PANTRY_QUIET=1\n");
         }
+        if (self.config.verbose) {
+            try result.appendSlice(self.allocator, "__PANTRY_DEBUG=1\n");
+        }
+        if (!self.config.show_messages or self.config.verbose) {
+            try result.appendSlice(self.allocator, "\n");
+        }
+
+        try result.appendSlice(self.allocator, body);
 
         return try result.toOwnedSlice(self.allocator);
     }
@@ -120,6 +92,9 @@ test "ShellCodeGenerator basic" {
     try std.testing.expect(std.mem.indexOf(u8, code, "# Pantry Shell Integration") != null);
     try std.testing.expect(std.mem.indexOf(u8, code, "${__PANTRY_DEBUG:-}") != null);
     try std.testing.expect(std.mem.indexOf(u8, code, "__pantry_switch_environment") != null);
+    // No dead/unused shell variables should pollute user environments.
+    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_SHOW_MESSAGES") == null);
+    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_ACTIVATION_MSG") == null);
 }
 
 test "ShellCodeGenerator with custom config" {
@@ -127,7 +102,6 @@ test "ShellCodeGenerator with custom config" {
 
     var generator = ShellCodeGenerator.init(allocator, .{
         .show_messages = false,
-        .activation_message = "Custom activation",
         .verbose = true,
     });
     defer generator.deinit();
@@ -135,12 +109,11 @@ test "ShellCodeGenerator with custom config" {
     const code = try generator.generate();
     defer allocator.free(code);
 
-    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_SHOW_MESSAGES=\"false\"") != null);
-    try std.testing.expect(std.mem.indexOf(u8, code, "Custom activation") != null);
-    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_VERBOSE=\"true\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, code, "PANTRY_QUIET=1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_DEBUG=1") != null);
 }
 
-test "ShellCodeGenerator minimal" {
+test "ShellCodeGenerator minimal includes helpers and excludes hooks" {
     const allocator = std.testing.allocator;
 
     var generator = ShellCodeGenerator.init(allocator, .{});
@@ -150,45 +123,11 @@ test "ShellCodeGenerator minimal" {
     defer allocator.free(code);
 
     try std.testing.expect(code.len > 0);
+    try std.testing.expect(std.mem.indexOf(u8, code, "# Pantry Shell Functions") != null);
+    try std.testing.expect(std.mem.indexOf(u8, code, "__pantry_find_project_dep") != null);
+    try std.testing.expect(std.mem.indexOf(u8, code, "__pantry_activate") != null);
     try std.testing.expect(std.mem.indexOf(u8, code, "__pantry_switch_environment") != null);
     // Should not have hook registration
     try std.testing.expect(std.mem.indexOf(u8, code, "chpwd_functions") == null);
-}
-
-test "ShellCodeGenerator full output contains expected shell constructs" {
-    const allocator = std.testing.allocator;
-
-    var generator = ShellCodeGenerator.init(allocator, .{
-        .show_messages = true,
-        .verbose = false,
-    });
-    defer generator.deinit();
-
-    const code = try generator.generate();
-    defer allocator.free(code);
-
-    // Should contain shell function definitions
-    try std.testing.expect(std.mem.indexOf(u8, code, "__pantry_switch_environment") != null);
-    // Should contain config variable assignments
-    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_SHOW_MESSAGES=") != null);
-    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_VERBOSE=") != null);
-    // Header should include platform info
-    try std.testing.expect(std.mem.indexOf(u8, code, "# Pantry Shell Integration (Zig)") != null);
-    try std.testing.expect(std.mem.indexOf(u8, code, "# Generated:") != null);
-}
-
-test "ShellCodeGenerator minimal contains function keyword" {
-    const allocator = std.testing.allocator;
-
-    var generator = ShellCodeGenerator.init(allocator, .{});
-    defer generator.deinit();
-
-    const code = try generator.generateMinimal();
-    defer allocator.free(code);
-
-    // Minimal should still have the Pantry Shell Functions header
-    try std.testing.expect(std.mem.indexOf(u8, code, "# Pantry Shell Functions") != null);
-    // Should contain config variables even in minimal mode
-    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_SHOW_MESSAGES=") != null);
-    try std.testing.expect(std.mem.indexOf(u8, code, "__PANTRY_DEACTIVATION_MSG=") != null);
+    try std.testing.expect(std.mem.indexOf(u8, code, "PROMPT_COMMAND") == null);
 }

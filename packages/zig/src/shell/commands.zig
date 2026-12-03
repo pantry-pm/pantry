@@ -61,18 +61,22 @@ pub const ShellCommands = struct {
         self.allocator.destroy(self.env_cache);
     }
 
-    /// Opt-OUT gate shared by every shell hook: a deps file present makes this a
-    /// pantry project, so activate by DEFAULT — return false only when the deps
-    /// file explicitly sets `autoActivate: false` (matched case-insensitively
-    /// across YAML, JSON/JSONC `"autoActivate": false` and TS configs). Mirrors
-    /// the bash/zsh template's __pantry_autocd_enabled. The bash/zsh template
-    /// gates before ever invoking the binary, so for those shells this is a
-    /// no-op; it makes fish/nushell/powershell (whose hooks call `shell:lookup`
-    /// directly) honor the same opt-out.
+    /// Auto-activation gate shared by every shell hook, matching
+    /// `shell_integration.sh` and honoring `PANTRY_AUTOCD`:
+    ///   - optout (default): activate unless deps file sets `autoActivate: false`
+    ///   - optin:            activate only if deps file sets `autoActivate: true`
     fn depFileAutoActivates(self: *ShellCommands, dep_file: []const u8) bool {
         if (dep_file.len == 0) return false;
-        // Unreadable deps file → still a project → default to activating.
-        const content = io_helper.readFileAlloc(self.allocator, dep_file, 1024 * 1024) catch return true;
+
+        const optin = blk: {
+            if (io_helper.getEnvVarOwned(self.allocator, "PANTRY_AUTOCD")) |mode| {
+                defer self.allocator.free(mode);
+                break :blk std.mem.eql(u8, mode, "optin");
+            } else |_| break :blk false;
+        };
+
+        // Unreadable deps file → still a project → default to activating unless optin.
+        const content = io_helper.readFileAlloc(self.allocator, dep_file, 1024 * 1024) catch return !optin;
         defer self.allocator.free(content);
 
         var lines = std.mem.splitScalar(u8, content, '\n');
@@ -86,9 +90,13 @@ pub const ShellCommands = struct {
             if (s.len == 0 or s[0] != ':') continue;
             s = std.mem.trimStart(u8, s[1..], " \t");
             if (s.len > 0 and s[0] == '"') s = s[1..];
-            if (std.ascii.startsWithIgnoreCase(s, "false")) return false;
+            if (optin) {
+                if (std.ascii.startsWithIgnoreCase(s, "true")) return true;
+            } else {
+                if (std.ascii.startsWithIgnoreCase(s, "false")) return false;
+            }
         }
-        return true;
+        return !optin;
     }
 
     /// shell:lookup - Fast cache lookup (called by shell on every cd)
@@ -172,20 +180,13 @@ pub const ShellCommands = struct {
 
         const project_hash_quick = lib.string.hashProjectPath(project_root);
         if (try self.env_cache.get(project_hash_quick)) |cached_entry| {
-            // Capture current dep file (mtime, size) together so we can catch
-            // same-second edits that mtime alone would miss.
-            const current_dep_mtime: i128 = if (dep_file) |file| blk: {
-                const f = io_helper.cwd().openFile(io_helper.io, file, .{}) catch break :blk 0;
-                defer f.close(io_helper.io);
-                const stat = f.stat(io_helper.io) catch break :blk 0;
-                break :blk @divFloor(stat.mtime.toNanoseconds(), std.time.ns_per_s);
-            } else 0;
-            const current_dep_size: u64 = if (dep_file) |file| blk: {
-                const f = io_helper.cwd().openFile(io_helper.io, file, .{}) catch break :blk 0;
-                defer f.close(io_helper.io);
-                const stat = f.stat(io_helper.io) catch break :blk 0;
-                break :blk @intCast(stat.size);
-            } else 0;
+            // Capture current dep file (mtime, size) in a single stat syscall.
+            const dep_stat: ?io_helper.StatResult = if (dep_file) |file|
+                io_helper.statFile(file) catch null
+            else
+                null;
+            const current_dep_mtime: i128 = if (dep_stat) |s| @divFloor(s.mtime, std.time.ns_per_s) else 0;
+            const current_dep_size: u64 = if (dep_stat) |s| s.size else 0;
 
             // Cache hit requires mtime AND size to match (size check skipped
             // when the cached entry predates this field, i.e. dep_size == 0).
@@ -340,10 +341,8 @@ pub const ShellCommands = struct {
             // Environment exists but dep file may have changed
             // Check if we need to update (only when cache was invalidated)
             const current_dep_mtime = blk: {
-                const f = io_helper.cwd().openFile(io_helper.io, dep_file.?, .{}) catch break :blk 0;
-                defer f.close(io_helper.io);
-                const stat = f.stat(io_helper.io) catch break :blk 0;
-                break :blk @divFloor(stat.mtime.toNanoseconds(), std.time.ns_per_s);
+                const stat = io_helper.statFile(dep_file.?) catch break :blk 0;
+                break :blk @divFloor(stat.mtime, std.time.ns_per_s);
             };
 
             // Check if dep file was modified recently (cache was invalidated)
@@ -392,21 +391,16 @@ pub const ShellCommands = struct {
             }
         }
 
-        // 7. Update cache. Capture (mtime, size) for same-second edit
-        // detection — mtime alone is 1-second resolution on many filesystems.
+        // 7. Update cache. Capture (mtime, size) in a single stat syscall for
+        // same-second edit detection — mtime alone is 1-second resolution on many filesystems.
         const project_hash_for_cache = lib.string.hashProjectPath(project_root);
-        const dep_mtime: i128 = if (dep_file) |file| blk: {
-            const f = io_helper.cwd().openFile(io_helper.io, file, .{}) catch break :blk 0;
-            defer f.close(io_helper.io);
-            const stat = f.stat(io_helper.io) catch break :blk 0;
-            break :blk @divFloor(stat.mtime.toNanoseconds(), std.time.ns_per_s);
-        } else 0;
-        const dep_size: u64 = if (dep_file) |file| blk: {
-            const f = io_helper.cwd().openFile(io_helper.io, file, .{}) catch break :blk 0;
-            defer f.close(io_helper.io);
-            const stat = f.stat(io_helper.io) catch break :blk 0;
-            break :blk @intCast(stat.size);
-        } else 0;
+        const final_dep_stat: ?io_helper.StatResult = if (dep_file) |file|
+            io_helper.statFile(file) catch null
+        else
+            null;
+        const dep_mtime: i128 = if (final_dep_stat) |s| @divFloor(s.mtime, std.time.ns_per_s) else 0;
+        const dep_size: u64 = if (final_dep_stat) |s| s.size else 0;
+        const cache_now = @as(i64, @intCast((io_helper.clockGettime()).sec));
 
         const entry = try self.allocator.create(lib.cache.env_cache.Entry);
         entry.* = .{
@@ -416,9 +410,9 @@ pub const ShellCommands = struct {
             .dep_size = dep_size,
             .path = try self.allocator.dupe(u8, env_dir),
             .env_vars = std.StringHashMap([]const u8).init(self.allocator),
-            .created_at = @as(i64, @intCast((io_helper.clockGettime()).sec)),
-            .cached_at = @as(i64, @intCast((io_helper.clockGettime()).sec)),
-            .last_validated = @as(i64, @intCast((io_helper.clockGettime()).sec)),
+            .created_at = cache_now,
+            .cached_at = cache_now,
+            .last_validated = cache_now,
         };
 
         try self.env_cache.put(entry);
@@ -436,20 +430,38 @@ pub const ShellCommands = struct {
         return try std.json.Stringify.valueAlloc(self.allocator, Report{ .ok = reason == null, .@"error" = reason }, .{});
     }
 
-    /// The declared dependencies as "name version", once each, in file order.
-    fn declaredDependencies(self: *ShellCommands, arena: std.mem.Allocator, project_root: []const u8) ![]const []const u8 {
+    /// Load project dependencies once for environment generation/reporting.
+    fn loadProjectDeps(self: *ShellCommands, project_root: []const u8) ![]@import("../deps/parser.zig").PackageDependency {
         const detector = @import("../deps/detector.zig");
         const parser = @import("../deps/parser.zig");
-        const deps_file = (try detector.findDepsFile(self.allocator, project_root)) orelse return &.{};
+        const deps_file = (try detector.findDepsFile(self.allocator, project_root)) orelse {
+            return try self.allocator.alloc(parser.PackageDependency, 0);
+        };
         defer self.allocator.free(deps_file.path);
-        const deps = try parser.inferDependencies(self.allocator, deps_file);
-        defer {
-            for (deps) |*d| {
-                var dd = d.*;
-                dd.deinit(self.allocator);
-            }
-            self.allocator.free(deps);
+        return parser.inferDependencies(self.allocator, deps_file);
+    }
+
+    fn freeProjectDeps(self: *ShellCommands, deps: []@import("../deps/parser.zig").PackageDependency) void {
+        for (deps) |*d| {
+            var dd = d.*;
+            dd.deinit(self.allocator);
         }
+        self.allocator.free(deps);
+    }
+
+    /// Resolve a declared package name or alias to its canonical Pantry domain
+    /// when it is a known Pantry package (e.g. "curl" -> "curl.se", "git" -> "git-scm.org").
+    fn canonicalPantryDomain(name: []const u8) ?[]const u8 {
+        const aliases = @import("../packages/aliases.zig");
+        const generated = @import("../packages/generated.zig");
+        if (generated.getPackageByDomain(name)) |pkg| return pkg.domain;
+        if (aliases.resolveAlias(name)) |domain| return domain;
+        if (generated.getPackageByName(name)) |pkg| return pkg.domain;
+        return null;
+    }
+
+    /// The declared dependencies as "name version", once each, in file order.
+    fn declaredDependencies(_: *ShellCommands, arena: std.mem.Allocator, deps: []const @import("../deps/parser.zig").PackageDependency) ![]const []const u8 {
         var seen = std.StringHashMap(void).init(arena);
         var names: std.ArrayList([]const u8) = .empty;
         for (deps) |dep| {
@@ -464,24 +476,13 @@ pub const ShellCommands = struct {
     }
 
     /// Declared dependencies with no installed package under `pantry/`.
-    fn missingDependencies(self: *ShellCommands, arena: std.mem.Allocator, project_root: []const u8) ![]const []const u8 {
-        const detector = @import("../deps/detector.zig");
-        const parser = @import("../deps/parser.zig");
-        const deps_file = (try detector.findDepsFile(self.allocator, project_root)) orelse return &.{};
-        defer self.allocator.free(deps_file.path);
-        const deps = try parser.inferDependencies(self.allocator, deps_file);
-        defer {
-            for (deps) |*d| {
-                var dd = d.*;
-                dd.deinit(self.allocator);
-            }
-            self.allocator.free(deps);
-        }
+    fn missingDependencies(self: *ShellCommands, arena: std.mem.Allocator, project_root: []const u8, deps: []const @import("../deps/parser.zig").PackageDependency) ![]const []const u8 {
         var names: std.ArrayList([]const u8) = .empty;
         for (deps) |dep| {
-            // Runtimes live under ~/.pantry/runtimes and npm packages in
-            // node_modules; only registry packages are installed under pantry/.
-            if (dep.isRuntime() or !dep.isSystemDep()) continue;
+            // Runtimes live under ~/.pantry/runtimes (or pantry/) and npm packages
+            // live in node_modules; only Pantry registry packages are checked here.
+            if (dep.isRuntime()) continue;
+            if (!dep.isSystemDep() and canonicalPantryDomain(dep.name) == null) continue;
             if (try self.resolveProjectPackageDir(project_root, dep.name, dep.version)) |found| {
                 self.allocator.free(found);
                 continue;
@@ -500,6 +501,7 @@ pub const ShellCommands = struct {
         path_components: []const []const u8,
         lib_join: []const u8,
         lib_var: []const u8,
+        deps: []const @import("../deps/parser.zig").PackageDependency,
     ) ![]const u8 {
         var arena_state = std.heap.ArenaAllocator.init(self.allocator);
         defer arena_state.deinit();
@@ -514,7 +516,7 @@ pub const ShellCommands = struct {
         // An install can report success and leave a declared package
         // unresolved (a half-made environment from an earlier failed run), so
         // the report states what is actually on disk.
-        const missing = self.missingDependencies(arena, project_root) catch &.{};
+        const missing = self.missingDependencies(arena, project_root, deps) catch &.{};
         var problem: ?[]const u8 = null;
         if (missing.len > 0) {
             const joined = try std.mem.join(arena, ", ", missing);
@@ -532,12 +534,14 @@ pub const ShellCommands = struct {
             .path = path_components,
             .library_path_variable = lib_var,
             .library_path = libs.items,
-            .dependencies = self.declaredDependencies(arena, project_root) catch &.{},
+            .dependencies = self.declaredDependencies(arena, deps) catch &.{},
         }, .{});
     }
 
     /// Generate shell code for environment activation
     fn generateShellCode(self: *ShellCommands, project_root: []const u8, env_dir: []const u8) ![]const u8 {
+        const integration = @import("integration.zig");
+
         const env_bin = try std.fs.path.join(self.allocator, &[_][]const u8{
             env_dir,
             "bin",
@@ -552,21 +556,23 @@ pub const ShellCommands = struct {
         );
         defer self.allocator.free(pantry_bin);
 
-        const has_pantry = blk: {
-            var dir = io_helper.cwd().openDir(io_helper.io, pantry_bin, .{}) catch break :blk false;
-            dir.close(io_helper.io);
-            break :blk true;
-        };
+        const has_pantry = self.pathIsDirectory(pantry_bin);
+
+        // Parse project deps ONCE and reuse for package paths, runtime paths,
+        // JSON reporting, and the activation banner.
+        const deps = self.loadProjectDeps(project_root) catch
+            try self.allocator.alloc(@import("../deps/parser.zig").PackageDependency, 0);
+        defer self.freeProjectDeps(deps);
 
         // Get project dependency paths from pantry's own install layout.
         // Project env bins must win over global bins so pinned toolchains
         // such as ziglang.org/v0.17.0-dev are actually honored by
         // `eval "$(pantry env)"`.
-        const project_package_paths = try self.getProjectPackagePaths(project_root);
+        const project_package_paths = try self.getProjectPackagePaths(project_root, deps);
         defer self.allocator.free(project_package_paths);
 
         // Get runtime paths from ~/.pantry/runtimes
-        const runtime_paths = try self.getRuntimePaths(project_root);
+        const runtime_paths = try self.getRuntimePaths(deps);
         defer self.allocator.free(runtime_paths);
 
         // Resolve the canonical global bin dir (the same path the shell hook
@@ -575,26 +581,20 @@ pub const ShellCommands = struct {
         const global_bin_path = lib.core.Paths.globalBinDir(self.allocator) catch null;
         defer if (global_bin_path) |p| self.allocator.free(p);
 
-        const has_global_bin = if (global_bin_path) |p| blk: {
-            var dir = io_helper.cwd().openDir(io_helper.io, p, .{}) catch break :blk false;
-            dir.close(io_helper.io);
-            break :blk true;
-        } else false;
+        const has_global_bin = if (global_bin_path) |p| self.pathIsDirectory(p) else false;
 
         // Build PATH (highest precedence first), de-duplicating directories.
-        // Sources 1 and 3 are themselves ':'-joined lists, and a package can
-        // contribute both its `bin` dir and its root — without dedup the same
-        // directory lands on PATH multiple times (e.g. meilisearch appeared 4x).
-        // First occurrence wins, so precedence order is preserved.
+        // Put project pantry/.bin ahead of raw package bin/ dirs so Pantry's
+        // runtime-environment wrappers win over unwrapped binaries.
         var path_components: std.ArrayList([]const u8) = .empty;
         defer path_components.deinit(self.allocator);
         var seen_paths = std.StringHashMap(void).init(self.allocator);
         defer seen_paths.deinit();
 
         const path_sources = [_][]const u8{
-            env_bin, // 0. Environment binaries
-            if (project_package_paths.len > 0) project_package_paths else "", // 1. Project packages
-            if (has_pantry) pantry_bin else "", // 2. Project npm-style bins
+            if (has_pantry) pantry_bin else "", // 0. Project wrappers (pantry/.bin)
+            env_bin, // 1. Environment binaries
+            if (project_package_paths.len > 0) project_package_paths else "", // 2. Project packages
             if (runtime_paths.len > 0) runtime_paths else "", // 3. Runtimes
             if (has_global_bin) global_bin_path.? else "", // 4. Global (fallback)
         };
@@ -615,119 +615,83 @@ pub const ShellCommands = struct {
 
         // Build the dynamic-linker library path from EVERY installed package's
         // `lib` dir, scanned from the project's `pantry/` tree — not derived
-        // from PATH. Library-only dependencies (editline → libedit, postgresql
-        // → libpq, …) contribute no `bin/` and so never appear on PATH; deriving
-        // from PATH missed them and their dependents (php, …) failed to load at
-        // runtime. pantry's shims set this per-binary, but `eval "$(pantry env)"`
-        // and the service units that exec binaries directly did not.
+        // from PATH.
         const lib_join = self.getProjectLibPaths(project_root) catch try self.allocator.dupe(u8, "");
         defer self.allocator.free(lib_join);
         const lib_var = switch (lib.Platform.current()) {
             .darwin => "DYLD_LIBRARY_PATH",
             else => "LD_LIBRARY_PATH",
         };
-        // `${VAR:-}` so the export is safe under `set -u` when the var is unset
-        // (a deploy script that runs `eval "$(pantry env)"` typically uses it).
-        const lib_export = if (lib_join.len > 0)
-            try std.fmt.allocPrint(self.allocator, "\nexport {s}=\"{s}:${{{s}:-}}\"", .{ lib_var, lib_join, lib_var })
-        else
-            try self.allocator.dupe(u8, "");
-        defer self.allocator.free(lib_export);
 
         if (self.format == .json)
-            return try self.environmentReport(project_root, env_dir, path_components.items, lib_join, lib_var);
+            return try self.environmentReport(project_root, env_dir, path_components.items, lib_join, lib_var, deps);
 
-        // QoL: activation banner + the project's deps so `dev` visibly "locks
-        // in". stdout carries the eval'd shell code, so this goes to stderr.
-        {
+        // QoL: activation banner + the project's deps on stderr (respects PANTRY_QUIET=1).
+        const quiet = blk: {
+            if (io_helper.getEnvVarOwned(self.allocator, "PANTRY_QUIET")) |q| {
+                defer self.allocator.free(q);
+                break :blk std.mem.eql(u8, q, "1");
+            } else |_| break :blk false;
+        };
+        if (!quiet) {
             const stderr_file = io_helper.File.stderr();
             const proj_name = std.fs.path.basename(project_root);
             var hdr: [512]u8 = undefined;
             const hl = std.fmt.bufPrint(&hdr, "\x1b[36m⚡ pantry\x1b[0m env activated → \x1b[1m{s}\x1b[0m\n", .{proj_name}) catch "";
             if (hl.len > 0) io_helper.writeAllToFile(stderr_file, hl) catch {};
 
-            // List the declared deps (name version), dimmed. Best-effort — never
-            // let banner work break activation.
-            const detector = @import("../deps/detector.zig");
-            const parser = @import("../deps/parser.zig");
-            if (detector.findDepsFile(self.allocator, project_root) catch null) |deps_file| {
-                defer self.allocator.free(deps_file.path);
-                if (parser.inferDependencies(self.allocator, deps_file) catch null) |deps| {
-                    defer {
-                        for (deps) |*d| {
-                            var dd = d.*;
-                            dd.deinit(self.allocator);
-                        }
-                        self.allocator.free(deps);
-                    }
-                    if (deps.len > 0) {
-                        var line_buf: std.ArrayList(u8) = .empty;
-                        defer line_buf.deinit(self.allocator);
-                        var seen = std.StringHashMap(void).init(self.allocator);
-                        defer seen.deinit();
-                        line_buf.appendSlice(self.allocator, "\x1b[2m  ") catch {};
-                        var first = true;
-                        for (deps) |dep| {
-                            if (seen.contains(dep.name)) continue; // dedupe (deps can repeat)
-                            seen.put(dep.name, {}) catch {};
-                            if (!first) line_buf.appendSlice(self.allocator, " · ") catch {};
-                            first = false;
-                            line_buf.appendSlice(self.allocator, dep.name) catch {};
-                            if (dep.version.len > 0) {
-                                line_buf.append(self.allocator, ' ') catch {};
-                                line_buf.appendSlice(self.allocator, dep.version) catch {};
-                            }
-                        }
-                        line_buf.appendSlice(self.allocator, "\x1b[0m\n") catch {};
-                        if (!first) io_helper.writeAllToFile(stderr_file, line_buf.items) catch {};
+            if (deps.len > 0) {
+                var line_buf: std.ArrayList(u8) = .empty;
+                defer line_buf.deinit(self.allocator);
+                var seen = std.StringHashMap(void).init(self.allocator);
+                defer seen.deinit();
+                line_buf.appendSlice(self.allocator, "\x1b[2m  ") catch {};
+                var first = true;
+                for (deps) |dep| {
+                    if (seen.contains(dep.name)) continue;
+                    seen.put(dep.name, {}) catch {};
+                    if (!first) line_buf.appendSlice(self.allocator, " · ") catch {};
+                    first = false;
+                    line_buf.appendSlice(self.allocator, dep.name) catch {};
+                    if (dep.version.len > 0) {
+                        line_buf.append(self.allocator, ' ') catch {};
+                        line_buf.appendSlice(self.allocator, dep.version) catch {};
                     }
                 }
+                line_buf.appendSlice(self.allocator, "\x1b[0m\n") catch {};
+                if (!first) io_helper.writeAllToFile(stderr_file, line_buf.items) catch {};
             }
         }
 
-        // Generate shell code
+        // Generate safely escaped POSIX shell code
+        var out = try std.ArrayList(u8).initCapacity(self.allocator, 512);
+        errdefer out.deinit(self.allocator);
+
+        try out.appendSlice(self.allocator, "export PANTRY_CURRENT_PROJECT=");
+        try integration.appendShellSingleQuoted(&out, self.allocator, project_root);
+        try out.appendSlice(self.allocator, "\nexport PANTRY_ENV_BIN_PATH=");
+        try integration.appendShellSingleQuoted(&out, self.allocator, env_bin);
+        try out.appendSlice(self.allocator, "\nexport PANTRY_ENV_DIR=");
+        try integration.appendShellSingleQuoted(&out, self.allocator, env_dir);
         if (has_pantry) {
-            return try std.fmt.allocPrint(
-                self.allocator,
-                \\export PANTRY_CURRENT_PROJECT="{s}"
-                \\export PANTRY_ENV_BIN_PATH="{s}"
-                \\export PANTRY_ENV_DIR="{s}"
-                \\export PANTRY_BIN_PATH="{s}"
-                \\PATH="{s}:$PATH"
-                \\export PATH{s}
-            ,
-                .{ project_root, env_bin, env_dir, pantry_bin, new_path, lib_export },
-            );
-        } else {
-            return try std.fmt.allocPrint(
-                self.allocator,
-                \\export PANTRY_CURRENT_PROJECT="{s}"
-                \\export PANTRY_ENV_BIN_PATH="{s}"
-                \\export PANTRY_ENV_DIR="{s}"
-                \\PATH="{s}:$PATH"
-                \\export PATH{s}
-            ,
-                .{ project_root, env_bin, env_dir, new_path, lib_export },
-            );
+            try out.appendSlice(self.allocator, "\nexport PANTRY_BIN_PATH=");
+            try integration.appendShellSingleQuoted(&out, self.allocator, pantry_bin);
         }
+        try out.appendSlice(self.allocator, "\nPATH=");
+        try integration.appendShellSingleQuoted(&out, self.allocator, new_path);
+        try out.appendSlice(self.allocator, ":\"$PATH\"\nexport PATH");
+        if (lib_join.len > 0) {
+            try out.print(self.allocator, "\nexport {s}=", .{lib_var});
+            try integration.appendShellSingleQuoted(&out, self.allocator, lib_join);
+            try out.print(self.allocator, ":\"${{{s}:-}}\"", .{lib_var});
+        }
+
+        return out.toOwnedSlice(self.allocator);
     }
 
-    fn getProjectPackagePaths(self: *ShellCommands, project_root: []const u8) ![]const u8 {
-        const detector = @import("../deps/detector.zig");
-        const parser = @import("../deps/parser.zig");
-
-        const deps_file = (try detector.findDepsFile(self.allocator, project_root)) orelse {
+    fn getProjectPackagePaths(self: *ShellCommands, project_root: []const u8, deps: []const @import("../deps/parser.zig").PackageDependency) ![]const u8 {
+        if (deps.len == 0) {
             return try self.allocator.dupe(u8, "");
-        };
-        defer self.allocator.free(deps_file.path);
-
-        const deps = try parser.inferDependencies(self.allocator, deps_file);
-        defer {
-            for (deps) |*dep| {
-                var d = dep.*;
-                d.deinit(self.allocator);
-            }
-            self.allocator.free(deps);
         }
 
         var path_parts: std.ArrayList([]const u8) = .empty;
@@ -743,11 +707,20 @@ pub const ShellCommands = struct {
             const bin_dir = try std.fs.path.join(self.allocator, &[_][]const u8{ package_dir, "bin" });
             if (self.pathIsDirectory(bin_dir)) {
                 try path_parts.append(self.allocator, bin_dir);
+                self.allocator.free(package_dir);
             } else {
                 self.allocator.free(bin_dir);
+                // Only add package root if it isn't a pure library (lib/ without bin/)
+                // so tools that ship their binary directly at the root (like zig) work
+                // without polluting PATH with library roots like zlib.net/v1.4.
+                const lib_dir = try std.fs.path.join(self.allocator, &[_][]const u8{ package_dir, "lib" });
+                defer self.allocator.free(lib_dir);
+                if (!self.pathIsDirectory(lib_dir)) {
+                    try path_parts.append(self.allocator, package_dir);
+                } else {
+                    self.allocator.free(package_dir);
+                }
             }
-
-            try path_parts.append(self.allocator, package_dir);
         }
 
         if (path_parts.items.len == 0) {
@@ -812,21 +785,48 @@ pub const ShellCommands = struct {
         name: []const u8,
         version: []const u8,
     ) !?[]const u8 {
+        // Try both the declared name and its canonical Pantry domain (e.g.
+        // `bun` -> `bun.com`, `curl` -> `curl.se`, `git` -> `git-scm.org`,
+        // `sqlite` -> `sqlite.org`).
+        const canonical = canonicalPantryDomain(name);
+        const candidates = [_]?[]const u8{
+            canonical,
+            if (canonical == null or !std.mem.eql(u8, canonical.?, name)) name else null,
+        };
+
+        for (candidates) |maybe_pkg| {
+            const pkg_name = maybe_pkg orelse continue;
+            if (try self.resolveProjectPackageDirDirect(project_root, pkg_name, version)) |found| {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    fn resolveProjectPackageDirDirect(
+        self: *ShellCommands,
+        project_root: []const u8,
+        name: []const u8,
+        version: []const u8,
+    ) !?[]const u8 {
         const package_parent = try std.fs.path.join(self.allocator, &[_][]const u8{ project_root, "pantry", name });
         defer self.allocator.free(package_parent);
 
-        const exact = try std.fs.path.join(self.allocator, &[_][]const u8{ package_parent, version });
-        if (self.pathExists(exact)) {
-            return exact;
-        }
-        self.allocator.free(exact);
+        if (version.len > 0) {
+            const exact = try std.fs.path.join(self.allocator, &[_][]const u8{ package_parent, version });
+            if (self.pathExists(exact)) {
+                return exact;
+            }
+            self.allocator.free(exact);
 
-        var version_prefix = version;
-        while (version_prefix.len > 0 and
-            (version_prefix[0] == '^' or version_prefix[0] == '~' or version_prefix[0] == '>' or
-                version_prefix[0] == '<' or version_prefix[0] == '='))
-        {
-            version_prefix = version_prefix[1..];
+            // Also check `v<version>` directly for exact pins (O(1), skips dir scan).
+            if (version[0] >= '0' and version[0] <= '9') {
+                const v_exact = try std.fmt.allocPrint(self.allocator, "{s}/v{s}", .{ package_parent, version });
+                if (self.pathExists(v_exact)) {
+                    return v_exact;
+                }
+                self.allocator.free(v_exact);
+            }
         }
 
         var dir = io_helper.openDirForIteration(package_parent) catch return null;
@@ -837,8 +837,7 @@ pub const ShellCommands = struct {
         while (it.next() catch null) |entry| {
             if (entry.kind != .directory and entry.kind != .file and entry.kind != .sym_link) continue;
 
-            const matches = self.packageVersionMatches(entry.name, version_prefix);
-            if (!matches) continue;
+            if (!self.packageVersionMatches(entry.name, version)) continue;
 
             if (best) |current| {
                 if (self.packageVersionLessThan(current, entry.name)) {
@@ -857,8 +856,8 @@ pub const ShellCommands = struct {
     }
 
     fn packageVersionMatches(_: *ShellCommands, installed: []const u8, requested: []const u8) bool {
-        if (std.mem.eql(u8, requested, "*") or std.mem.eql(u8, requested, "latest")) return true;
-        if (requested.len == 0) return true;
+        const semver = @import("../packages/semver.zig");
+        if (requested.len == 0 or std.mem.eql(u8, requested, "*") or std.mem.eql(u8, requested, "latest")) return true;
 
         const installed_no_v = if (std.mem.startsWith(u8, installed, "v")) installed[1..] else installed;
         const requested_no_v = if (std.mem.startsWith(u8, requested, "v")) requested[1..] else requested;
@@ -866,6 +865,11 @@ pub const ShellCommands = struct {
         if (std.mem.endsWith(u8, requested_no_v, "-dev")) {
             return std.mem.startsWith(u8, installed_no_v, requested_no_v);
         }
+
+        // Honor real semver constraints (^8.23.0.2 matches v8.23.0.3, ^3.53.4 matches v3.54.1).
+        if (semver.parseConstraint(requested)) |constraint| {
+            if (semver.satisfiesConstraint(installed_no_v, constraint)) return true;
+        } else |_| {}
 
         const installed_prefix = versionPrefixBeforeBuild(installed_no_v);
         const requested_prefix = versionPrefixBeforeBuild(requested_no_v);
@@ -948,27 +952,12 @@ pub const ShellCommands = struct {
     }
 
     /// Get runtime and system dependency bin paths for the project
-    fn getRuntimePaths(self: *ShellCommands, project_root: []const u8) ![]const u8 {
-        // Parse dependency file to find runtime/system dependencies
-        const detector = @import("../deps/detector.zig");
-        const parser = @import("../deps/parser.zig");
-        const pkg_registry = @import("../packages/generated.zig");
-
-        const deps_file = (try detector.findDepsFile(self.allocator, project_root)) orelse {
+    fn getRuntimePaths(self: *ShellCommands, deps: []const @import("../deps/parser.zig").PackageDependency) ![]const u8 {
+        if (deps.len == 0) {
             return try self.allocator.dupe(u8, "");
-        };
-        defer {
-            self.allocator.free(deps_file.path);
         }
 
-        const deps = try parser.inferDependencies(self.allocator, deps_file);
-        defer {
-            for (deps) |*dep| {
-                var d = dep.*;
-                d.deinit(self.allocator);
-            }
-            self.allocator.free(deps);
-        }
+        const pkg_registry = @import("../packages/generated.zig");
 
         // Find runtime and system dependencies and build paths
         var runtime_paths: std.ArrayList([]const u8) = .empty;
@@ -2870,58 +2859,20 @@ pub const ShellCommands = struct {
             return ws.root_dir; // Already allocated
         }
 
-        // No workspace — use the directory containing the deps file
+        // No workspace — use the directory owning the deps file (handles
+        // config/deps.ts, .config/deps.ts, .config/pantry.ts consistently).
         if (result.deps_file) |df| {
             defer self.allocator.free(df.path);
-            const dir = std.fs.path.dirname(df.path) orelse return null;
-            if (std.mem.endsWith(u8, df.path, "/config/deps.ts") or
-                std.mem.endsWith(u8, df.path, "/config/deps.js"))
-            {
-                const root_dir = std.fs.path.dirname(dir) orelse return null;
-                return try self.allocator.dupe(u8, root_dir);
-            }
-            return try self.allocator.dupe(u8, dir);
+            return try self.allocator.dupe(u8, detector.projectRootForDepsFile(df.path));
         }
 
         return null;
     }
 
     fn findDependencyFile(self: *ShellCommands, project_root: []const u8) !?[]const u8 {
-        const dep_files = [_][]const u8{
-            "config/deps.ts",
-            "pantry.json",
-            "pantry.jsonc",
-            "pantry.yaml",
-            "pantry.yml",
-            "deps.yaml",
-            "deps.yml",
-            "dependencies.yaml",
-            "pkgx.yaml",
-            "package.json",
-            "Cargo.toml",
-            "go.mod",
-            "pyproject.toml",
-            "requirements.txt",
-            "Gemfile",
-            "composer.json",
-        };
-
-        for (dep_files) |dep_file| {
-            const file_path = try std.fs.path.join(self.allocator, &[_][]const u8{
-                project_root,
-                dep_file,
-            });
-            errdefer self.allocator.free(file_path);
-
-            io_helper.cwd().access(io_helper.io, file_path, .{}) catch {
-                self.allocator.free(file_path);
-                continue;
-            };
-
-            return file_path;
-        }
-
-        return null;
+        const detector = @import("../deps/detector.zig");
+        const found = (try detector.findDepsFileInDirectory(self.allocator, project_root)) orelse return null;
+        return found.path;
     }
 };
 
@@ -3362,4 +3313,63 @@ test "ShellCommands activate prints an empty JSON report outside a project" {
     try std.testing.expect(parsed.value.object.get("ok").?.bool);
     try std.testing.expectEqual(@as(usize, 0), parsed.value.object.get("path").?.array.items.len);
     try std.testing.expect(commands.failure == null);
+}
+
+test "ShellCommands resolves aliased semver deps, prefers deps.yml over config/deps.ts, and skips library roots on PATH" {
+    const allocator = std.testing.allocator;
+    style.setDiagnosticsToStderr(true);
+    defer style.setDiagnosticsToStderr(false);
+
+    const env_cache = try allocator.create(lib.cache.EnvCache);
+    env_cache.* = lib.cache.EnvCache.init(allocator);
+    var commands = ShellCommands{ .allocator = allocator, .env_cache = env_cache, .skip_install = true, .format = .json };
+    defer commands.deinit();
+
+    const test_dir = "/tmp/pantry_test_stacks_layout_zigtest";
+    io_helper.deleteTree(test_dir) catch {};
+    defer io_helper.deleteTree(test_dir) catch {};
+    try io_helper.makePath(test_dir ++ "/config");
+    try io_helper.makePath(test_dir ++ "/pantry/.bin");
+    try io_helper.makePath(test_dir ++ "/pantry/curl.se/v8.23.0.3/bin");
+    try io_helper.makePath(test_dir ++ "/pantry/curl.se/v8.23.0.3/lib");
+    try io_helper.makePath(test_dir ++ "/pantry/sqlite.org/v3.54.1/bin");
+    try io_helper.makePath(test_dir ++ "/pantry/zlib.net/v1.4/lib");
+
+    {
+        const f = try io_helper.createFileAbsolute(test_dir ++ "/deps.yml", .{});
+        defer f.close(io_helper.io);
+        try io_helper.writeAllToFile(f, "dependencies:\n  curl: ^8.23.0.2\n  sqlite: ^3.53.4\n  zlib.net: 1.4\n");
+    }
+    {
+        const f = try io_helper.createFileAbsolute(test_dir ++ "/config/deps.ts", .{});
+        defer f.close(io_helper.io);
+        try io_helper.writeAllToFile(f, "export default { dependencies: { bun: '1.0.0' } }\n");
+    }
+
+    // findDependencyFile must match detector.zig priority (deps.yml before config/deps.ts)
+    const dep_file = (try commands.findDependencyFile(test_dir)).?;
+    defer allocator.free(dep_file);
+    try std.testing.expect(std.mem.endsWith(u8, dep_file, "/deps.yml"));
+
+    const report = try commands.activate(test_dir);
+    defer allocator.free(report);
+    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, report, .{});
+    defer parsed.deinit();
+    const root = parsed.value.object;
+    try std.testing.expect(root.get("ok").?.bool);
+
+    const path_items = root.get("path").?.array.items;
+    // pantry/.bin must come first so wrappers win
+    try std.testing.expect(std.mem.endsWith(u8, path_items[0].string, "/pantry/.bin"));
+    var has_curl = false;
+    var has_sqlite = false;
+    var has_zlib_root = false;
+    for (path_items) |item| {
+        if (std.mem.endsWith(u8, item.string, "/pantry/curl.se/v8.23.0.3/bin")) has_curl = true;
+        if (std.mem.endsWith(u8, item.string, "/pantry/sqlite.org/v3.54.1/bin")) has_sqlite = true;
+        if (std.mem.endsWith(u8, item.string, "/pantry/zlib.net/v1.4")) has_zlib_root = true;
+    }
+    try std.testing.expect(has_curl);
+    try std.testing.expect(has_sqlite);
+    try std.testing.expect(!has_zlib_root);
 }

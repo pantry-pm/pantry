@@ -83,24 +83,21 @@ fn selfLinkIntoGlobalBin(allocator: std.mem.Allocator) !void {
 }
 
 pub fn shellCodeCommand(allocator: std.mem.Allocator) !CommandResult {
-    // Shells whose syntax the bash/zsh template does not fit get their own
-    // generated hook. The template leans on `[[ ]]`, typeset, arrays and zsh
-    // modules, none of which den has.
+    // Shells whose syntax differs from the bash/zsh template get their own
+    // generated hook directly.
     const integration = @import("../../shell/integration.zig");
     const detected = integration.Shell.detect();
-    if (detected == .den) {
-        return .{
-            .exit_code = 0,
-            .message = try integration.generateHook(detected, allocator),
-        };
+    switch (detected) {
+        .den, .fish, .nushell, .powershell => {
+            return .{
+                .exit_code = 0,
+                .message = try integration.generateHook(detected, allocator),
+            };
+        },
+        .zsh, .bash, .unknown => {},
     }
 
-    var generator = shell.ShellCodeGenerator.init(allocator, .{
-        .show_messages = true,
-        .activation_message = "✅ Environment activated",
-        .deactivation_message = "Environment deactivated",
-        .verbose = false,
-    });
+    var generator = shell.ShellCodeGenerator.init(allocator, .{});
     defer generator.deinit();
 
     const shell_code = try generator.generate();

@@ -24,14 +24,17 @@ pub const ShellIntegrator = struct {
             @constCast(&shell_files).deinit(self.allocator);
         }
 
-        const hook_line = "command -v pantry >/dev/null 2>&1 && eval \"$(pantry dev:shellcode)\"";
-
         for (shell_files.items) |file| {
             // Check if hook already exists
             if (try self.hasHook(file)) {
                 style.print("✓ Hook already integrated: {s}\n", .{file});
                 continue;
             }
+
+            // Pin PANTRY_SHELL for the specific rc file so opening zsh/bash when
+            // login $SHELL is another shell (e.g. den or fish) still loads the
+            // matching shellcode instead of misdetecting from $SHELL.
+            const hook_line = hookLineForFile(file);
 
             if (!dry_run) {
                 try self.appendHook(file, hook_line);
@@ -43,6 +46,16 @@ pub const ShellIntegrator = struct {
                 hook_line,
             });
         }
+    }
+
+    fn hookLineForFile(file: []const u8) []const u8 {
+        if (std.mem.endsWith(u8, file, ".zshrc")) {
+            return "command -v pantry >/dev/null 2>&1 && eval \"$(PANTRY_SHELL=zsh pantry dev:shellcode)\"";
+        }
+        if (std.mem.endsWith(u8, file, ".bashrc") or std.mem.endsWith(u8, file, ".bash_profile")) {
+            return "command -v pantry >/dev/null 2>&1 && eval \"$(PANTRY_SHELL=bash pantry dev:shellcode)\"";
+        }
+        return "command -v pantry >/dev/null 2>&1 && eval \"$(pantry dev:shellcode)\"";
     }
 
     /// Uninstall shell hooks
@@ -129,14 +142,14 @@ pub const ShellIntegrator = struct {
             std.mem.indexOf(u8, content, "pantry dev:shellcode") != null;
     }
 
-    fn appendHook(_: *ShellIntegrator, file: []const u8, hook_line: []const u8) !void {
+    fn appendHook(self: *ShellIntegrator, file: []const u8, hook_line: []const u8) !void {
         // Use blocking std.fs API for append operation
-        const full_hook = try std.mem.concat(std.heap.page_allocator, u8, &[_][]const u8{
+        const full_hook = try std.mem.concat(self.allocator, u8, &[_][]const u8{
             "\n# Added by pantry\n",
             hook_line,
-            "  # https://github.com/stacksjs/pantry\n",
+            "  # https://github.com/pantry-pm/pantry\n",
         });
-        defer std.heap.page_allocator.free(full_hook);
+        defer self.allocator.free(full_hook);
         try io_helper.appendToFile(file, full_hook);
     }
 
@@ -151,19 +164,20 @@ pub const ShellIntegrator = struct {
         var skip_next = false;
 
         while (iter.next()) |line| {
-            // Skip pantry-related lines
+            // Skip pantry-related marker and hook lines (both managed and hand-added)
             if (std.mem.indexOf(u8, line, "# Added by pantry") != null) {
                 skip_next = true;
                 continue;
             }
+            if (std.mem.indexOf(u8, line, "pantry dev:shellcode") != null) {
+                continue;
+            }
             if (skip_next) {
-                if (std.mem.indexOf(u8, line, "pantry dev:shellcode") != null or
+                if (std.mem.indexOf(u8, line, "# https://github.com/pantry-pm/pantry") != null or
                     std.mem.indexOf(u8, line, "# https://github.com/stacksjs/pantry") != null)
                 {
-                    // Keep skipping pantry-related continuation lines
                     continue;
                 }
-                // Non-pantry line after marker — stop skipping
                 skip_next = false;
             }
 

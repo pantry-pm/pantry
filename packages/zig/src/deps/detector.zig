@@ -151,6 +151,25 @@ pub fn findDepsFileInDirectory(allocator: std.mem.Allocator, directory: []const 
     };
 }
 
+/// Resolve the project root directory that owns a discovered dependency file.
+/// Handles nested config files (`config/deps.ts`, `.config/deps.ts`, `.config/pantry.ts`)
+/// by returning the parent of the config directory rather than the config dir itself.
+pub fn projectRootForDepsFile(dep_path: []const u8) []const u8 {
+    const dir = std.fs.path.dirname(dep_path) orelse return ".";
+    if (std.mem.endsWith(u8, dep_path, "/config/deps.ts") or
+        std.mem.endsWith(u8, dep_path, "/config/deps.js") or
+        std.mem.endsWith(u8, dep_path, "/.config/deps.ts") or
+        std.mem.endsWith(u8, dep_path, "/.config/pantry.ts") or
+        std.mem.eql(u8, dep_path, "config/deps.ts") or
+        std.mem.eql(u8, dep_path, "config/deps.js") or
+        std.mem.eql(u8, dep_path, ".config/deps.ts") or
+        std.mem.eql(u8, dep_path, ".config/pantry.ts"))
+    {
+        return std.fs.path.dirname(dir) orelse ".";
+    }
+    return dir;
+}
+
 /// Find dependency file in directory or parent directories
 pub fn findDepsFile(allocator: std.mem.Allocator, start_dir: []const u8) !?DepsFile {
     var current_dir_buf: [std.fs.max_path_bytes]u8 = undefined;

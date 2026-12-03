@@ -16,8 +16,9 @@ pub const Shell = enum {
     den,
     unknown,
 
-    /// Detect current shell from environment. Checks both `$SHELL` (Unix) and
-    /// Windows-friendly env vars so nushell/powershell users get picked up.
+    /// Detect current shell from environment. Checks explicit overrides and
+    /// active-shell markers first, then `$SHELL`, and finally `PSModulePath`
+    /// for PowerShell on Windows where `$SHELL` is unset.
     pub fn detect() Shell {
         // Explicit override
         if (io_helper.getEnvVarOwned(std.heap.page_allocator, "PANTRY_SHELL")) |forced| {
@@ -30,35 +31,39 @@ pub const Shell = enum {
             if (std.mem.eql(u8, forced, "den")) return .den;
         } else |_| {}
 
-        // PowerShell sets $PSModulePath; check that before $SHELL which may
-        // be unset on Windows.
-        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "PSModulePath")) |ps| {
-            std.heap.page_allocator.free(ps);
-            return .powershell;
-        } else |_| {}
-
-        // Den sets $DEN_VERSION. Checked before $SHELL because $SHELL names the
-        // login shell, which is not den when den was started from another one.
+        // Active shell markers beat $SHELL because $SHELL names the login shell.
         if (io_helper.getEnvVarOwned(std.heap.page_allocator, "DEN_VERSION")) |den| {
             std.heap.page_allocator.free(den);
             return .den;
         } else |_| {}
 
-        // Nushell sets $NU_VERSION in its environment.
         if (io_helper.getEnvVarOwned(std.heap.page_allocator, "NU_VERSION")) |nu| {
             std.heap.page_allocator.free(nu);
             return .nushell;
         } else |_| {}
 
-        const shell_env = io_helper.getEnvVarOwned(std.heap.page_allocator, "SHELL") catch return .unknown;
-        defer std.heap.page_allocator.free(shell_env);
+        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "FISH_VERSION")) |fish| {
+            std.heap.page_allocator.free(fish);
+            return .fish;
+        } else |_| {}
 
-        if (std.mem.endsWith(u8, shell_env, "zsh")) return .zsh;
-        if (std.mem.endsWith(u8, shell_env, "bash")) return .bash;
-        if (std.mem.endsWith(u8, shell_env, "fish")) return .fish;
-        if (std.mem.endsWith(u8, shell_env, "nu")) return .nushell;
-        if (std.mem.endsWith(u8, shell_env, "den")) return .den;
-        if (std.mem.endsWith(u8, shell_env, "pwsh") or std.mem.endsWith(u8, shell_env, "powershell")) return .powershell;
+        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "SHELL")) |shell_env| {
+            defer std.heap.page_allocator.free(shell_env);
+            if (std.mem.endsWith(u8, shell_env, "zsh")) return .zsh;
+            if (std.mem.endsWith(u8, shell_env, "bash")) return .bash;
+            if (std.mem.endsWith(u8, shell_env, "fish")) return .fish;
+            if (std.mem.endsWith(u8, shell_env, "nu")) return .nushell;
+            if (std.mem.endsWith(u8, shell_env, "den")) return .den;
+            if (std.mem.endsWith(u8, shell_env, "pwsh") or std.mem.endsWith(u8, shell_env, "powershell")) return .powershell;
+        } else |_| {}
+
+        // PowerShell sets $PSModulePath (checked after $SHELL so Unix users
+        // who merely have pwsh installed aren't misdetected as PowerShell).
+        if (io_helper.getEnvVarOwned(std.heap.page_allocator, "PSModulePath")) |ps| {
+            std.heap.page_allocator.free(ps);
+            return .powershell;
+        } else |_| {}
+
         return .unknown;
     }
 
@@ -104,25 +109,43 @@ fn generateNushellHook(allocator: std.mem.Allocator) ![]const u8 {
         \\$env.config = ($env.config | upsert hooks.env_change.PWD {|config|
         \\  let hooks = ($config.hooks.env_change.PWD? | default [])
         \\  $hooks | append {|before, after|
-        \\    let lookup = (do --ignore-errors { pantry shell:lookup $after } | default '' | str trim)
-        \\    if ($lookup | is-empty) {
-        \\      # Left a project (or none here): drop the previously added bin dir.
+        \\    # Fast path: still inside active project
+        \\    if 'PANTRY_CURRENT_PROJECT' in $env {
+        \\      let proj = $env.PANTRY_CURRENT_PROJECT
+        \\      if ($after == $proj) or ($after | str starts-with ($proj + (char psep))) or ($after | str starts-with ($proj + "/")) {
+        \\        return
+        \\      }
+        \\      # Left previous project: strip its bin paths before switching
         \\      if 'PANTRY_ENV_BIN_PATH' in $env {
         \\        $env.PATH = ($env.PATH | where {|p| $p != $env.PANTRY_ENV_BIN_PATH })
-        \\        hide-env --ignore-errors PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH
         \\      }
-        \\    } else {
+        \\      if 'PANTRY_BIN_PATH' in $env {
+        \\        $env.PATH = ($env.PATH | where {|p| $p != $env.PANTRY_BIN_PATH })
+        \\      }
+        \\      hide-env --ignore-errors PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH PANTRY_BIN_PATH
+        \\    }
+        \\    let lookup = (do --ignore-errors { pantry shell:lookup $after } | default '' | str trim)
+        \\    if not ($lookup | is-empty) {
         \\      let parts = ($lookup | split row -n 2 '|')
         \\      let env_dir = ($parts | get 0)
         \\      let project_dir = (if (($parts | length) > 1) { $parts | get 1 } else { $after })
-        \\      let bin = ($env_dir | path join 'bin')
-        \\      if ($bin | path exists) {
-        \\        # De-dupe PATH
-        \\        let clean = ($env.PATH | where {|p| $p != $bin })
-        \\        $env.PATH = ([$bin] ++ $clean)
+        \\      let env_bin = ($env_dir | path join 'bin')
+        \\      let local_bin = ($project_dir | path join 'pantry' '.bin')
+        \\      let has_env = ($env_bin | path exists)
+        \\      let has_local = ($local_bin | path exists)
+        \\      if $has_env or $has_local {
+        \\        mut next_path = $env.PATH
+        \\        if $has_env {
+        \\          $next_path = ([$env_bin] ++ ($next_path | where {|p| $p != $env_bin }))
+        \\          $env.PANTRY_ENV_BIN_PATH = $env_bin
+        \\        }
+        \\        if $has_local {
+        \\          $next_path = ([$local_bin] ++ ($next_path | where {|p| $p != $local_bin }))
+        \\          $env.PANTRY_BIN_PATH = $local_bin
+        \\        }
+        \\        $env.PATH = $next_path
         \\        $env.PANTRY_CURRENT_PROJECT = $project_dir
         \\        $env.PANTRY_ENV_DIR = $env_dir
-        \\        $env.PANTRY_ENV_BIN_PATH = $bin
         \\      }
         \\    }
         \\  }
@@ -133,44 +156,50 @@ fn generateNushellHook(allocator: std.mem.Allocator) ![]const u8 {
 
 /// PowerShell hook. Uses a ScriptBlock wired into the prompt so it fires after
 /// every `cd`. Safe to stick in $PROFILE. Parity with the bash/zsh template:
-/// deactivation on leave, autoActivate opt-in gate (binary-side for
-/// activation; Select-String-gated before any uninvited install), and
-/// one-shot auto-install memoized per (deps file, LastWriteTime).
+/// fast-path skip inside active project, deactivation on leave/switch,
+/// autoActivate opt-out/opt-in gate, pantry/.bin support, and one-shot
+/// auto-install memoized per (deps file, LastWriteTime).
 fn generatePowershellHook(allocator: std.mem.Allocator) ![]const u8 {
     const hook =
         \\# pantry shell integration for PowerShell
         \\$global:__PantryLastPwd = $null
-        \\$global:__PantryNoInstall = $null
+        \\$global:__PantryNoInstall = @{}
         \\$global:__PantryDepFiles = @(
         \\    'pantry.json','pantry.jsonc','pantry.yaml','pantry.yml',
         \\    'deps.yaml','deps.yml','dependencies.yaml','dependencies.yml',
         \\    'pkgx.yaml','pkgx.yml','config/deps.ts','.config/deps.ts',
         \\    'pantry.config.ts','.config/pantry.ts','pantry.config.js',
-        \\    'package.json','package.jsonc','zig.json','pyproject.toml',
-        \\    'requirements.txt','Cargo.toml','go.mod','Gemfile','deno.json','composer.json'
+        \\    'package.json','package.jsonc','zig.json','Cargo.toml',
+        \\    'pyproject.toml','requirements.txt','Gemfile','go.mod','deno.json','composer.json'
         \\)
         \\
         \\function global:Invoke-PantryDeactivate {
-        \\    if ($env:PANTRY_ENV_BIN_PATH) {
-        \\        $sep = [IO.Path]::PathSeparator
-        \\        $env:PATH = (($env:PATH -split [regex]::Escape($sep)) | Where-Object { $_ -ne $env:PANTRY_ENV_BIN_PATH }) -join $sep
-        \\        Remove-Item Env:PANTRY_CURRENT_PROJECT,Env:PANTRY_ENV_DIR,Env:PANTRY_ENV_BIN_PATH -ErrorAction SilentlyContinue
+        \\    $sep = [IO.Path]::PathSeparator
+        \\    $toDrop = @($env:PANTRY_ENV_BIN_PATH, $env:PANTRY_BIN_PATH) | Where-Object { $_ }
+        \\    if ($toDrop.Count -gt 0) {
+        \\        $env:PATH = (($env:PATH -split [regex]::Escape($sep)) | Where-Object { $_ -and ($toDrop -notcontains $_) }) -join $sep
         \\    }
+        \\    Remove-Item Env:PANTRY_CURRENT_PROJECT,Env:PANTRY_ENV_DIR,Env:PANTRY_ENV_BIN_PATH,Env:PANTRY_BIN_PATH -ErrorAction SilentlyContinue
         \\}
         \\
         \\function global:Invoke-PantryActivate([string]$lookup, [string]$pwdPath) {
         \\    $parts = $lookup -split '\|', 2
         \\    $envDir = $parts[0]
         \\    $projectDir = if ($parts.Count -ge 2) { $parts[1] } else { $pwdPath }
-        \\    $bin = Join-Path $envDir 'bin'
-        \\    if (-not (Test-Path $bin)) { return $false }
-        \\    # De-dupe PATH
+        \\    $envBin = Join-Path $envDir 'bin'
+        \\    $localBin = Join-Path (Join-Path $projectDir 'pantry') '.bin'
+        \\    $hasEnv = Test-Path $envBin
+        \\    $hasLocal = Test-Path $localBin
+        \\    if (-not ($hasEnv -or $hasLocal)) { return $false }
+        \\    Invoke-PantryDeactivate
         \\    $sep = [IO.Path]::PathSeparator
-        \\    $existing = ($env:PATH -split [regex]::Escape($sep)) | Where-Object { $_ -ne $bin }
-        \\    $env:PATH = (@($bin) + $existing) -join $sep
+        \\    $prepend = @()
+        \\    if ($hasLocal) { $prepend += $localBin; $env:PANTRY_BIN_PATH = $localBin }
+        \\    if ($hasEnv)   { $prepend += $envBin;   $env:PANTRY_ENV_BIN_PATH = $envBin }
+        \\    $existing = ($env:PATH -split [regex]::Escape($sep)) | Where-Object { $_ -and ($prepend -notcontains $_) }
+        \\    $env:PATH = ($prepend + $existing) -join $sep
         \\    $env:PANTRY_CURRENT_PROJECT = $projectDir
         \\    $env:PANTRY_ENV_DIR        = $envDir
-        \\    $env:PANTRY_ENV_BIN_PATH   = $bin
         \\    return $true
         \\}
         \\
@@ -178,38 +207,49 @@ fn generatePowershellHook(allocator: std.mem.Allocator) ![]const u8 {
         \\    $pwdPath = (Get-Location).Path
         \\    if ($global:__PantryLastPwd -eq $pwdPath) { return }
         \\    $global:__PantryLastPwd = $pwdPath
+        \\    if ($env:PANTRY_CURRENT_PROJECT) {
+        \\        $proj = $env:PANTRY_CURRENT_PROJECT.TrimEnd('\', '/')
+        \\        if ($pwdPath -eq $proj -or $pwdPath.StartsWith("$proj\") -or $pwdPath.StartsWith("$proj/")) { return }
+        \\        Invoke-PantryDeactivate
+        \\    }
         \\    if (-not (Get-Command pantry -ErrorAction SilentlyContinue)) { return }
         \\
         \\    try { $lookup = & pantry shell:lookup $pwdPath 2>$null } catch { $lookup = $null }
-        \\    if ($lookup) { [void](Invoke-PantryActivate $lookup $pwdPath); return }
+        \\    if ($lookup -and (Invoke-PantryActivate $lookup $pwdPath)) { return }
         \\
-        \\    Invoke-PantryDeactivate
         \\    if ($env:PANTRY_NO_AUTO_INSTALL) { return }
         \\
-        \\    # Auto-install: any project with a deps file, unless it opts out with
-        \\    # autoActivate: false. Only once per (deps file, mtime) — never every cd.
+        \\    # Auto-install: any pantry-managed project, respecting PANTRY_AUTOCD.
         \\    $dep = $null
         \\    foreach ($f in $global:__PantryDepFiles) {
         \\        $p = Join-Path $pwdPath $f
         \\        if (Test-Path $p -PathType Leaf) { $dep = $p; break }
         \\    }
         \\    if (-not $dep) { return }
-        \\    if (Select-String -Path $dep -Quiet -Pattern '^\s*"?autoActivate"?\s*:\s*"?false"?') { return }
+        \\    if ($env:PANTRY_AUTOCD -eq 'optin') {
+        \\        if (-not (Select-String -Path $dep -Quiet -Pattern '^\s*"?autoActivate"?\s*:\s*"?true"?')) { return }
+        \\    } else {
+        \\        if (Select-String -Path $dep -Quiet -Pattern '^\s*"?autoActivate"?\s*:\s*"?false"?') { return }
+        \\    }
         \\    $lock = Join-Path $pwdPath 'pantry.lock'
         \\    $lockTicks = if (Test-Path $lock -PathType Leaf) { (Get-Item $lock).LastWriteTimeUtc.Ticks } else { 0 }
         \\    $stamp = "$dep|$((Get-Item $dep).LastWriteTimeUtc.Ticks)|$lockTicks"
-        \\    if ($global:__PantryNoInstall -eq $stamp) { return }
+        \\    if ($global:__PantryNoInstall.ContainsKey($stamp)) { return }
         \\    # Only a pantry project (pantry.lock or a pantry deps file) is installed
         \\    # by pantry; anything else belongs to its own package manager.
         \\    & pantry shell:route $pwdPath *> $null
-        \\    if ($LASTEXITCODE -ne 0) { $global:__PantryNoInstall = $stamp; return }
-        \\    Write-Host "pantry: installing dependencies for $(Split-Path $pwdPath -Leaf)" -ForegroundColor Cyan
+        \\    if ($LASTEXITCODE -ne 0) { $global:__PantryNoInstall[$stamp] = $true; return }
+        \\    if ($env:PANTRY_QUIET -ne '1') {
+        \\        Write-Host "pantry: installing dependencies for $(Split-Path $pwdPath -Leaf)" -ForegroundColor Cyan
+        \\    }
         \\    & pantry install
         \\    try { $lookup = & pantry shell:lookup $pwdPath 2>$null } catch { $lookup = $null }
         \\    if ($lookup -and (Invoke-PantryActivate $lookup $pwdPath)) {
-        \\        Write-Host "pantry: $(Split-Path $pwdPath -Leaf) ready"
+        \\        if ($env:PANTRY_QUIET -ne '1') { Write-Host "pantry: $(Split-Path $pwdPath -Leaf) ready" }
+        \\    } elseif (Test-Path (Join-Path (Join-Path $pwdPath 'pantry') '.bin')) {
+        \\        [void](Invoke-PantryActivate "$(Join-Path $pwdPath 'pantry')|$pwdPath" $pwdPath)
         \\    } else {
-        \\        $global:__PantryNoInstall = $stamp
+        \\        $global:__PantryNoInstall[$stamp] = $true
         \\    }
         \\}
         \\
@@ -389,7 +429,14 @@ fn generateBashHook(allocator: std.mem.Allocator) ![]const u8 {
 fn generateFishHook(allocator: std.mem.Allocator) ![]const u8 {
     const hook =
         \\# pantry shell integration for fish
-        \\set -g __pantry_dep_files pantry.json pantry.jsonc pantry.yaml pantry.yml deps.yaml deps.yml dependencies.yaml dependencies.yml pkgx.yaml pkgx.yml config/deps.ts .config/deps.ts pantry.config.ts .config/pantry.ts pantry.config.js package.json package.jsonc zig.json pyproject.toml requirements.txt Cargo.toml go.mod Gemfile deno.json composer.json
+        \\set -g __pantry_dep_files pantry.json pantry.jsonc pantry.yaml pantry.yml deps.yaml deps.yml dependencies.yaml dependencies.yml pkgx.yaml pkgx.yml config/deps.ts .config/deps.ts pantry.config.ts .config/pantry.ts pantry.config.js package.json package.jsonc zig.json Cargo.toml pyproject.toml requirements.txt Gemfile go.mod deno.json composer.json
+        \\
+        \\# Add global packages to PATH once
+        \\if test -d "$HOME/.local/share/pantry/global/bin"
+        \\  if not contains -- "$HOME/.local/share/pantry/global/bin" $PATH
+        \\    set -gx PATH "$HOME/.local/share/pantry/global/bin" $PATH
+        \\  end
+        \\end
         \\
         \\function __pantry_dep_here
         \\  for f in $__pantry_dep_files
@@ -401,59 +448,96 @@ fn generateFishHook(allocator: std.mem.Allocator) ![]const u8 {
         \\  return 1
         \\end
         \\
-        \\function __pantry_deactivate
-        \\  if set -q PANTRY_ENV_BIN_PATH
-        \\    if set -l idx (contains -i -- "$PANTRY_ENV_BIN_PATH" $PATH)
+        \\function __pantry_path_drop
+        \\  for dir in $argv
+        \\    test -n "$dir"; or continue
+        \\    while set -l idx (contains -i -- "$dir" $PATH)
         \\      set -e PATH[$idx]
         \\    end
-        \\    set -e PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH
         \\  end
+        \\end
+        \\
+        \\function __pantry_deactivate
+        \\  __pantry_path_drop "$PANTRY_ENV_BIN_PATH" "$PANTRY_BIN_PATH"
+        \\  set -e PANTRY_CURRENT_PROJECT PANTRY_ENV_DIR PANTRY_ENV_BIN_PATH PANTRY_BIN_PATH
         \\end
         \\
         \\function __pantry_activate_from
         \\  set -l parts (string split -m1 '|' -- $argv[1])
         \\  set -l env_dir $parts[1]
         \\  set -l project_dir $parts[2]
-        \\  set -l bin "$env_dir/bin"
-        \\  test -d "$bin"; or return 1
-        \\  if not contains -- "$bin" $PATH
-        \\    set -gx PATH "$bin" $PATH
+        \\  test -n "$project_dir"; or set project_dir "$PWD"
+        \\  set -l env_bin "$env_dir/bin"
+        \\  set -l local_bin "$project_dir/pantry/.bin"
+        \\  if not test -d "$env_bin"; and not test -d "$local_bin"
+        \\    return 1
         \\  end
-        \\  set -gx PANTRY_CURRENT_PROJECT $project_dir
-        \\  set -gx PANTRY_ENV_DIR $env_dir
-        \\  set -gx PANTRY_ENV_BIN_PATH $bin
+        \\  __pantry_deactivate
+        \\  if test -d "$env_bin"
+        \\    __pantry_path_drop "$env_bin"
+        \\    set -gx PATH "$env_bin" $PATH
+        \\    set -gx PANTRY_ENV_BIN_PATH "$env_bin"
+        \\  end
+        \\  if test -d "$local_bin"
+        \\    __pantry_path_drop "$local_bin"
+        \\    set -gx PATH "$local_bin" $PATH
+        \\    set -gx PANTRY_BIN_PATH "$local_bin"
+        \\  end
+        \\  set -gx PANTRY_CURRENT_PROJECT "$project_dir"
+        \\  set -gx PANTRY_ENV_DIR "$env_dir"
+        \\  if test "$PANTRY_QUIET" != "1"
+        \\    printf '\033[36m⚡ pantry\033[0m env activated → \033[1m%s\033[0m\n' (basename "$project_dir") >&2
+        \\  end
         \\end
         \\
         \\function pantry_pwd --on-variable PWD
+        \\  # Fast path: still inside active project
+        \\  if set -q PANTRY_CURRENT_PROJECT
+        \\    if test "$PWD" = "$PANTRY_CURRENT_PROJECT"; or string match -q -- "$PANTRY_CURRENT_PROJECT/*" "$PWD"
+        \\      return
+        \\    end
+        \\    __pantry_deactivate
+        \\  end
         \\  command -q pantry; or return
         \\  set -l lookup (pantry shell:lookup "$PWD" 2>/dev/null)
-        \\  if test -n "$lookup"
-        \\    __pantry_activate_from $lookup
+        \\  if test -n "$lookup"; and __pantry_activate_from $lookup
         \\    return
         \\  end
-        \\  __pantry_deactivate
-        \\  # Auto-install: any project with a deps file, unless it opts out with
-        \\  # autoActivate: false. Only once per (deps file, mtime) — never every cd.
+        \\  if test -d "$PWD/pantry/.bin"; and __pantry_dep_here "$PWD" >/dev/null
+        \\    __pantry_activate_from "$PWD/pantry|$PWD"
+        \\    return
+        \\  end
+        \\  # Auto-install: any pantry-managed project, respecting PANTRY_AUTOCD.
         \\  set -q PANTRY_NO_AUTO_INSTALL; and return
         \\  set -l dep (__pantry_dep_here "$PWD"); or return
-        \\  grep -qiE '^[[:space:]]*"?autoActivate"?[[:space:]]*:[[:space:]]*"?false"?' "$dep" 2>/dev/null; and return
+        \\  if test "$PANTRY_AUTOCD" = "optin"
+        \\    grep -qiE '^[[:space:]]*"?autoActivate"?[[:space:]]*:[[:space:]]*"?true"?' "$dep" 2>/dev/null; or return
+        \\  else
+        \\    grep -qiE '^[[:space:]]*"?autoActivate"?[[:space:]]*:[[:space:]]*"?false"?' "$dep" 2>/dev/null; and return
+        \\  end
         \\  set -l m (command stat -f %m "$dep" 2>/dev/null; or command stat -c %Y "$dep" 2>/dev/null)
         \\  set -l lockm 0
         \\  test -f "$PWD/pantry.lock"; and set lockm (command stat -f %m "$PWD/pantry.lock" 2>/dev/null; or command stat -c %Y "$PWD/pantry.lock" 2>/dev/null)
-        \\  test "$__pantry_noinstall" = "$dep|$m|$lockm"; and return
+        \\  set -l key "$dep|$m|$lockm"
+        \\  contains -- "$key" $__pantry_noinstall_set; and return
         \\  # Only a pantry project (pantry.lock or a pantry deps file) is installed
         \\  # by pantry; anything else belongs to its own package manager.
         \\  if not pantry shell:route "$PWD" >/dev/null 2>&1
-        \\    set -g __pantry_noinstall "$dep|$m|$lockm"
+        \\    set -ga __pantry_noinstall_set "$key"
         \\    return
         \\  end
-        \\  printf '\033[36m⚡ pantry\033[0m installing dependencies for \033[1m%s\033[0m\n' (basename "$PWD") >&2
+        \\  if test "$PANTRY_QUIET" != "1"
+        \\    printf '\033[36m⚡ pantry\033[0m installing dependencies for \033[1m%s\033[0m\n' (basename "$PWD") >&2
+        \\  end
         \\  pantry install
         \\  set -l lookup (pantry shell:lookup "$PWD" 2>/dev/null)
         \\  if test -n "$lookup"; and __pantry_activate_from $lookup
-        \\    echo "pantry: "(basename "$PWD")" ready" >&2
+        \\    return
+        \\  else if test -d "$PWD/pantry/.bin"
+        \\    __pantry_activate_from "$PWD/pantry|$PWD"
+        \\    return
         \\  else
-        \\    set -g __pantry_noinstall "$dep|$m|$lockm"
+        \\    set -ga __pantry_noinstall_set "$key"
         \\  end
         \\end
         \\
@@ -461,6 +545,19 @@ fn generateFishHook(allocator: std.mem.Allocator) ![]const u8 {
         \\pantry_pwd
     ;
     return try allocator.dupe(u8, hook);
+}
+
+/// Append a single-quoted POSIX shell literal (escaping embedded `'`).
+pub fn appendShellSingleQuoted(list: *std.ArrayList(u8), allocator: std.mem.Allocator, value: []const u8) !void {
+    try list.append(allocator, '\'');
+    for (value) |ch| {
+        if (ch == '\'') {
+            try list.appendSlice(allocator, "'\\''");
+        } else {
+            try list.append(allocator, ch);
+        }
+    }
+    try list.append(allocator, '\'');
 }
 
 /// Generate activation script for environment
@@ -472,13 +569,17 @@ pub fn generateActivation(
     var script = try std.ArrayList(u8).initCapacity(allocator, 256);
     defer script.deinit(allocator);
 
-    // Export PATH
-    try script.print(allocator, "export PATH=\"{s}\"\n", .{path});
+    // Export PATH (single-quoted so spaces, $, `, " are never expanded)
+    try script.appendSlice(allocator, "export PATH=");
+    try appendShellSingleQuoted(&script, allocator, path);
+    try script.append(allocator, '\n');
 
     // Export environment variables
     var it = env_vars.iterator();
     while (it.next()) |entry| {
-        try script.print(allocator, "export {s}=\"{s}\"\n", .{ entry.key_ptr.*, entry.value_ptr.* });
+        try script.print(allocator, "export {s}=", .{entry.key_ptr.*});
+        try appendShellSingleQuoted(&script, allocator, entry.value_ptr.*);
+        try script.append(allocator, '\n');
     }
 
     return script.toOwnedSlice(allocator);
@@ -612,12 +713,14 @@ test "Activation script generation" {
     var env_vars = std.StringHashMap([]const u8).init(allocator);
     defer env_vars.deinit();
     try env_vars.put("NODE_VERSION", "20.0.0");
+    try env_vars.put("SPECIAL", "a'b\"$HOME`id`");
 
-    const script = try generateActivation(allocator, "/usr/local/bin:/usr/bin", env_vars);
+    const script = try generateActivation(allocator, "/usr/local/bin:/tmp/a'b", env_vars);
     defer allocator.free(script);
 
-    try std.testing.expect(std.mem.indexOf(u8, script, "export PATH=") != null);
-    try std.testing.expect(std.mem.indexOf(u8, script, "NODE_VERSION") != null);
+    try std.testing.expect(std.mem.indexOf(u8, script, "export PATH='/usr/local/bin:/tmp/a'\\''b'\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, script, "export NODE_VERSION='20.0.0'\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, script, "export SPECIAL='a'\\''b\"$HOME`id`'\n") != null);
 }
 
 test "den: hook is generated and names the shell" {
