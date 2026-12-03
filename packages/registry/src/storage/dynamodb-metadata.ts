@@ -714,7 +714,7 @@ export class DynamoDBMetadataStorage implements MetadataStorage {
   ): Promise<PackageRecord> {
     const pkg = await this.getPackage(name)
     if (!pkg) throw new Error('Package not found')
-    if (pkg.publishedBy && pkg.publishedBy !== userId && userId !== '_admin') {
+    if (userId !== '_admin' && (!pkg.publishedBy || pkg.publishedBy !== userId)) {
       throw new Error('Not authorized to update this package')
     }
     // userId === '_admin' is used for site admins

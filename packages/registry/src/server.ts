@@ -2003,7 +2003,10 @@ export function createHandler(
             }, corsHeaders)
           }
 
-          const tarball = await registry.downloadTarball(packageName, version, { recordDownload: !bodyless })
+          const tarball = await registry.downloadTarball(packageName, version, {
+            recordDownload: !bodyless,
+            allowFallback: exposure === 'public',
+          })
 
           if (!tarball) {
             return Response.json(
@@ -3199,9 +3202,21 @@ async function requirePublishRights(
 ): Promise<Response | null> {
   if (!userId || userId === '_admin') return null
 
-  const record = await registry.getPublisherPackageRecord(packageName).catch(() => null)
-  const owner = record?.publishedBy
-  if (!owner) return null // unclaimed — first publish wins it
+  const record = await registry.getPublisherPackageRecord(packageName)
+  if (!record) return null // brand-new package — first publish wins it
+
+  const owner = record.publishedBy
+  // An existing package with no recorded user owner (operator-published or
+  // binary-synced) is operator-managed — never let a regular account hijack it.
+  if (!owner) {
+    return Response.json(
+      {
+        error: `${packageName} is managed by the registry operator`,
+        hint: 'Publish under a package name you own',
+      },
+      { status: 403, headers: corsHeaders },
+    )
+  }
 
   if (owner === userId) return null
   if (_authService && await _authService.canActFor(userId, owner)) return null
@@ -3862,9 +3877,6 @@ async function handlePackageDeprecation(
     settings = { deprecated: true, deprecationMessage: parsed.message }
   }
 
-  if (!record.publishedBy && !identity.admin) {
-    await registry.claimPublisherPackage(packageName, identity.actor)
-  }
   // Written as the seat holder when a team member acts, as the dashboard does.
   const actingAs = record.publishedBy && record.publishedBy !== identity.actor
     && _authService && await _authService.canActFor(identity.actor, record.publishedBy)
@@ -5343,9 +5355,9 @@ function isSiteAdmin(user: SessionUser): boolean {
 async function canManagePackage(pkg: Pick<PackageRecord, 'publishedBy' | 'settings'> | null, user: SessionUser): Promise<boolean> {
   if (!pkg) return false
   if (isSiteAdmin(user)) return true
-  // An unclaimed package is anyone's to claim — except a private one, which
-  // only the operator could have published and only the operator manages.
-  if (!pkg.publishedBy) return !isPrivatePackage(pkg)
+  // Packages without a recorded user owner (operator-published, binary-synced,
+  // or legacy) are operator-managed and cannot be claimed by regular accounts.
+  if (!pkg.publishedBy) return false
   if (pkg.publishedBy === user.email) return true
   // Team members manage the seat holder's packages as if they were their own.
   return _authService ? _authService.canActFor(user.email, pkg.publishedBy) : false
@@ -5416,11 +5428,6 @@ async function handlePublisherApi(
       }
       const invalid = validatePriceConfig(body)
       if (invalid) return Response.json({ error: invalid }, { status: 400, headers: corsHeaders })
-
-      // Claim the package on first price, the same way editing its metadata does.
-      if (!record.publishedBy && !admin) {
-        await registry.claimPublisherPackage(name, user.email)
-      }
 
       try {
         const paywall = await configurePaywall(registry.metadata, name, body)
@@ -5550,12 +5557,6 @@ async function handlePublisherApi(
             tier,
           }, { status: 402, headers: corsHeaders })
         }
-      }
-
-      // Claim ownership only after all validation and tier checks succeed so a
-      // rejected 400/402 PATCH never permanently claims an unclaimed package.
-      if (!record.publishedBy && !admin) {
-        await registry.claimPublisherPackage(name, user.email)
       }
 
       // The storage layer keeps a strict single-owner check as its own line of

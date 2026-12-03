@@ -21,6 +21,7 @@
 
 import type { TarballStorage } from './types'
 import { orgKey, type MirrorEntry } from './mirror'
+import { isStorageObjectNotFound } from './storage/aws-client'
 
 export type Severity = 'critical' | 'high' | 'moderate' | 'low' | 'unknown'
 
@@ -364,7 +365,8 @@ export class SecurityStore {
       const parsed = JSON.parse(new TextDecoder().decode(bytes)) as WatchList
       if (parsed && Array.isArray(parsed.entries)) return parsed
     }
-    catch {
+    catch (err) {
+      if (!isStorageObjectNotFound(err)) throw err
       // Nothing registered yet.
     }
     return { org, entries: [], updatedAt: new Date().toISOString() }

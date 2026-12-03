@@ -70,6 +70,22 @@ export function isS3ObjectNotFound(error: unknown): boolean {
       || (error.operation === 'HEAD' && error.code === undefined))
 }
 
+/**
+ * True only when a storage read error proves the object does not exist (S3 404
+ * NoSuchKey/NotFound, local ENOENT, or in-memory test store misses). Transient
+ * S3 5xx/403/timeout/JSON errors return false so callers never overwrite live
+ * indexes with an empty object.
+ */
+export function isStorageObjectNotFound(error: unknown): boolean {
+  if (isS3ObjectNotFound(error)) return true
+  if (error instanceof S3RequestError) return false
+  const code = (error as { code?: string })?.code
+  if (code === 'ENOENT' || code === 'NoSuchKey' || code === 'NotFound') return true
+  const status = (error as { statusCode?: number })?.statusCode
+  if (status === 404) return true
+  return error instanceof Error && /^(?:not found|no such (?:object|key|file))(?::|$)/i.test(error.message)
+}
+
 async function objectReadError(response: Response, operation: 'GET' | 'HEAD' = 'GET'): Promise<S3RequestError> {
   const body = await response.text().catch(() => '')
   // This is the structured S3 XML response, not an exception message. A 403,
@@ -263,7 +279,23 @@ export class S3Client {
         await Bun.sleep(Math.random() * 250 * 2 ** attempt)
         continue
       }
-      if (response.ok) return
+      if (response.ok) {
+        if (operation === 'COPY') {
+          // Per S3 CopyObject spec, servers may send HTTP 200 headers before the
+          // copy completes and report a failure in an XML <Error> body.
+          const text = await response.text().catch(() => '')
+          const hasError = /<(?:[\w.-]+:)?Error>/.test(text)
+          if (hasError || (text.trim().length > 0 && !/<(?:[\w.-]+:)?CopyObjectResult>/.test(text))) {
+            if (attempt === attempts - 1)
+              throw new Error(`S3 COPY failed (HTTP 200 error body): ${text.slice(0, 500)}`)
+            await Bun.sleep(Math.random() * 250 * 2 ** attempt)
+            continue
+          }
+          return
+        }
+        await response.body?.cancel().catch(() => {})
+        return
+      }
       const retryable = [408, 429, 500, 502, 503, 504].includes(response.status)
       if (!retryable || attempt === attempts - 1) {
         const text = await response.text().catch(() => '')

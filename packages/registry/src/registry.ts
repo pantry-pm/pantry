@@ -314,8 +314,12 @@ export class Registry {
           throw new Error('Remote package artifact checksum does not match its version')
         return bytes
       }
-      catch {
-        // Fall through to npm fallback
+      catch (err) {
+        // Never fall back to public npm when Pantry owns this package version:
+        // a storage error or checksum mismatch must fail closed, not serve an
+        // unscanned upstream tarball under the Pantry package's name.
+        console.error(`[registry] failed to serve stored tarball for ${name}@${version}:`, err)
+        return null
       }
     }
 

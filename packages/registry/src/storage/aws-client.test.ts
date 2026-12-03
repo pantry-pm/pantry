@@ -94,6 +94,22 @@ describe('idempotent S3 writes', () => {
       expect(request.body).toBeUndefined()
     }
   })
+
+  it('retries and fails on HTTP 200 XML <Error> bodies returned by S3 CopyObject', async () => {
+    let calls = 0
+    installFetch(async () => {
+      calls++
+      return calls === 1
+        ? new Response('<Error><Code>InternalError</Code><Message>Copy interrupted</Message></Error>', { status: 200 })
+        : new Response('<CopyObjectResult><ETag>"abc"</ETag></CopyObjectResult>', { status: 200 })
+    })
+    await client().copyObject('registry', 'staged/a', 'published/a')
+    expect(calls).toBe(2)
+
+    const alwaysError = installFetch(async () => new Response('<Error><Code>InternalError</Code></Error>', { status: 200 }))
+    await expect(client().copyObject('registry', 'staged/b', 'published/b')).rejects.toThrow('HTTP 200 error body')
+    expect(alwaysError).toHaveBeenCalledTimes(4)
+  })
 })
 
 describe('typed S3 read failures', () => {

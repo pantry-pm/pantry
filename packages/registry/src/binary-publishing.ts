@@ -9,7 +9,7 @@ import { isBinaryDomain } from './binary-domain'
  */
 
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
-import type { S3Client } from './storage/aws-client'
+import { isStorageObjectNotFound, type S3Client } from './storage/aws-client'
 import {
   isScanCoverageLimitReason,
   isScannerOverloadReason,
@@ -2226,7 +2226,9 @@ export class BinaryArtifactPublisher {
           (await this.store.getObject(metadataKey)).toString('utf8'),
         ) as BinaryPackageMetadata
       }
-      catch {}
+      catch (err) {
+        if (!isStorageObjectNotFound(err)) throw err
+      }
       this.recordQuarantineTombstone(
         metadata,
         claim.version,
@@ -2353,7 +2355,9 @@ export class BinaryArtifactPublisher {
     try {
       metadata = JSON.parse((await this.store.getObject(metadataKey)).toString('utf8')) as BinaryPackageMetadata
     }
-    catch {}
+    catch (err) {
+      if (!isStorageObjectNotFound(err)) throw err
+    }
     metadata.name = claim.domain
     metadata.versions ||= {}
     metadata.versions[claim.version] ||= { platforms: {} }

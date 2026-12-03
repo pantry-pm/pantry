@@ -23,6 +23,7 @@
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { isStorageObjectNotFound } from './storage/aws-client'
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import type { TarballStorage } from './types'
@@ -319,7 +320,8 @@ export class MirrorStore {
       const parsed = JSON.parse(new TextDecoder().decode(bytes)) as MirrorIndex
       if (parsed && Array.isArray(parsed.entries)) return parsed
     }
-    catch {
+    catch (err) {
+      if (!isStorageObjectNotFound(err)) throw err
       // No index yet — an org that has never snapshotted.
     }
     return { org, updatedAt: new Date().toISOString(), entries: [] }

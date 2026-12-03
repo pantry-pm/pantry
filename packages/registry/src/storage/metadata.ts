@@ -289,8 +289,8 @@ export class InMemoryMetadataStorage implements MetadataStorage {
     const pkg = this.packages.get(name)
     if (!pkg) throw new Error('Package not found')
     // `_admin` is a site admin (see Registry.updatePublisherPackage), as in
-    // the DynamoDB store.
-    if (pkg.publishedBy && pkg.publishedBy !== userId && userId !== '_admin') {
+    // the DynamoDB store. Packages with no recorded owner are operator-managed.
+    if (userId !== '_admin' && (!pkg.publishedBy || pkg.publishedBy !== userId)) {
       throw new Error('Not authorized to update this package')
     }
 
