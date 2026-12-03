@@ -119,19 +119,84 @@ export function severityOf(vuln: any): Severity {
     if (normalized === 'medium') return 'moderate'
   }
 
-  // CVSS v3 base score, when that's all there is.
+  // CVSS v3 base score (numeric or CVSS:3.x vector string), when that's all there is.
   const score = vuln?.severity?.find((s: any) => s.type?.startsWith('CVSS'))?.score
   if (typeof score === 'string') {
-    const match = score.match(/\/(?:AV|A):/) ? null : Number.parseFloat(score)
-    if (match !== null && Number.isFinite(match)) {
-      if (match >= 9) return 'critical'
-      if (match >= 7) return 'high'
-      if (match >= 4) return 'moderate'
-      if (match > 0) return 'low'
+    const numeric = score.startsWith('CVSS:3.')
+      ? computeCvssV3BaseScore(score)
+      : Number.parseFloat(score)
+    if (numeric !== null && Number.isFinite(numeric)) {
+      if (numeric >= 9) return 'critical'
+      if (numeric >= 7) return 'high'
+      if (numeric >= 4) return 'moderate'
+      if (numeric > 0) return 'low'
     }
   }
 
   return 'unknown'
+}
+
+/** Standard CVSS v3.0 / v3.1 base score calculation from a vector string. */
+function computeCvssV3BaseScore(vector: string): number | null {
+  const m: Record<string, string> = {}
+  for (const part of vector.split('/').slice(1)) {
+    const [k, v] = part.split(':')
+    if (k && v) m[k] = v
+  }
+  const av: Record<string, number> = { N: 0.85, A: 0.62, L: 0.55, P: 0.2 }
+  const ac: Record<string, number> = { L: 0.77, H: 0.44 }
+  const ui: Record<string, number> = { N: 0.85, R: 0.62 }
+  const cia: Record<string, number> = { H: 0.56, L: 0.22, N: 0 }
+  const scopeChanged = m.S === 'C'
+  const prMap: Record<string, number> = scopeChanged
+    ? { N: 0.85, L: 0.68, H: 0.5 }
+    : { N: 0.85, L: 0.62, H: 0.27 }
+
+  if (!(m.AV in av) || !(m.AC in ac) || !(m.PR in prMap) || !(m.UI in ui) || !(m.S === 'U' || m.S === 'C') || !(m.C in cia) || !(m.I in cia) || !(m.A in cia))
+    return null
+
+  const iss = 1 - ((1 - cia[m.C]) * (1 - cia[m.I]) * (1 - cia[m.A]))
+  const impact = scopeChanged
+    ? 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15
+    : 6.42 * iss
+  if (impact <= 0) return 0
+  const exploitability = 8.22 * av[m.AV] * ac[m.AC] * prMap[m.PR] * ui[m.UI]
+  const raw = scopeChanged
+    ? Math.min(1.08 * (impact + exploitability), 10)
+    : Math.min(impact + exploitability, 10)
+  return Math.ceil(raw * 10) / 10
+}
+
+const OSV_FETCH_TIMEOUT_MS = 10_000
+const OSV_CACHE_TTL_MS = 15 * 60 * 1000
+const OSV_CACHE_MAX = 2000
+const osvDetailCache = new Map<string, { at: number, vuln: any | null }>()
+
+async function fetchOsvDetail(id: string): Promise<any | null> {
+  const now = Date.now()
+  const cached = osvDetailCache.get(id)
+  if (cached && now - cached.at < OSV_CACHE_TTL_MS)
+    return cached.vuln
+
+  try {
+    const detail = await fetch(`https://api.osv.dev/v1/vulns/${encodeURIComponent(id)}`, {
+      signal: AbortSignal.timeout(OSV_FETCH_TIMEOUT_MS),
+    })
+    if (!detail.ok) {
+      await detail.body?.cancel().catch(() => {})
+      return null
+    }
+    const vuln = await detail.json() as any
+    if (osvDetailCache.size >= OSV_CACHE_MAX) {
+      const oldest = osvDetailCache.keys().next().value
+      if (oldest) osvDetailCache.delete(oldest)
+    }
+    osvDetailCache.set(id, { at: now, vuln })
+    return vuln
+  }
+  catch {
+    return null
+  }
 }
 
 /** First fixed version OSV knows about, when it knows one. */
@@ -155,6 +220,9 @@ export const osvFetcher: AdvisoryFetcher = async (entries) => {
   const found = new Map<string, VulnerabilityAlert[]>()
   if (queries.length === 0) return found
 
+  const pendingMatches: Array<{ query: typeof queries[number], ids: string[] }> = []
+  const uniqueIds = new Set<string>()
+
   // OSV caps a batch; chunk rather than truncate, so a big lockfile is fully
   // checked instead of quietly half-checked.
   const CHUNK = 500
@@ -163,6 +231,7 @@ export const osvFetcher: AdvisoryFetcher = async (entries) => {
     const res = await fetch('https://api.osv.dev/v1/querybatch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(OSV_FETCH_TIMEOUT_MS),
       body: JSON.stringify({
         queries: chunk.map(q => ({
           package: { name: q.entry.name, ecosystem: q.ecosystem },
@@ -170,7 +239,10 @@ export const osvFetcher: AdvisoryFetcher = async (entries) => {
         })),
       }),
     })
-    if (!res.ok) throw new Error(`OSV responded ${res.status}`)
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {})
+      throw new Error(`OSV responded ${res.status}`)
+    }
 
     const body = await res.json() as { results?: { vulns?: { id: string }[] }[] }
     const results = body.results || []
@@ -178,39 +250,41 @@ export const osvFetcher: AdvisoryFetcher = async (entries) => {
     for (let j = 0; j < chunk.length; j++) {
       const ids = (results[j]?.vulns || []).map(v => v.id).slice(0, 25)
       if (ids.length === 0) continue
-
-      const alerts: VulnerabilityAlert[] = []
-      for (const id of ids) {
-        try {
-          const detail = await fetch(`https://api.osv.dev/v1/vulns/${encodeURIComponent(id)}`)
-          const vuln = detail.ok ? await detail.json() as any : null
-          alerts.push({
-            type: 'vulnerability',
-            package: chunk[j].entry.name,
-            version: chunk[j].entry.version,
-            ecosystem: chunk[j].ecosystem,
-            id,
-            severity: vuln ? severityOf(vuln) : 'unknown',
-            summary: vuln?.summary || vuln?.details?.slice(0, 200) || id,
-            url: `https://osv.dev/vulnerability/${id}`,
-            fixedIn: vuln ? fixedVersionOf(vuln) : undefined,
-          })
-        }
-        catch {
-          alerts.push({
-            type: 'vulnerability',
-            package: chunk[j].entry.name,
-            version: chunk[j].entry.version,
-            ecosystem: chunk[j].ecosystem,
-            id,
-            severity: 'unknown',
-            summary: id,
-            url: `https://osv.dev/vulnerability/${id}`,
-          })
-        }
-      }
-      found.set(`${chunk[j].entry.name}@${chunk[j].entry.version}`, alerts)
+      pendingMatches.push({ query: chunk[j], ids })
+      for (const id of ids) uniqueIds.add(id)
     }
+  }
+
+  // Deduplicate and fetch unique vulnerability details with bounded concurrency.
+  const detailsById = new Map<string, any | null>()
+  const idList = [...uniqueIds]
+  let cursor = 0
+  const workers = Math.min(10, idList.length)
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (true) {
+      const idx = cursor++
+      if (idx >= idList.length) return
+      const id = idList[idx]
+      detailsById.set(id, await fetchOsvDetail(id))
+    }
+  }))
+
+  for (const { query, ids } of pendingMatches) {
+    const alerts: VulnerabilityAlert[] = ids.map((id) => {
+      const vuln = detailsById.get(id)
+      return {
+        type: 'vulnerability',
+        package: query.entry.name,
+        version: query.entry.version,
+        ecosystem: query.ecosystem,
+        id,
+        severity: vuln ? severityOf(vuln) : 'unknown',
+        summary: vuln?.summary || vuln?.details?.slice(0, 200) || id,
+        url: `https://osv.dev/vulnerability/${id}`,
+        fixedIn: vuln ? fixedVersionOf(vuln) : undefined,
+      }
+    })
+    found.set(`${query.ecosystem}:${query.entry.name}@${query.entry.version}`, alerts)
   }
 
   return found

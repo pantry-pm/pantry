@@ -391,15 +391,12 @@ export class AuthService {
     permission: 'publish' | 'read',
     options?: { packageName?: string },
   ): Promise<TokenValidationResult> {
-    // Legacy admin token check (constant-time comparison to prevent timing attacks)
+    // Legacy admin token check (constant-time SHA-256 comparison: O(1) memory,
+    // exact UTF-8 equality, no length leak)
     if (legacyToken) {
-      // Pad both to same length to prevent length-based timing leaks
-      const maxLen = Math.max(token.length, legacyToken.length)
-      const tokenBuf = Buffer.alloc(maxLen)
-      const legacyBuf = Buffer.alloc(maxLen)
-      Buffer.from(token).copy(tokenBuf)
-      Buffer.from(legacyToken).copy(legacyBuf)
-      if (crypto.timingSafeEqual(tokenBuf, legacyBuf) && token.length === legacyToken.length) {
+      const tokenDigest = crypto.createHash('sha256').update(token).digest()
+      const legacyDigest = crypto.createHash('sha256').update(legacyToken).digest()
+      if (crypto.timingSafeEqual(tokenDigest, legacyDigest)) {
         return { valid: true, userId: '_admin' }
       }
     }
@@ -431,8 +428,12 @@ export class AuthService {
           return { valid: false, error: 'Token is limited to reading specific packages' }
       }
 
-      // Update last-used timestamp (fire-and-forget)
-      this.storage.updateTokenLastUsed(tokenRecord.tokenHash).catch(err => console.warn('Failed to update token last-used:', err))
+      // Throttle last-used updates to once every 5 minutes per token to avoid
+      // S3 snapshot write amplification and DynamoDB hot-partition throttling.
+      const lastUsedMs = tokenRecord.lastUsedAt ? Date.parse(tokenRecord.lastUsedAt) : Number.NaN
+      if (!Number.isFinite(lastUsedMs) || Date.now() - lastUsedMs >= 5 * 60 * 1000) {
+        this.storage.updateTokenLastUsed(tokenRecord.tokenHash).catch(err => console.warn('Failed to update token last-used:', err))
+      }
 
       return {
         valid: true,
@@ -674,7 +675,10 @@ export class InMemoryAuthStorage implements AuthStorage {
   }
 
   async putUser(user: User): Promise<void> {
-    this.users.set(user.email.toLowerCase(), user)
+    const key = user.email.toLowerCase()
+    if (this.users.has(key))
+      throw new Error('ConditionalCheckFailed: user already exists')
+    this.users.set(key, user)
     this.onMutate()
   }
 
@@ -721,7 +725,17 @@ export class InMemoryAuthStorage implements AuthStorage {
     }
   }
 
+  private pruneExpiredSessions(now = Date.now()): void {
+    for (const [hash, session] of this.sessions) {
+      const expiresMs = Date.parse(session.expiresAt)
+      if (!Number.isFinite(expiresMs) || expiresMs < now)
+        this.sessions.delete(hash)
+    }
+  }
+
   async putSession(session: Session): Promise<void> {
+    if (this.sessions.size >= 256)
+      this.pruneExpiredSessions()
     this.sessions.set(session.tokenHash, session)
     this.onMutate()
   }
@@ -739,6 +753,7 @@ export class InMemoryAuthStorage implements AuthStorage {
   protected onMutate(): void {}
 
   protected captureState(): { users: Record<string, User>, apiTokens: ApiToken[], sessions: Record<string, Session> } {
+    this.pruneExpiredSessions()
     return {
       users: Object.fromEntries(this.users),
       apiTokens: [...this.apiTokensByHash.values()],
@@ -905,12 +920,22 @@ export class DynamoDBAuthStorage implements AuthStorage {
 
     if (!result.Item) return null
     const data = DynamoDBClient.unmarshal(result.Item)
+    // Reject incomplete/corrupt records (e.g. from an earlier race) rather than
+    // defaulting missing permissions to publish+read.
+    if (
+      typeof data.tokenHash !== 'string'
+      || typeof data.userId !== 'string'
+      || !data.userId
+      || !Array.isArray(data.permissions)
+    ) {
+      return null
+    }
     return {
       id: data.id,
       name: data.name,
       userId: data.userId,
       tokenHash: data.tokenHash,
-      permissions: data.permissions || ['publish', 'read'],
+      permissions: data.permissions,
       ...(data.binaryPublishDomains ? { binaryPublishDomains: data.binaryPublishDomains } : {}),
       ...(data.packageScope ? { packageScope: data.packageScope } : {}),
       ...(data.createdBy ? { createdBy: data.createdBy } : {}),
@@ -988,21 +1013,31 @@ export class DynamoDBAuthStorage implements AuthStorage {
   async updateTokenLastUsed(tokenHash: string): Promise<void> {
     const now = new Date().toISOString()
 
-    // Update reverse lookup record
-    await this.db.updateItem({
-      TableName: this.tableName,
-      Key: {
-        PK: { S: `TOKEN_HASH#${tokenHash}` },
-        SK: { S: 'METADATA' },
-      },
-      UpdateExpression: 'SET lastUsedAt = :now',
-      ExpressionAttributeValues: {
-        ':now': { S: now },
-      },
-    })
+    // Require the item to exist so an in-flight update racing deleteApiToken()
+    // can never resurrect a revoked token as a stub record.
+    try {
+      await this.db.updateItem({
+        TableName: this.tableName,
+        Key: {
+          PK: { S: `TOKEN_HASH#${tokenHash}` },
+          SK: { S: 'METADATA' },
+        },
+        UpdateExpression: 'SET lastUsedAt = :now',
+        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeValues: {
+          ':now': { S: now },
+        },
+      })
+    }
+    catch (err) {
+      if ((err as Error).message?.includes('ConditionalCheckFailed'))
+        return
+      throw err
+    }
   }
 
   async putSession(session: Session): Promise<void> {
+    const expiresSec = Math.floor(Date.parse(session.expiresAt) / 1000)
     await this.db.putItem({
       TableName: this.tableName,
       Item: DynamoDBClient.marshal({
@@ -1012,6 +1047,7 @@ export class DynamoDBAuthStorage implements AuthStorage {
         userId: session.userId,
         createdAt: session.createdAt,
         expiresAt: session.expiresAt,
+        ...(Number.isFinite(expiresSec) && expiresSec > 0 ? { ttl: expiresSec } : {}),
       }),
     })
   }

@@ -22,6 +22,9 @@
  * another's builds.
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import type { TarballStorage } from './types'
 
 /** One artifact an org installed. */
@@ -62,13 +65,18 @@ export interface SnapshotResult {
   entries: MirrorRecord[]
 }
 
-/** A tenant's storage prefix. Emails aren't key-safe; this makes them so. */
+/**
+ * A tenant's storage prefix. Emails aren't key-safe and naive character
+ * replacement collides (`alice+1@acme.com` vs `alice_1@acme.com`). Combining a
+ * sanitized readable prefix with a SHA-256 suffix keeps prefixes injective.
+ */
 export function orgKey(org: string): string {
-  return org
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9._@-]/g, '_')
-    .replace(/@/g, '_at_')
+  const normalized = org.toLowerCase().trim()
+  const readable = normalized
+    .replace(/[^a-z0-9.-]/g, '_')
+    .slice(0, 64)
+  const digest = createHash('sha256').update(normalized).digest('hex').slice(0, 16)
+  return `${readable}_${digest}`
 }
 
 /** Reject names and versions that would escape the prefix. */
@@ -80,32 +88,173 @@ function safeSegment(value: string): string | null {
   return trimmed.replace(/\//g, '_')
 }
 
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes)
-  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('')
+function sha256Hex(bytes: ArrayBuffer): string {
+  return createHash('sha256').update(new Uint8Array(bytes)).digest('hex')
 }
 
-/** `sha256-<base64>` / `sha512-<base64>` → the hex we compare against. */
-function integrityMatches(integrity: string | undefined, hex: string): boolean {
-  if (!integrity) return true // nothing to check against
-  const [algorithm, encoded] = integrity.split('-')
-  if (algorithm !== 'sha256' || !encoded) return true // only sha256 is comparable here
-  try {
-    const expected = Array.from(Buffer.from(encoded, 'base64')).map(b => b.toString(16).padStart(2, '0')).join('')
-    return expected === hex
+const SRI_DIGEST_LEN: Record<string, { alg: string, bytes: number }> = {
+  sha256: { alg: 'sha256', bytes: 32 },
+  sha384: { alg: 'sha384', bytes: 48 },
+  sha512: { alg: 'sha512', bytes: 64 },
+}
+
+/**
+ * Verify W3C SRI strings (`sha256-<b64>`, `sha384-<b64>`, `sha512-<b64>`, or
+ * space-separated multi-hash strings) strictly against the actual bytes.
+ */
+function integrityMatches(integrity: string | undefined, bytes: ArrayBuffer): boolean {
+  if (!integrity) return true
+  const tokens = integrity.trim().split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return false
+  const data = new Uint8Array(bytes)
+
+  let recognized = false
+  for (const token of tokens) {
+    const dash = token.indexOf('-')
+    if (dash <= 0) continue
+    const algorithm = token.slice(0, dash).toLowerCase()
+    const encoded = token.slice(dash + 1)
+    const spec = SRI_DIGEST_LEN[algorithm]
+    if (!spec || !encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) continue
+    recognized = true
+    const expected = Buffer.from(encoded, 'base64')
+    if (expected.byteLength !== spec.bytes) continue
+    const actual = createHash(spec.alg).update(data).digest()
+    if (actual.byteLength === expected.byteLength && timingSafeEqual(actual, expected))
+      return true
   }
-  catch {
+  return recognized ? false : false
+}
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '')
+  if (normalized.startsWith('::ffff:')) {
+    const mapped = normalized.slice(7)
+    if (isIP(mapped) === 4)
+      return isPrivateOrReservedIp(mapped)
+    // Hex-encoded IPv4-mapped IPv6 (e.g. ::ffff:7f00:1)
+    const hexMatch = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
+    if (hexMatch) {
+      const hi = Number.parseInt(hexMatch[1], 16)
+      const lo = Number.parseInt(hexMatch[2], 16)
+      return isPrivateOrReservedIp(`${hi >> 8}.${hi & 0xFF}.${lo >> 8}.${lo & 0xFF}`)
+    }
     return true
   }
+  if (normalized === '::1' || normalized === '::' || normalized === '0:0:0:0:0:0:0:1' || normalized === '0:0:0:0:0:0:0:0')
+    return true
+  if (normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('fe8') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb') || normalized.startsWith('ff'))
+    return true
+
+  const parts = normalized.split('.')
+  if (parts.length === 4 && parts.every(p => /^\d+$/.test(p))) {
+    const [a, b] = parts.map(Number)
+    if (a === 0 || a === 10 || a === 127) return true
+    if (a === 100 && b >= 64 && b <= 127) return true // CGNAT
+    if (a === 169 && b === 254) return true // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 198 && (b === 18 || b === 19)) return true
+    if (a >= 224) return true
+  }
+  return false
+}
+
+async function assertSafeMirrorUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  }
+  catch {
+    throw new Error('invalid download URL')
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
+    throw new Error(`unsupported URL scheme: ${parsed.protocol}`)
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal'))
+    throw new Error('blocked private or local mirror host')
+  if (isIP(hostname) !== 0) {
+    if (isPrivateOrReservedIp(hostname))
+      throw new Error('blocked private or reserved IP address')
+    return parsed
+  }
+  const addresses = await lookup(hostname, { all: true })
+  if (addresses.length === 0)
+    throw new Error('mirror host did not resolve')
+  for (const addr of addresses) {
+    if (isPrivateOrReservedIp(addr.address))
+      throw new Error('blocked private or reserved IP address')
+  }
+  return parsed
 }
 
 /** Fetch an artifact. Injectable so tests never touch the network. */
-export type ArtifactFetcher = (url: string) => Promise<ArrayBuffer>
+export type ArtifactFetcher = (url: string, maxBytes?: number) => Promise<ArrayBuffer>
 
-const defaultFetcher: ArtifactFetcher = async (url) => {
-  const res = await fetch(url, { redirect: 'follow' })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.arrayBuffer()
+const MAX_MIRROR_REDIRECTS = 5
+const MIRROR_FETCH_TIMEOUT_MS = 30_000
+
+const defaultFetcher: ArtifactFetcher = async (url, maxBytes = 200 * 1024 * 1024) => {
+  let current = await assertSafeMirrorUrl(url)
+  for (let hop = 0; hop <= MAX_MIRROR_REDIRECTS; hop++) {
+    const res = await fetch(current.toString(), {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(MIRROR_FETCH_TIMEOUT_MS),
+    })
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      await res.body?.cancel().catch(() => {})
+      if (!location) throw new Error(`HTTP ${res.status} redirect without Location`)
+      current = await assertSafeMirrorUrl(new URL(location, current).toString())
+      continue
+    }
+
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {})
+      throw new Error(`HTTP ${res.status}`)
+    }
+
+    const clHeader = res.headers.get('content-length')
+    if (clHeader) {
+      const cl = Number.parseInt(clHeader, 10)
+      if (Number.isFinite(cl) && cl > maxBytes) {
+        await res.body?.cancel().catch(() => {})
+        throw new Error(`artifact is larger than the ${Math.round(maxBytes / (1024 * 1024))}MB mirror limit`)
+      }
+    }
+
+    if (!res.body)
+      return new ArrayBuffer(0)
+
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {})
+          throw new Error(`artifact is larger than the ${Math.round(maxBytes / (1024 * 1024))}MB mirror limit`)
+        }
+        chunks.push(value)
+      }
+    }
+    finally {
+      reader.releaseLock?.()
+    }
+
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+      out.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return out.buffer
+  }
+  throw new Error('too many redirects')
 }
 
 export interface MirrorOptions {
@@ -165,69 +314,80 @@ export class MirrorStore {
     let mirrored = 0
     let skipped = 0
     let failed = 0
-    const touched: MirrorRecord[] = []
+    const batch = entries.slice(0, this.maxEntries)
+    const touched: (MirrorRecord | undefined)[] = Array.from({ length: batch.length })
+    const orgPrefix = orgKey(org)
+    let cursor = 0
+    const concurrency = Math.min(8, Math.max(1, batch.length))
 
-    for (const entry of entries.slice(0, this.maxEntries)) {
-      const name = safeSegment(entry.name)
-      const version = safeSegment(entry.version)
-      if (!name || !version) {
-        failed++
-        continue
-      }
-
-      const identity = `${entry.name}@${entry.version}:${entry.integrity || ''}`
-      const already = existing.get(identity)
-      if (already?.key) {
-        skipped++
-        touched.push(already)
-        continue
-      }
-
-      const record: MirrorRecord = {
-        ...entry,
-        mirroredAt: new Date().toISOString(),
-      }
-
-      if (!entry.resolved) {
-        record.error = 'no download URL'
-        failed++
-        existing.set(identity, record)
-        touched.push(record)
-        continue
-      }
-
-      try {
-        const bytes = await this.fetcher(entry.resolved)
-        if (bytes.byteLength > this.maxArtifactBytes) {
-          record.error = `artifact is larger than the ${Math.round(this.maxArtifactBytes / (1024 * 1024))}MB mirror limit`
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const idx = cursor++
+        if (idx >= batch.length) return
+        const entry = batch[idx]
+        const name = safeSegment(entry.name)
+        const version = safeSegment(entry.version)
+        if (!name || !version) {
           failed++
+          continue
         }
-        else {
-          const hex = await sha256Hex(bytes)
-          if (!integrityMatches(entry.integrity, hex)) {
-            // The bytes upstream no longer match what the lockfile recorded.
-            // Storing them would mirror the tampering, so refuse and say so.
-            record.error = 'integrity mismatch — upstream bytes differ from the lockfile'
+
+        const identity = `${entry.name}@${entry.version}:${entry.integrity || ''}`
+        const already = existing.get(identity)
+        if (already?.key) {
+          skipped++
+          touched[idx] = already
+          continue
+        }
+
+        const record: MirrorRecord = {
+          ...entry,
+          mirroredAt: new Date().toISOString(),
+        }
+
+        if (!entry.resolved) {
+          record.error = 'no download URL'
+          failed++
+          existing.set(identity, record)
+          touched[idx] = record
+          continue
+        }
+
+        try {
+          const bytes = await this.fetcher(entry.resolved, this.maxArtifactBytes)
+          if (bytes.byteLength > this.maxArtifactBytes) {
+            record.error = `artifact is larger than the ${Math.round(this.maxArtifactBytes / (1024 * 1024))}MB mirror limit`
             failed++
           }
           else {
-            const key = `mirror/${orgKey(org)}/${name}/${version}/${hex.slice(0, 32)}.tgz`
-            await this.storage.upload(key, bytes)
-            record.key = key
-            record.size = bytes.byteLength
-            record.sha256 = hex
-            mirrored++
+            const hex = sha256Hex(bytes)
+            if (!integrityMatches(entry.integrity, bytes)) {
+              // The bytes upstream no longer match what the lockfile recorded.
+              // Storing them would mirror the tampering, so refuse and say so.
+              record.error = 'integrity mismatch — upstream bytes differ from the lockfile'
+              failed++
+            }
+            else {
+              const key = `mirror/${orgPrefix}/${name}/${version}/${hex.slice(0, 32)}.tgz`
+              await this.storage.upload(key, bytes)
+              record.key = key
+              record.size = bytes.byteLength
+              record.sha256 = hex
+              mirrored++
+            }
           }
         }
-      }
-      catch (err) {
-        record.error = (err as Error).message
-        failed++
-      }
+        catch (err) {
+          record.error = (err as Error).message
+          failed++
+        }
 
-      existing.set(identity, record)
-      touched.push(record)
+        existing.set(identity, record)
+        touched[idx] = record
+      }
     }
+
+    await Promise.all(Array.from({ length: concurrency }, () => worker()))
 
     const next: MirrorIndex = {
       org,
@@ -236,7 +396,12 @@ export class MirrorStore {
     }
     await this.putIndex(next)
 
-    return { mirrored, skipped, failed, entries: touched }
+    return {
+      mirrored,
+      skipped,
+      failed,
+      entries: touched.filter((r): r is MirrorRecord => r !== undefined),
+    }
   }
 
   /** The stored bytes for one artifact, or null when this org hasn't got it. */

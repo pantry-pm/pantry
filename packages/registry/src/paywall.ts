@@ -111,7 +111,12 @@ async function stripeRequest(method: string, path: string, body?: Record<string,
     fetchBody = new URLSearchParams(encodeStripeParams(body)).toString()
   }
 
-  const res = await fetch(url, { method, headers, body: fetchBody })
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: fetchBody,
+    signal: AbortSignal.timeout(15_000),
+  })
   if (!res.ok) {
     const err = await res.text()
     // Log the full error for debugging, but throw a sanitized message: Stripe
@@ -190,13 +195,17 @@ export async function resolveAccess(
     return { allowed: true, paywall, reason: 'owner' }
 
   // The caller's own purchase, then their team's. Checked in that order so a
-  // personal purchase still works for someone who later joins a team.
+  // personal purchase still works for someone who later joins a team — and an
+  // expired personal grant does not block an active team grant.
+  let sawExpired = false
   for (const subject of [email, buyer.org?.toLowerCase().trim()]) {
     if (!subject) continue
     const grant = await storage.getAccessGrant(packageName, accountSubject(subject))
     if (grant) {
-      if (grant.expiresAt && new Date(grant.expiresAt) < new Date())
-        return { allowed: false, paywall, reason: 'expired' }
+      if (grant.expiresAt && new Date(grant.expiresAt) < new Date()) {
+        sawExpired = true
+        continue
+      }
       return { allowed: true, paywall, reason: subject === email ? 'entitled' : 'team-entitled' }
     }
   }
@@ -204,9 +213,16 @@ export async function resolveAccess(
   // Entitlements written before purchases were tied to accounts.
   if (buyer.token) {
     const legacy = await storage.getAccessGrant(packageName, buyer.token)
-    if (legacy)
-      return { allowed: true, paywall, reason: 'entitled' }
+    if (legacy) {
+      if (legacy.expiresAt && new Date(legacy.expiresAt) < new Date())
+        sawExpired = true
+      else
+        return { allowed: true, paywall, reason: 'entitled' }
+    }
   }
+
+  if (sawExpired)
+    return { allowed: false, paywall, reason: 'expired' }
 
   return {
     allowed: false,
@@ -589,6 +605,7 @@ export function subscriptionChangeFrom(object: any): SubscriptionChange | null {
 
 const processedWebhookEvents = new Map<string, number>() // eventId -> timestamp
 const WEBHOOK_DEDUP_TTL = 10 * 60 * 1000 // 10 minutes
+const WEBHOOK_DEDUP_MAX = 10_000
 
 /**
  * Handle a webhook from Stripe: a package purchase, or a subscription changing
@@ -607,100 +624,119 @@ export async function handleStripeWebhook(
   const event = await verifyStripeWebhook(rawBody, signature)
 
   // Stripe retries until it gets a 2xx, so the same event arrives more than once.
-  if (event.id) {
-    if (processedWebhookEvents.has(event.id))
+  const eventId: string | undefined = typeof event.id === 'string' && event.id ? event.id : undefined
+  if (eventId) {
+    const prev = processedWebhookEvents.get(eventId)
+    if (prev !== undefined && Date.now() - prev <= WEBHOOK_DEDUP_TTL)
       return { processed: true }
-    processedWebhookEvents.set(event.id, Date.now())
-    if (processedWebhookEvents.size > 100) {
-      const now = Date.now()
-      for (const [id, ts] of processedWebhookEvents) {
-        if (now - ts > WEBHOOK_DEDUP_TTL) processedWebhookEvents.delete(id)
-      }
+    // Evict oldest expired / overflow entries from map front in O(1) amortized.
+    const now = Date.now()
+    for (const [id, ts] of processedWebhookEvents) {
+      if (now - ts > WEBHOOK_DEDUP_TTL || processedWebhookEvents.size >= WEBHOOK_DEDUP_MAX)
+        processedWebhookEvents.delete(id)
+      else
+        break
     }
+    processedWebhookEvents.set(eventId, now)
   }
 
-  // Subscription lifecycle. `deleted` is the only one that must downgrade;
-  // everything else is Stripe telling us the current state, which we mirror.
-  if (event.type?.startsWith('customer.subscription.') && onSubscription) {
-    const change = subscriptionChangeFrom(event.data.object)
-    if (change) {
-      const applied: SubscriptionChange = event.type === 'customer.subscription.deleted'
-        ? { ...change, status: 'canceled' }
-        : change
-      await onSubscription(applied)
-      return { processed: true, subscription: `${applied.email}:${applied.tier}:${applied.status}` }
-    }
-    return { processed: false }
-  }
-
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object
-
-    // A subscription checkout completing: the subscription events carry the
-    // detail, but acting here too means the plan is live the moment someone
-    // lands back on their account page rather than a webhook later.
-    if (session.mode === 'subscription' && onSubscription) {
-      const email: string | undefined = session.metadata?.account_email
-      const tier: string | undefined = session.metadata?.pantry_tier
-      if (email && tier) {
-        await onSubscription({
-          email,
-          tier,
-          status: 'active',
-          stripeCustomerId: typeof session.customer === 'string' ? session.customer : session.customer?.id,
-          stripeSubscriptionId: typeof session.subscription === 'string' ? session.subscription : session.subscription?.id,
-        })
-        return { processed: true, subscription: `${email}:${tier}:active` }
+  try {
+    // Subscription lifecycle. `deleted` is the only one that must downgrade;
+    // everything else is Stripe telling us the current state, which we mirror.
+    if (event.type?.startsWith('customer.subscription.') && onSubscription) {
+      const change = subscriptionChangeFrom(event.data.object)
+      if (change) {
+        const applied: SubscriptionChange = event.type === 'customer.subscription.deleted'
+          ? { ...change, status: 'canceled' }
+          : change
+        await onSubscription(applied)
+        return { processed: true, subscription: `${applied.email}:${applied.tier}:${applied.status}` }
       }
       return { processed: false }
     }
 
-    const packageName: string | undefined = session.metadata?.package_name
-    const email: string | undefined = session.metadata?.buyer_email
-    // A session can complete with payment still pending (bank debits). Only an
-    // actually-paid session buys anything.
-    const paid = !session.payment_status || session.payment_status === 'paid' || session.payment_status === 'no_payment_required'
+    if (event.type === 'checkout.session.completed') {
+      const session = event.data.object
 
-    if (packageName && email && paid) {
-      const grant: PackageAccessGrant = {
-        packageName,
-        token: accountSubject(email),
-        stripePaymentId: session.payment_intent || session.id,
-        grantedAt: new Date().toISOString(),
+      // A subscription checkout completing: the subscription events carry the
+      // detail, but acting here too means the plan is live the moment someone
+      // lands back on their account page rather than a webhook later.
+      if (session.mode === 'subscription' && onSubscription) {
+        const email: string | undefined = session.metadata?.account_email
+        const tier: string | undefined = session.metadata?.pantry_tier
+        if (email && tier) {
+          await onSubscription({
+            email,
+            tier,
+            status: 'active',
+            stripeCustomerId: typeof session.customer === 'string' ? session.customer : session.customer?.id,
+            stripeSubscriptionId: typeof session.subscription === 'string' ? session.subscription : session.subscription?.id,
+          })
+          return { processed: true, subscription: `${email}:${tier}:active` }
+        }
+        return { processed: false }
       }
-      await storage.putAccessGrant(grant)
-      return { processed: true, granted: email }
+
+      const packageName: string | undefined = session.metadata?.package_name
+      const email: string | undefined = session.metadata?.buyer_email
+      // A session can complete with payment still pending (bank debits). Only an
+      // actually-paid session buys anything.
+      const paid = !session.payment_status || session.payment_status === 'paid' || session.payment_status === 'no_payment_required'
+
+      if (packageName && email && paid) {
+        const grant: PackageAccessGrant = {
+          packageName,
+          token: accountSubject(email),
+          stripePaymentId: session.payment_intent || session.id,
+          grantedAt: new Date().toISOString(),
+        }
+        await storage.putAccessGrant(grant)
+        return { processed: true, granted: email }
+      }
+
+      // An older session, from when the buyer's token was the subject.
+      const legacyToken: string | undefined = session.metadata?.access_token
+      if (packageName && legacyToken && paid) {
+        await storage.putAccessGrant({
+          packageName,
+          token: legacyToken,
+          stripePaymentId: session.payment_intent || session.id,
+          grantedAt: new Date().toISOString(),
+        })
+        return { processed: true }
+      }
     }
 
-    // An older session, from when the buyer's token was the subject.
-    const legacyToken: string | undefined = session.metadata?.access_token
-    if (packageName && legacyToken && paid) {
-      await storage.putAccessGrant({
-        packageName,
-        token: legacyToken,
-        stripePaymentId: session.payment_intent || session.id,
-        grantedAt: new Date().toISOString(),
-      })
-      return { processed: true }
-    }
+    return { processed: false }
   }
-
-  return { processed: false }
+  catch (err) {
+    // Allow Stripe retries to re-process events that failed transiently before
+    // entitlements or subscriptions were persisted.
+    if (eventId) processedWebhookEvents.delete(eventId)
+    throw err
+  }
 }
 
 async function verifyStripeWebhook(rawBody: string, signature: string): Promise<any> {
-  // Stripe signature header: t=timestamp,v1=hash
-  const parts = signature.split(',').reduce((acc, part) => {
-    const [key, value] = part.split('=')
-    acc[key] = value
-    return acc
-  }, {} as Record<string, string>)
+  // Stripe signature header: t=timestamp,v1=hash[,v1=hash2...] (multiple v1s
+  // appear during signing-secret rotation).
+  let timestamp = ''
+  const v1Sigs: string[] = []
+  for (const part of signature.split(',')) {
+    const eq = part.indexOf('=')
+    if (eq <= 0) continue
+    const key = part.slice(0, eq).trim()
+    const value = part.slice(eq + 1).trim()
+    if (key === 't' && !timestamp) timestamp = value
+    else if (key === 'v1' && value) v1Sigs.push(value)
+  }
 
-  const timestamp = parts.t
-  const expectedSig = parts.v1
-
-  if (!timestamp || !expectedSig)
+  if (!timestamp || v1Sigs.length === 0)
     throw new Error('Invalid Stripe signature format')
+
+  const tsSeconds = Number(timestamp)
+  if (!Number.isFinite(tsSeconds))
+    throw new Error('Invalid Stripe signature timestamp')
 
   const payload = `${timestamp}.${rawBody}`
   const key = await crypto.subtle.importKey(
@@ -714,12 +750,15 @@ async function verifyStripeWebhook(rawBody: string, signature: string): Promise<
   const computedSig = Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('')
 
   const computedBuf = Buffer.from(computedSig)
-  const expectedBuf = Buffer.from(expectedSig)
-  if (computedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(computedBuf, expectedBuf))
+  const matched = v1Sigs.some((candidate) => {
+    const expectedBuf = Buffer.from(candidate)
+    return computedBuf.length === expectedBuf.length && crypto.timingSafeEqual(computedBuf, expectedBuf)
+  })
+  if (!matched)
     throw new Error('Stripe webhook signature verification failed')
 
   // Replay window. Without this a captured webhook stays valid forever.
-  const age = Math.abs(Date.now() / 1000 - Number(timestamp))
+  const age = Math.abs(Date.now() / 1000 - tsSeconds)
   if (age > 300)
     throw new Error('Stripe webhook timestamp too old')
 
@@ -757,7 +796,7 @@ export function formatPrice(price: number, currency: string): string {
 /** Parse a human price ("9", "9.00", "$9.00") into cents. Null when it isn't one. */
 export function parsePriceToCents(input: string, currency = 'usd'): number | null {
   const cleaned = input.trim().replace(/^[^\d.,-]+/, '').replace(/,/g, '')
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null
   const amount = Number.parseFloat(cleaned)
   if (!Number.isFinite(amount)) return null
   const cents = ZERO_DECIMAL.has(currency.toLowerCase()) ? Math.round(amount) : Math.round(amount * 100)

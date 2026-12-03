@@ -33,11 +33,13 @@ export interface SbomOptions {
  */
 export function purlFor(entry: { name: string, version: string, ecosystem?: string }): string {
   const type = (entry.ecosystem || 'npm').toLowerCase()
-  const [scope, bare] = entry.name.startsWith('@')
-    ? [entry.name.slice(0, entry.name.indexOf('/')), entry.name.slice(entry.name.indexOf('/') + 1)]
-    : [null, entry.name]
-
-  const namespace = scope ? `${encodeURIComponent(scope)}/` : ''
+  const slash = entry.name.lastIndexOf('/')
+  let namespace = ''
+  let bare = entry.name
+  if (slash > 0 && slash < entry.name.length - 1) {
+    namespace = `${entry.name.slice(0, slash).split('/').map(encodeURIComponent).join('/')}/`
+    bare = entry.name.slice(slash + 1)
+  }
   return `pkg:${type}/${namespace}${encodeURIComponent(bare)}@${encodeURIComponent(entry.version)}`
 }
 
@@ -46,15 +48,14 @@ function hashesFor(entry: MirrorRecord): { alg: string, content: string }[] {
   const hashes: { alg: string, content: string }[] = []
   if (entry.sha256) hashes.push({ alg: 'SHA-256', content: entry.sha256 })
 
-  // The integrity string from the lockfile, when it's a form SBOM tools read.
+  // The integrity string from the lockfile, when it's a valid SHA-512 SRI hash.
   if (entry.integrity?.startsWith('sha512-')) {
-    try {
-      const hex = Array.from(Buffer.from(entry.integrity.slice(7), 'base64'))
-        .map(b => b.toString(16).padStart(2, '0')).join('')
-      hashes.push({ alg: 'SHA-512', content: hex })
-    }
-    catch {
-      // Malformed integrity — omit rather than emit something wrong.
+    const encoded = entry.integrity.slice(7).trim()
+    if (/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      const buf = Buffer.from(encoded, 'base64')
+      if (buf.byteLength === 64) {
+        hashes.push({ alg: 'SHA-512', content: buf.toString('hex') })
+      }
     }
   }
 
@@ -79,21 +80,24 @@ export function toCycloneDx(entries: MirrorRecord[], options: SbomOptions): Reco
         version: timestamp.slice(0, 10),
       },
     },
-    components: entries.map(entry => ({
-      type: 'library',
-      name: entry.name,
-      version: entry.version,
-      purl: purlFor(entry),
-      ...(entry.license ? { licenses: [{ license: { id: entry.license } }] } : {}),
-      ...(hashesFor(entry).length ? { hashes: hashesFor(entry) } : {}),
-      ...(entry.resolved
-        ? { externalReferences: [{ type: 'distribution', url: entry.resolved }] }
-        : {}),
-      properties: [
-        { name: 'pantry:mirrored', value: entry.key ? 'true' : 'false' },
-        ...(entry.mirroredAt ? [{ name: 'pantry:mirroredAt', value: entry.mirroredAt }] : []),
-      ],
-    })),
+    components: entries.map((entry) => {
+      const hashes = hashesFor(entry)
+      return {
+        type: 'library',
+        name: entry.name,
+        version: entry.version,
+        purl: purlFor(entry),
+        ...(entry.license ? { licenses: [{ license: { id: entry.license } }] } : {}),
+        ...(hashes.length ? { hashes } : {}),
+        ...(entry.resolved
+          ? { externalReferences: [{ type: 'distribution', url: entry.resolved }] }
+          : {}),
+        properties: [
+          { name: 'pantry:mirrored', value: entry.key ? 'true' : 'false' },
+          ...(entry.mirroredAt ? [{ name: 'pantry:mirroredAt', value: entry.mirroredAt }] : []),
+        ],
+      }
+    }),
   }
 }
 

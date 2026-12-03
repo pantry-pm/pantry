@@ -114,13 +114,15 @@ describe('build insurance (the mirror)', () => {
   })
 
   it('treats a retagged version as new rather than trusting the name', async () => {
-    const original = { ...entry('sneaky', '1.0.0', 'https://upstream/sneaky-1.0.0.tgz'), integrity: 'sha512-originalBytes' }
+    const honestSha512 = Buffer.from(new Uint8Array(await crypto.subtle.digest('SHA-512', bytesOf('honest bytes')))).toString('base64')
+    const swappedSha512 = Buffer.from(new Uint8Array(await crypto.subtle.digest('SHA-512', bytesOf('swapped bytes')))).toString('base64')
+    const original = { ...entry('sneaky', '1.0.0', 'https://upstream/sneaky-1.0.0.tgz'), integrity: `sha512-${honestSha512}` }
     upstream.set('https://upstream/sneaky-1.0.0.tgz', 'honest bytes')
     await mirror.snapshot('acme@example.com', [original])
 
     // Same version, different bytes and a different integrity: a retag.
     upstream.set('https://upstream/sneaky-1.0.0.tgz', 'swapped bytes')
-    const retagged = { ...original, integrity: 'sha512-swappedBytes' }
+    const retagged = { ...original, integrity: `sha512-${swappedSha512}` }
     const result = await mirror.snapshot('acme@example.com', [retagged])
 
     expect(result.skipped).toBe(0)
@@ -129,6 +131,22 @@ describe('build insurance (the mirror)', () => {
     // Both copies are kept; the newest wins, and the original is still there.
     const stored = (await mirror.list('acme@example.com')).filter(e => e.name === 'sneaky')
     expect(stored.length).toBe(2)
+  })
+
+  it('verifies sha512 integrity strictly and keeps distinct org emails injective', async () => {
+    expect(orgKey('alice+1@acme.com')).not.toBe(orgKey('alice_1@acme.com'))
+
+    const expectedSha512 = Buffer.from(new Uint8Array(await crypto.subtle.digest('SHA-512', bytesOf('honest bytes')))).toString('base64')
+    upstream.set('https://upstream/tampered-512.tgz', 'malicious bytes')
+    const result = await mirror.snapshot('acme@example.com', [{
+      name: 'tampered-512',
+      version: '1.0.0',
+      resolved: 'https://upstream/tampered-512.tgz',
+      integrity: `sha512-${expectedSha512}`,
+    }])
+    expect(result.mirrored).toBe(0)
+    expect(result.failed).toBe(1)
+    expect(result.entries[0].error).toContain('integrity mismatch')
   })
 
   it('refuses bytes that do not match the lockfile\'s integrity', async () => {
@@ -290,6 +308,11 @@ describe('security alerts', () => {
     expect(severityOf({ database_specific: { severity: 'medium' } })).toBe('moderate')
     expect(severityOf({ severity: [{ type: 'CVSS_V3', score: '9.8' }] })).toBe('critical')
     expect(severityOf({ severity: [{ type: 'CVSS_V3', score: '5.0' }] })).toBe('moderate')
+    expect(severityOf({ severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }] })).toBe('critical')
+    expect(severityOf({ severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N' }] })).toBe('moderate')
+    expect(purlFor({ name: 'laravel/framework', version: '11.0.0', ecosystem: 'composer' })).toBe('pkg:composer/laravel/framework@11.0.0')
+    expect(purlFor({ name: 'github.com/org/repo', version: '1.2.3', ecosystem: 'golang' })).toBe('pkg:golang/github.com/org/repo@1.2.3')
+    expect(purlFor({ name: '@noscope', version: '1.0.0', ecosystem: 'npm' })).toBe('pkg:npm/%40noscope@1.0.0')
     expect(severityOf({})).toBe('unknown')
   })
 
