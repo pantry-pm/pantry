@@ -107,6 +107,7 @@ function compareVersionsDesc(a: string, b: string): number {
 // ── availability cache (HEAD dist.pkgx.dev) ──────────────────────────────────
 const AVAIL_TTL_MS = 6 * 60 * 60 * 1000
 const _availCache = new BoundedTtlCache<string, boolean>(20_000, AVAIL_TTL_MS)
+const _availInFlight = new Map<string, Promise<boolean>>()
 
 export async function pkgxHasBinary(domain: string, version: string, platform: string): Promise<boolean> {
   if (isCustomBuildDomain(domain))
@@ -118,25 +119,53 @@ export async function pkgxHasBinary(domain: string, version: string, platform: s
   const cached = _availCache.get(cacheKey)
   if (cached !== undefined)
     return cached
-  let ok = false
-  try {
-    const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(8000) })
-    ok = res.ok
-  }
-  catch {
-    ok = false
-  }
-  _availCache.set(cacheKey, ok)
-  return ok
+  const pending = _availInFlight.get(cacheKey)
+  if (pending)
+    return pending
+
+  const probe = (async () => {
+    try {
+      const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(8000) })
+      await res.body?.cancel()
+      if (res.ok) {
+        _availCache.set(cacheKey, true)
+        return true
+      }
+      // Only cache definitive absence; transient 5xx/429 responses must not
+      // poison the 6-hour availability cache.
+      if (res.status === 404 || res.status === 403 || res.status === 410) {
+        _availCache.set(cacheKey, false)
+      }
+      return false
+    }
+    catch {
+      return false
+    }
+  })().finally(() => {
+    _availInFlight.delete(cacheKey)
+  })
+  _availInFlight.set(cacheKey, probe)
+  return probe
 }
 
 // (domain, version, platform) pairs we have ADVERTISED via metadata augmentation
 // but not yet materialized. The tarball route consults this so published versions
 // keep their zero-round-trip optimistic redirect — only a pkgx-advertised version
 // pays the existence-check + materialize cost.
+const MAX_PENDING_ENTRIES = 50_000
 const _pending = new Set<string>()
 function pendKey(domain: string, version: string, platform: string): string {
   return `${domain}@${version}#${platform}`
+}
+function markPending(domain: string, version: string, platform: string): void {
+  const key = pendKey(domain, version, platform)
+  _pending.delete(key)
+  _pending.add(key)
+  while (_pending.size > MAX_PENDING_ENTRIES) {
+    const oldest = _pending.values().next().value
+    if (oldest === undefined) break
+    _pending.delete(oldest)
+  }
 }
 export function isPendingMaterialize(domain: string, version: string, platform: string): boolean {
   return _pending.has(pendKey(domain, version, platform))
@@ -156,6 +185,7 @@ export function isQuarantinedFallback(
 // ── metadata augmentation ────────────────────────────────────────────────────
 const AUG_TTL_MS = 30 * 60 * 1000
 const _augCache = new BoundedTtlCache<string, { sourceFingerprint: string, data: PackageMetadata }>(1_000, AUG_TTL_MS)
+const _augInFlight = new Map<string, Promise<PackageMetadata>>()
 // How many of the most-recent tracked-but-unpublished versions to probe on pkgx.
 const MAX_AUGMENT_VERSIONS = 20
 
@@ -180,48 +210,59 @@ export async function augmentMetadataWithPkgx(
   if (cached && cached.sourceFingerprint === sourceFingerprint)
     return cached.data
 
-  const base: PackageMetadata = published
-    ? { ...published, versions: { ...(published.versions || {}) } }
-    : { name: domain, latestVersion: '', versions: {}, updatedAt: new Date().toISOString() }
-  base.versions ??= {}
+  const inFlightKey = `${domain}\0${sourceFingerprint}`
+  const pending = _augInFlight.get(inFlightKey)
+  if (pending)
+    return pending
 
-  // Candidate = tracked versions we haven't fully covered, newest-first, capped.
-  const candidates = catalogVersions
-    .filter(v => v && v !== '999.999.999' && v !== '0.0.0')
-    .sort(compareVersionsDesc)
-    .filter((v) => {
-      const have = base.versions![v]?.platforms
-      return !have || BUILD_PLATFORMS.some(p => !have[p])
-    })
-    .slice(0, MAX_AUGMENT_VERSIONS)
+  const job = (async () => {
+    const base: PackageMetadata = published
+      ? { ...published, versions: { ...(published.versions || {}) } }
+      : { name: domain, latestVersion: '', versions: {}, updatedAt: new Date().toISOString() }
+    base.versions ??= {}
 
-  await Promise.all(candidates.map(async (version) => {
-    const present = base.versions![version]?.platforms || {}
-    const missing = BUILD_PLATFORMS.filter(
-      p => !present[p] && !isQuarantinedFallback(published, version, p),
-    )
-    const found = await Promise.all(missing.map(async p => ({ p, ok: await pkgxHasBinary(domain, version, p) })))
-    const avail = found.filter(f => f.ok)
-    if (avail.length === 0)
-      return
-    base.versions![version] ??= { platforms: {} }
-    base.versions![version].platforms ??= {}
-    for (const { p } of avail) {
-      // Advertise the deterministic tarball key; the bytes are materialized lazily
-      // on first fetch. sha256/size are filled in then (the CLI tolerates absence
-      // and re-reads the .sha256 file alongside the tarball).
-      base.versions![version].platforms![p] = {
-        tarball: tarballKeyFor(domain, version, p),
-        sha256: '',
-        size: 0,
-        uploadedAt: '',
+    // Candidate = tracked versions we haven't fully covered, newest-first, capped.
+    const candidates = catalogVersions
+      .filter(v => v && v !== '999.999.999' && v !== '0.0.0')
+      .sort(compareVersionsDesc)
+      .filter((v) => {
+        const have = base.versions![v]?.platforms
+        return !have || BUILD_PLATFORMS.some(p => !have[p])
+      })
+      .slice(0, MAX_AUGMENT_VERSIONS)
+
+    await Promise.all(candidates.map(async (version) => {
+      const present = base.versions![version]?.platforms || {}
+      const missing = BUILD_PLATFORMS.filter(
+        p => !present[p] && !isQuarantinedFallback(published, version, p),
+      )
+      const found = await Promise.all(missing.map(async p => ({ p, ok: await pkgxHasBinary(domain, version, p) })))
+      const avail = found.filter(f => f.ok)
+      if (avail.length === 0)
+        return
+      base.versions![version] ??= { platforms: {} }
+      base.versions![version].platforms ??= {}
+      for (const { p } of avail) {
+        // Advertise the deterministic tarball key; the bytes are materialized lazily
+        // on first fetch. sha256/size are filled in then (the CLI tolerates absence
+        // and re-reads the .sha256 file alongside the tarball).
+        base.versions![version].platforms![p] = {
+          tarball: tarballKeyFor(domain, version, p),
+          sha256: '',
+          size: 0,
+          uploadedAt: '',
+        }
+        markPending(domain, version, p)
       }
-      _pending.add(pendKey(domain, version, p))
-    }
-  }))
+    }))
 
-  _augCache.set(domain, { sourceFingerprint, data: base })
-  return base
+    _augCache.set(domain, { sourceFingerprint, data: base })
+    return base
+  })().finally(() => {
+    _augInFlight.delete(inFlightKey)
+  })
+  _augInFlight.set(inFlightKey, job)
+  return job
 }
 
 // ── lazy materialization ─────────────────────────────────────────────────────
@@ -291,10 +332,14 @@ export async function materializeFromPkgx(
     try {
       const xzPath = join(work, 'pkg.tar.xz')
       const res = await fetch(url, { signal: AbortSignal.timeout(120000) })
-      if (res.status === 404)
+      if (res.status === 404) {
+        await res.body?.cancel()
         return null
-      if (!res.ok || !res.body)
+      }
+      if (!res.ok || !res.body) {
+        await res.body?.cancel()
         throw new Error(`pkgx download unavailable: HTTP ${res.status}`)
+      }
       await pipeline(
         Readable.fromWeb(res.body as never),
         createWriteStream(xzPath),
@@ -333,9 +378,13 @@ export async function materializeFromPkgx(
           'Content-Length': String(size),
         },
         body: Bun.file(gzPath),
+        signal: AbortSignal.timeout(120_000),
       })
-      if (!upload.ok)
+      if (!upload.ok) {
+        await upload.body?.cancel()
         throw new Error(`pkgx staged upload failed with HTTP ${upload.status}`)
+      }
+      await upload.body?.cancel()
       // Materialization runs in-process with nothing to poll a retryable 425
       // with, so wait for the actual verdict.
       await publisher.completeAwaitingScan(initiated.uploadId, '_pkgx', 'pkgx')

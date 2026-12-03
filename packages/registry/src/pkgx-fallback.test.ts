@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { augmentMetadataWithPkgx, isCustomBuildDomain, isQuarantinedFallback, runTar } from './pkgx-fallback'
+import { augmentMetadataWithPkgx, isCustomBuildDomain, isQuarantinedFallback, pkgxHasBinary, runTar } from './pkgx-fallback'
 
 describe('pkgx repackaging tar', () => {
   it('returns to the event loop while tar runs', async () => {
@@ -84,5 +84,38 @@ describe('pkgx metadata augmentation cache', () => {
     expect(isQuarantinedFallback(metadata, '2.0.1', 'darwin-x86-64')).toBe(true)
     expect(isQuarantinedFallback(metadata, '2.0.1', 'linux-x86-64')).toBe(false)
     expect(isQuarantinedFallback(metadata, '2.0.2', 'darwin-x86-64')).toBe(false)
+  })
+
+  it('coalesces concurrent HEAD probes and does not negative-cache transient 503 errors', async () => {
+    const domain = `probe-coalesce-${crypto.randomUUID()}.example`
+    const originalFetch = globalThis.fetch
+    let calls = 0
+    try {
+      globalThis.fetch = (async () => {
+        calls++
+        await Bun.sleep(15)
+        // First wave returns transient 503; next wave succeeds with 200.
+        return new Response(null, { status: calls === 1 ? 503 : 200 })
+      }) as unknown as typeof fetch
+
+      const [a, b] = await Promise.all([
+        pkgxHasBinary(domain, '1.0.0', 'darwin-arm64'),
+        pkgxHasBinary(domain, '1.0.0', 'darwin-arm64'),
+      ])
+      expect(a).toBe(false)
+      expect(b).toBe(false)
+      expect(calls).toBe(1)
+
+      // Transient 503 was NOT cached, so the retry hits upstream and succeeds.
+      expect(await pkgxHasBinary(domain, '1.0.0', 'darwin-arm64')).toBe(true)
+      expect(calls).toBe(2)
+
+      // Successful 200 IS cached.
+      expect(await pkgxHasBinary(domain, '1.0.0', 'darwin-arm64')).toBe(true)
+      expect(calls).toBe(2)
+    }
+    finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })
