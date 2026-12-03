@@ -264,6 +264,15 @@ pub const ShellCommands = struct {
         defer self.allocator.free(env_bin);
 
         const env_exists = blk: {
+            // A project with project-local wrappers (`pantry/.bin`) is already
+            // installed even when no shared `~/.local/share/pantry/envs/.../bin`
+            // directory was created.
+            const proj_pantry_bin = std.fmt.allocPrint(self.allocator, "{s}/pantry/.bin", .{project_root}) catch null;
+            defer if (proj_pantry_bin) |p| self.allocator.free(p);
+            if (proj_pantry_bin) |p| {
+                if (io_helper.cwd().access(io_helper.io, p, .{})) |_| break :blk true else |_| {}
+            }
+
             io_helper.cwd().access(io_helper.io, env_bin, .{}) catch break :blk false;
             // The cached env dir (~/.local/share/pantry/envs/…) outlives a
             // `rm -rf pantry` in the project, so also require the project's own

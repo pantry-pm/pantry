@@ -138,31 +138,43 @@ pub const EnvCommands = struct {
         const cutoff = now - (@as(i64, older_than_days) * 86400);
 
         var removed_count: usize = 0;
+        var candidate_count: usize = 0;
         var freed_bytes: u64 = 0;
 
         for (envs) |*env| {
-            if (env.modified < cutoff) {
+            const is_empty = env.size_bytes == 0 and env.packages == 0 and env.binaries == 0;
+            if (env.modified < cutoff or is_empty) {
+                candidate_count += 1;
                 if (dry_run) {
-                    style.print("Would remove: {s} ({s})\n", .{ env.project_name, env.hash });
+                    style.print("Would remove: {s} ({s}){s}\n", .{
+                        env.project_name,
+                        env.hash,
+                        if (is_empty) " [empty]" else "",
+                    });
+                    removed_count += 1;
+                    freed_bytes += env.size_bytes;
+                } else if (!force) {
+                    continue;
                 } else {
-                    if (!force) {
-                        style.print("Remove {s}? (y/N): ", .{env.project_name});
-                        // In production, would read user input
-                        // For now, skip without force
-                        continue;
-                    }
-
                     style.print("Removing: {s}...", .{env.project_name});
                     io_helper.deleteTree(env.path) catch |err| {
                         style.print(" ✗ ({any})\n", .{err});
                         continue;
                     };
                     style.print(" ✓\n", .{});
+                    removed_count += 1;
+                    freed_bytes += env.size_bytes;
                 }
-
-                removed_count += 1;
-                freed_bytes += env.size_bytes;
             }
+        }
+
+        if (!dry_run and !force) {
+            if (candidate_count > 0) {
+                style.print("Found {d} stale/empty environment(s). Re-run with --force to remove them (or --dry-run to preview).\n", .{candidate_count});
+            } else {
+                style.print("No stale or empty environments found.\n", .{});
+            }
+            return;
         }
 
         const freed_str = try formatSize(freed_bytes, self.allocator);

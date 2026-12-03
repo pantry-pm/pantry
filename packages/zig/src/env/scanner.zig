@@ -107,14 +107,10 @@ pub const EnvScanner = struct {
         var dir = io_helper.openDirForIteration(dir_path) catch return 0;
         defer dir.close();
 
+        var path_buf: [std.fs.max_path_bytes]u8 = undefined;
         var iter = dir.iterate();
         while (iter.next() catch null) |entry| {
-            // Build full path for the entry
-            const entry_path = std.fs.path.join(self.allocator, &[_][]const u8{
-                dir_path,
-                entry.name,
-            }) catch continue;
-            defer self.allocator.free(entry_path);
+            const entry_path = std.fmt.bufPrint(&path_buf, "{s}/{s}", .{ dir_path, entry.name }) catch continue;
 
             switch (entry.kind) {
                 .file => {

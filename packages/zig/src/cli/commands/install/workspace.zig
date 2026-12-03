@@ -1815,35 +1815,59 @@ pub fn installWorkspaceCommandWithOptions(
         style.printLockfileSaved();
     }
 
+    // Remove the shared env dir if nothing landed in it (e.g. all packages
+    // installed into project-local pantry/ or node_modules/), preventing empty
+    // `*-workspace` directories from accumulating under ~/.local/share/pantry/envs.
+    const env_dir_empty = isEmptyEnvDir(env_dir);
+    if (env_dir_empty) {
+        io_helper.deleteTree(env_dir) catch {};
+    }
+
     // Update env cache so shell:lookup finds this env on next cd (no binary re-scan needed)
     {
-        const string = lib.string;
-        var env_cache = lib.cache.EnvCache.initWithPersistence(allocator) catch null;
-        if (env_cache) |*ec| {
-            defer ec.deinit();
+        const local_pantry_dir = try std.fmt.allocPrint(allocator, "{s}/pantry", .{workspace_root});
+        defer allocator.free(local_pantry_dir);
+        const local_pantry_bin = try std.fmt.allocPrint(allocator, "{s}/.bin", .{local_pantry_dir});
+        defer allocator.free(local_pantry_bin);
+        const has_local_bin = if (io_helper.accessAbsolute(local_pantry_bin, .{})) |_| true else |_| false;
 
-            const project_hash = string.md5Hash(workspace_root);
-            const dep_mtime: i128 = blk: {
-                const f = io_helper.cwd().openFile(io_helper.io, workspace_file_path, .{}) catch break :blk 0;
-                defer f.close(io_helper.io);
-                const fstat = f.stat(io_helper.io) catch break :blk 0;
-                break :blk @divFloor(fstat.mtime.toNanoseconds(), std.time.ns_per_s);
-            };
+        const cache_env_path: ?[]const u8 = if (!env_dir_empty)
+            env_dir
+        else if (has_local_bin)
+            local_pantry_dir
+        else
+            null;
 
-            const now = @as(i64, @intCast((io_helper.clockGettime()).sec));
-            const entry = allocator.create(lib.cache.env_cache.Entry) catch null;
-            if (entry) |e| {
-                e.* = .{
-                    .hash = project_hash,
-                    .dep_file = allocator.dupe(u8, workspace_file_path) catch "",
-                    .dep_mtime = dep_mtime,
-                    .path = allocator.dupe(u8, env_dir) catch "",
-                    .env_vars = std.StringHashMap([]const u8).init(allocator),
-                    .created_at = now,
-                    .cached_at = now,
-                    .last_validated = now,
-                };
-                ec.put(e) catch {};
+        if (cache_env_path) |resolved_env_path| {
+            const string = lib.string;
+            var env_cache = lib.cache.EnvCache.initWithPersistence(allocator) catch null;
+            if (env_cache) |*ec| {
+                defer ec.deinit();
+
+                const project_hash = string.md5Hash(workspace_root);
+                var dep_mtime: i128 = 0;
+                var dep_size: u64 = 0;
+                if (io_helper.statFile(workspace_file_path)) |fstat| {
+                    dep_mtime = @divFloor(fstat.mtime, std.time.ns_per_s);
+                    dep_size = fstat.size;
+                } else |_| {}
+
+                const now = @as(i64, @intCast((io_helper.clockGettime()).sec));
+                const entry = allocator.create(lib.cache.env_cache.Entry) catch null;
+                if (entry) |e| {
+                    e.* = .{
+                        .hash = project_hash,
+                        .dep_file = allocator.dupe(u8, workspace_file_path) catch "",
+                        .dep_mtime = dep_mtime,
+                        .dep_size = dep_size,
+                        .path = allocator.dupe(u8, resolved_env_path) catch "",
+                        .env_vars = std.StringHashMap([]const u8).init(allocator),
+                        .created_at = now,
+                        .cached_at = now,
+                        .last_validated = now,
+                    };
+                    ec.put(e) catch {};
+                }
             }
         }
     }
@@ -1864,6 +1888,49 @@ pub fn installWorkspaceCommandWithOptions(
     }
 
     return workspaceCommandResult(allocator, failed_count);
+}
+
+/// True when `env_dir` contains no files/symlinks and at most an empty `bin/` directory.
+fn isEmptyEnvDir(env_dir: []const u8) bool {
+    var dir = io_helper.openDirAbsoluteForIteration(env_dir) catch return true;
+    defer dir.close();
+
+    var it = dir.iterate();
+    while (it.next() catch null) |entry| {
+        if (entry.kind == .directory and std.mem.eql(u8, entry.name, "bin")) {
+            var bin_buf: [std.fs.max_path_bytes]u8 = undefined;
+            const bin_path = std.fmt.bufPrint(&bin_buf, "{s}/bin", .{env_dir}) catch return false;
+            var bin_dir = io_helper.openDirAbsoluteForIteration(bin_path) catch return false;
+            defer bin_dir.close();
+            var bin_it = bin_dir.iterate();
+            if (bin_it.next() catch null) |_| return false;
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+test "isEmptyEnvDir distinguishes empty scaffold dirs from populated envs" {
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", allocator);
+    defer allocator.free(root);
+
+    const empty_env = try std.fmt.allocPrint(allocator, "{s}/empty_env", .{root});
+    defer allocator.free(empty_env);
+    const empty_bin = try std.fmt.allocPrint(allocator, "{s}/bin", .{empty_env});
+    defer allocator.free(empty_bin);
+    try io_helper.makePath(empty_bin);
+    try std.testing.expect(isEmptyEnvDir(empty_env));
+
+    const marker = try std.fmt.allocPrint(allocator, "{s}/tool", .{empty_bin});
+    defer allocator.free(marker);
+    const f = try io_helper.createFile(marker, .{ .truncate = true });
+    f.close(io_helper.io);
+    try std.testing.expect(!isEmptyEnvDir(empty_env));
 }
 
 test "findLockfileEntryByName finds resolved entries independent of key spelling" {
