@@ -84,8 +84,7 @@ export class ObjectSnapshot {
       clearTimeout(this.saveTimeout)
       this.saveTimeout = null
     }
-    if (!this.hydrated) return
-    if (this.dirty || this.savePromise)
-      await this.save()
+    this.dirty = true
+    await this.save()
   }
 }

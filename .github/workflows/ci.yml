@@ -457,8 +457,10 @@ jobs:
         uses: ./packages/action
         with:
           install: 'false'
-          version: 0.11.234
-          packages: bun.sh@1.4.2 git-scm.org@2.53.0 openssh.com@10.2.0
+          # Published Pantry binaries through 0.11.231 predate systemd 262's removal
+          # of runlevel/telinit; pin systemd.io@257.13.0 until a newer CLI release ships.
+          version: 0.11.231
+          packages: bun.sh@1.4.2 git-scm.org@2.53.0 systemd.io@257.13.0 openssh.com@10.2.0
       - name: Exercise executable wrappers and native compression libraries
         run: |
           test "$(git --version)" = 'git version 2.53.0'
