@@ -87,4 +87,5 @@ test {
     _ = @import("cli/commands/deprecate.zig");
     _ = @import("registry/deprecation.zig");
     _ = @import("registry/scopes.zig");
+    _ = @import("migrate/launchpad.zig");
 }

@@ -3384,9 +3384,9 @@ fn upgradeAction(ctx: *cli.BaseCommand.ParseContext) !void {
     }
 }
 
-fn warnIfInvokedAsLaunchpad() void {
-    const exe = io_helper.argsAlloc(std.heap.page_allocator) catch return;
-    defer std.heap.page_allocator.free(exe);
+fn warnIfInvokedAsLaunchpad(allocator: std.mem.Allocator) void {
+    const exe = io_helper.argsAlloc(allocator) catch return;
+    defer io_helper.argsFree(allocator, exe);
     if (exe.len == 0) return;
     const base = std.fs.path.basename(exe[0]);
     if (!std.mem.eql(u8, base, "launchpad") and !std.mem.endsWith(u8, base, "/launchpad")) return;
@@ -3552,7 +3552,7 @@ pub fn main() !void {
 
     maybeFastPathShellDispatch(allocator);
 
-    warnIfInvokedAsLaunchpad();
+    warnIfInvokedAsLaunchpad(allocator);
     lib.migrate.launchpad.maybeMigrate(allocator);
 
     // Create root command

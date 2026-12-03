@@ -13,13 +13,52 @@ const Paths = @import("../core/platform.zig").Paths;
 const legacy_data_suffix = "/.local/share/launchpad";
 const legacy_cache_suffix = "/.cache/launchpad";
 const legacy_config_suffix = "/.config/launchpad";
+const migrated_sentinel_suffix = "/.pantry/.migrated-from-launchpad";
 
-/// Best-effort migration; never fails the calling command.
+/// Best-effort one-time migration; never fails the calling command.
+/// After verifying there are no legacy launchpad directories/entries left,
+/// writes a small sentinel file so subsequent CLI invocations only pay a
+/// single `access()` syscall with zero heap allocations.
 pub fn maybeMigrate(allocator: std.mem.Allocator) void {
-    migrateDataTree(allocator) catch {};
-    migrateCacheTree(allocator) catch {};
-    migrateConfigTree(allocator) catch {};
-    rewriteShellEnvCache(allocator) catch {};
+    const home = Paths.home(allocator) catch return;
+    defer allocator.free(home);
+
+    var sentinel_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const sentinel_path = std.fmt.bufPrint(&sentinel_buf, "{s}{s}", .{ home, migrated_sentinel_suffix }) catch null;
+    if (sentinel_path) |sp| {
+        if (io_helper.accessAbsolute(sp, .{})) |_| {
+            return;
+        } else |_| {}
+    }
+
+    migrateDataTree(allocator, home) catch {};
+    migrateCacheTree(allocator, home) catch {};
+    migrateConfigTree(allocator, home) catch {};
+    rewriteShellEnvCache(allocator, home) catch {};
+
+    // Record completion once no legacy directories remain.
+    if (sentinel_path) |sp| {
+        var data_buf: [std.fs.max_path_bytes]u8 = undefined;
+        var cache_buf: [std.fs.max_path_bytes]u8 = undefined;
+        var config_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const legacy_data = std.fmt.bufPrint(&data_buf, "{s}{s}", .{ home, legacy_data_suffix }) catch return;
+        const legacy_cache = std.fmt.bufPrint(&cache_buf, "{s}{s}", .{ home, legacy_cache_suffix }) catch return;
+        const legacy_config = std.fmt.bufPrint(&config_buf, "{s}{s}", .{ home, legacy_config_suffix }) catch return;
+
+        const has_legacy =
+            (if (io_helper.accessAbsolute(legacy_data, .{})) |_| true else |_| false) or
+            (if (io_helper.accessAbsolute(legacy_cache, .{})) |_| true else |_| false) or
+            (if (io_helper.accessAbsolute(legacy_config, .{})) |_| true else |_| false);
+        if (!has_legacy) {
+            var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
+            if (std.fmt.bufPrint(&dir_buf, "{s}/.pantry", .{home})) |pantry_dir| {
+                io_helper.makePath(pantry_dir) catch {};
+                if (io_helper.createFile(sp, .{ .truncate = true })) |f| {
+                    f.close(io_helper.io);
+                } else |_| {}
+            } else |_| {}
+        }
+    }
 }
 
 /// True when `~/.local/share/launchpad` still exists.
@@ -58,21 +97,9 @@ pub fn legacyDataPath(allocator: std.mem.Allocator) ![]const u8 {
     return std.fmt.allocPrint(allocator, "{s}{s}", .{ home, legacy_data_suffix });
 }
 
-fn legacyCachePath(allocator: std.mem.Allocator) ![]const u8 {
-    const home = try Paths.home(allocator);
-    defer allocator.free(home);
-    return std.fmt.allocPrint(allocator, "{s}{s}", .{ home, legacy_cache_suffix });
-}
-
-fn legacyConfigPath(allocator: std.mem.Allocator) ![]const u8 {
-    const home = try Paths.home(allocator);
-    defer allocator.free(home);
-    return std.fmt.allocPrint(allocator, "{s}{s}", .{ home, legacy_config_suffix });
-}
-
-fn migrateDataTree(allocator: std.mem.Allocator) !void {
-    const legacy = try legacyDataPath(allocator);
-    defer allocator.free(legacy);
+fn migrateDataTree(allocator: std.mem.Allocator, home: []const u8) !void {
+    var legacy_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const legacy = try std.fmt.bufPrint(&legacy_buf, "{s}{s}", .{ home, legacy_data_suffix });
 
     io_helper.accessAbsolute(legacy, .{}) catch return;
 
@@ -94,9 +121,9 @@ fn migrateDataTree(allocator: std.mem.Allocator) !void {
     }
 }
 
-fn migrateCacheTree(allocator: std.mem.Allocator) !void {
-    const legacy = try legacyCachePath(allocator);
-    defer allocator.free(legacy);
+fn migrateCacheTree(allocator: std.mem.Allocator, home: []const u8) !void {
+    var legacy_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const legacy = try std.fmt.bufPrint(&legacy_buf, "{s}{s}", .{ home, legacy_cache_suffix });
 
     io_helper.accessAbsolute(legacy, .{}) catch return;
 
@@ -112,9 +139,9 @@ fn migrateCacheTree(allocator: std.mem.Allocator) !void {
     }
 }
 
-fn migrateConfigTree(allocator: std.mem.Allocator) !void {
-    const legacy = try legacyConfigPath(allocator);
-    defer allocator.free(legacy);
+fn migrateConfigTree(allocator: std.mem.Allocator, home: []const u8) !void {
+    var legacy_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const legacy = try std.fmt.bufPrint(&legacy_buf, "{s}{s}", .{ home, legacy_config_suffix });
 
     io_helper.accessAbsolute(legacy, .{}) catch return;
 
@@ -133,25 +160,25 @@ fn migrateConfigTree(allocator: std.mem.Allocator) !void {
 fn mergeSubdir(legacy_root: []const u8, pantry_root: []const u8, sub: []const u8) !void {
     if (sub.len == 0) return;
 
-    const legacy_sub = try std.fs.path.join(std.heap.page_allocator, &[_][]const u8{ legacy_root, sub });
-    defer std.heap.page_allocator.free(legacy_sub);
+    var legacy_sub_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const legacy_sub = try std.fmt.bufPrint(&legacy_sub_buf, "{s}/{s}", .{ legacy_root, sub });
 
     io_helper.accessAbsolute(legacy_sub, .{}) catch return;
 
-    const pantry_sub = try std.fs.path.join(std.heap.page_allocator, &[_][]const u8{ pantry_root, sub });
-    defer std.heap.page_allocator.free(pantry_sub);
+    var pantry_sub_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const pantry_sub = try std.fmt.bufPrint(&pantry_sub_buf, "{s}/{s}", .{ pantry_root, sub });
 
     try io_helper.makePath(pantry_sub);
 
     var dir = io_helper.openDirAbsoluteForIteration(legacy_sub) catch return;
     defer dir.close();
 
+    var src_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var dst_buf: [std.fs.max_path_bytes]u8 = undefined;
     var iter = dir.iterate();
     while (iter.next() catch null) |entry| {
-        const src = try std.fs.path.join(std.heap.page_allocator, &[_][]const u8{ legacy_sub, entry.name });
-        defer std.heap.page_allocator.free(src);
-        const dst = try std.fs.path.join(std.heap.page_allocator, &[_][]const u8{ pantry_sub, entry.name });
-        defer std.heap.page_allocator.free(dst);
+        const src = std.fmt.bufPrint(&src_buf, "{s}/{s}", .{ legacy_sub, entry.name }) catch continue;
+        const dst = std.fmt.bufPrint(&dst_buf, "{s}/{s}", .{ pantry_sub, entry.name }) catch continue;
 
         io_helper.accessAbsolute(dst, .{}) catch {
             try io_helper.rename(src, dst);
@@ -169,40 +196,56 @@ fn removeTreeIfEmpty(path: []const u8) !void {
     io_helper.deleteTree(path) catch {};
 }
 
-/// Rewrite launchpad paths in ~/.pantry/cache/shell-env.cache.
-fn rewriteShellEnvCache(allocator: std.mem.Allocator) !void {
-    const home = try Paths.home(allocator);
-    defer allocator.free(home);
+/// Rewrite launchpad paths inside shell-env.cache contents.
+/// Returns `null` when no lines contain `/launchpad/`.
+fn rewriteShellEnvCacheContents(allocator: std.mem.Allocator, contents: []const u8) !?[]u8 {
+    if (std.mem.indexOf(u8, contents, "/launchpad/") == null) return null;
 
-    const cache_path = try std.fmt.allocPrint(allocator, "{s}/.pantry/cache/shell-env.cache", .{home});
-    defer allocator.free(cache_path);
-
-    const contents = io_helper.readFileAlloc(allocator, cache_path, 10 * 1024 * 1024) catch return;
-    defer allocator.free(contents);
-
-    if (std.mem.indexOf(u8, contents, "launchpad") == null) return;
-
-    var out = std.ArrayList(u8).initCapacity(allocator, contents.len) catch return;
-    defer out.deinit(allocator);
+    var out = try std.ArrayList(u8).initCapacity(allocator, contents.len);
+    errdefer out.deinit(allocator);
 
     var lines = std.mem.splitScalar(u8, contents, '\n');
     while (lines.next()) |line| {
         if (line.len == 0) continue;
         if (std.mem.indexOf(u8, line, "/launchpad/") != null) {
-            var replaced = try std.mem.replaceOwned(u8, allocator, "/.local/share/launchpad/", "/.local/share/pantry/", line);
-            defer allocator.free(replaced);
-            replaced = try std.mem.replaceOwned(u8, allocator, "/launchpad/", "/pantry/", replaced);
-            defer allocator.free(replaced);
-            try out.appendSlice(allocator, replaced);
+            const step1 = try std.mem.replaceOwned(u8, allocator, line, "/.local/share/launchpad/", "/.local/share/pantry/");
+            defer allocator.free(step1);
+            const step2 = try std.mem.replaceOwned(u8, allocator, step1, "/launchpad/", "/pantry/");
+            defer allocator.free(step2);
+            try out.appendSlice(allocator, step2);
         } else {
             try out.appendSlice(allocator, line);
         }
         try out.append(allocator, '\n');
     }
 
-    const file = io_helper.createFile(cache_path, .{ .truncate = true }) catch return;
-    defer file.close(io_helper.io);
-    io_helper.writeAllToFile(file, out.items) catch {};
+    return try out.toOwnedSlice(allocator);
+}
+
+/// Rewrite launchpad paths in ~/.pantry/cache/shell-env.cache.
+fn rewriteShellEnvCache(allocator: std.mem.Allocator, home: []const u8) !void {
+    var cache_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const cache_path = try std.fmt.bufPrint(&cache_buf, "{s}/.pantry/cache/shell-env.cache", .{home});
+
+    const contents = io_helper.readFileAlloc(allocator, cache_path, 10 * 1024 * 1024) catch return;
+    defer allocator.free(contents);
+
+    const rewritten = (try rewriteShellEnvCacheContents(allocator, contents)) orelse return;
+    defer allocator.free(rewritten);
+
+    var tmp_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const tmp_path = std.fmt.bufPrint(&tmp_buf, "{s}.migrate.tmp", .{cache_path}) catch return;
+    {
+        const file = io_helper.createFile(tmp_path, .{ .truncate = true }) catch return;
+        defer file.close(io_helper.io);
+        io_helper.writeAllToFile(file, rewritten) catch {
+            io_helper.deleteFile(tmp_path) catch {};
+            return;
+        };
+    }
+    io_helper.rename(tmp_path, cache_path) catch {
+        io_helper.deleteFile(tmp_path) catch {};
+    };
 }
 
 fn pathsEqual(a: []const u8, b: []const u8) bool {
@@ -215,4 +258,27 @@ fn pathsEqual(a: []const u8, b: []const u8) bool {
 
 test "pathsEqual handles identical strings" {
     try std.testing.expect(pathsEqual("/tmp", "/tmp"));
+}
+
+test "rewriteShellEnvCacheContents rewrites legacy launchpad paths without leaking" {
+    const allocator = std.testing.allocator;
+    const input =
+        \\/Users/dev/app|/Users/dev/.local/share/launchpad/envs/app_123|/Users/dev/app|1700000000
+        \\/Users/dev/other|/Users/dev/launchpad/envs/other|/Users/dev/other|1700000001
+        \\/Users/dev/clean|/Users/dev/.local/share/pantry/envs/clean|/Users/dev/clean|1700000002
+        \\
+    ;
+    const rewritten = (try rewriteShellEnvCacheContents(allocator, input)) orelse return error.TestUnexpectedResult;
+    defer allocator.free(rewritten);
+
+    const expected =
+        \\/Users/dev/app|/Users/dev/.local/share/pantry/envs/app_123|/Users/dev/app|1700000000
+        \\/Users/dev/other|/Users/dev/pantry/envs/other|/Users/dev/other|1700000001
+        \\/Users/dev/clean|/Users/dev/.local/share/pantry/envs/clean|/Users/dev/clean|1700000002
+        \\
+    ;
+    try std.testing.expectEqualStrings(expected, rewritten);
+
+    const unchanged = try rewriteShellEnvCacheContents(allocator, expected);
+    try std.testing.expect(unchanged == null);
 }
