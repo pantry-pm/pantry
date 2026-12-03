@@ -111,11 +111,12 @@ pub fn bootstrapCommand(allocator: std.mem.Allocator, options: BootstrapOptions)
 
         const detected_shell = shell.Shell.detect();
         if (detected_shell != .unknown) {
-            shell.install(allocator) catch |err| {
+            if (shell.install(allocator)) |_| {
+                style.print("     ✓ Shell integration installed for {s}\n", .{detected_shell.name()});
+                steps_completed += 1;
+            } else |err| {
                 style.print("     ⚠ Shell integration failed: {}\n", .{err});
-            };
-            style.print("     ✓ Shell integration installed for {s}\n", .{detected_shell.name()});
-            steps_completed += 1;
+            }
         } else {
             style.print("     ⚠ Could not detect shell type\n", .{});
         }
@@ -242,13 +243,18 @@ fn configurePath(allocator: std.mem.Allocator, install_path: []const u8, verbose
         return try allocator.dupe(u8, "PATH already configured");
     }
 
-    // Add PATH configuration
+    // Add PATH configuration using each shell's native syntax
     const path_line = switch (detected_shell) {
-        .fish => try std.fmt.allocPrint(allocator, "\n# pantry PATH\nset -gx PATH {s}/bin $PATH\n", .{install_path}),
+        .fish => try std.fmt.allocPrint(allocator, "\n# pantry PATH\nset -gx PATH \"{s}/bin\" $PATH\n", .{install_path}),
+        .nushell => try std.fmt.allocPrint(allocator, "\n# pantry PATH\n$env.PATH = ($env.PATH | prepend \"{s}/bin\")\n", .{install_path}),
+        .powershell => try std.fmt.allocPrint(allocator, "\n# pantry PATH\n$env:PATH = \"{s}/bin\" + [IO.Path]::PathSeparator + $env:PATH\n", .{install_path}),
         else => try std.fmt.allocPrint(allocator, "\n# pantry PATH\nexport PATH=\"{s}/bin:$PATH\"\n", .{install_path}),
     };
     defer allocator.free(path_line);
 
+    if (std.fs.path.dirname(rc_file)) |parent| {
+        io_helper.makePath(parent) catch {};
+    }
     // Append to rc file using blocking std.fs API
     try io_helper.appendToFile(rc_file, path_line);
 

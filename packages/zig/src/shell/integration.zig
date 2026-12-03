@@ -376,7 +376,7 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
         \\chpwd() {
         \\    __cp_rc=$?
         \\    __cp_pwd="$PWD/"
-        \\    __cp_rest="${__cp_pwd#$__PANTRY_PROJECT_SLASH}"
+        \\    __cp_rest="${__cp_pwd#"$__PANTRY_PROJECT_SLASH"}"
         \\    [ "$__cp_rest" != "$__cp_pwd" ] && return $__cp_rc
         \\    # The remembered non-project directory only short-circuits when
         \\    # nothing is active. Checking it first meant stepping out of a
@@ -487,9 +487,9 @@ fn generateFishHook(allocator: std.mem.Allocator) ![]const u8 {
         \\end
         \\
         \\function pantry_pwd --on-variable PWD
-        \\  # Fast path: still inside active project
+        \\  # Fast path: still inside active project (escape regex chars so [1], *, ? match literally)
         \\  if set -q PANTRY_CURRENT_PROJECT
-        \\    if test "$PWD" = "$PANTRY_CURRENT_PROJECT"; or string match -q -- "$PANTRY_CURRENT_PROJECT/*" "$PWD"
+        \\    if test "$PWD" = "$PANTRY_CURRENT_PROJECT"; or string match -q -r -- '^'(string escape --style=regex -- "$PANTRY_CURRENT_PROJECT")'/' "$PWD"
         \\      return
         \\    end
         \\    __pantry_deactivate

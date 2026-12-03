@@ -378,12 +378,14 @@ pub const ServiceManager = struct {
 
                 var it = service.env_vars.iterator();
                 while (it.next()) |entry| {
-                    const env_line = try std.fmt.allocPrint(self.allocator, "        <key>{s}</key>\n        <string>{s}</string>\n", .{
-                        entry.key_ptr.*,
-                        entry.value_ptr.*,
-                    });
-                    defer self.allocator.free(env_line);
-                    try io_helper.writeAllToFile(file, env_line);
+                    var env_buf = std.ArrayList(u8).empty;
+                    defer env_buf.deinit(self.allocator);
+                    try env_buf.appendSlice(self.allocator, "        <key>");
+                    try writeXmlEscaped(&env_buf, self.allocator, entry.key_ptr.*);
+                    try env_buf.appendSlice(self.allocator, "</key>\n        <string>");
+                    try writeXmlEscaped(&env_buf, self.allocator, entry.value_ptr.*);
+                    try env_buf.appendSlice(self.allocator, "</string>\n");
+                    try io_helper.writeAllToFile(file, env_buf.items);
                 }
 
                 try io_helper.writeAllToFile(file, "    </dict>\n");
@@ -417,10 +419,15 @@ pub const ServiceManager = struct {
         );
         defer self.allocator.free(unit_path);
 
-        // Check if file already exists
-        io_helper.access(unit_path, .{}) catch {
-            // File doesn't exist, create it
-            const file = try io_helper.createFile(unit_path, .{});
+        // Always regenerate the systemd unit atomically (matching launchd) so
+        // port, binary-path, and env-var updates take effect on restart.
+        var random: [8]u8 = undefined;
+        io_helper.randomBytes(&random);
+        const tmp_unit = try std.fmt.allocPrint(self.allocator, "{s}.tmp.{x}", .{ unit_path, std.mem.readInt(u64, &random, .little) });
+        defer self.allocator.free(tmp_unit);
+        errdefer io_helper.deleteFile(tmp_unit) catch {};
+        {
+            const file = try io_helper.createFile(tmp_unit, .{ .exclusive = true });
             defer io_helper.closeFile(file);
 
             try io_helper.writeAllToFile(file, "[Unit]\n");
@@ -513,7 +520,8 @@ pub const ServiceManager = struct {
             const install_line = try std.fmt.allocPrint(self.allocator, "\n[Install]\nWantedBy={s}\n", .{wanted_by});
             defer self.allocator.free(install_line);
             try io_helper.writeAllToFile(file, install_line);
-        };
+        }
+        try io_helper.rename(tmp_unit, unit_path);
     }
 
     /// Write an `Environment="LD_LIBRARY_PATH=…"` line covering every installed
@@ -534,7 +542,17 @@ pub const ServiceManager = struct {
         var search_from: usize = 0;
         while (std.mem.indexOfPos(u8, start_command, search_from, marker)) |idx| {
             search_from = idx + marker.len;
-            const root = start_command[0 .. idx + marker.len - 1]; // up to & incl. "/pantry"
+            // Scan backwards from `/pantry/` to the start of the path token so
+            // wrapped commands like `/bin/sh -c '... /opt/pantry/...'` resolve
+            // `/opt/pantry` rather than slicing from index 0.
+            var token_start = idx;
+            while (token_start > 0) {
+                const ch = start_command[token_start - 1];
+                if (ch == ' ' or ch == '\t' or ch == '\'' or ch == '"' or ch == '=' or ch == ':' or ch == ';' or ch == '\n') break;
+                token_start -= 1;
+            }
+            const root = start_command[token_start .. idx + marker.len - 1]; // up to & incl. "/pantry"
+            if (root.len == 0) continue;
             libs.clearRetainingCapacity();
             self.scanLibDirs(root, 0, &libs);
             if (libs.items.len > 0) break;

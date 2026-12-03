@@ -201,10 +201,13 @@ pub const Registry = struct {
         }
         try buf.appendSlice(self.allocator, "  ]\n}\n");
 
-        const tmp = try std.fmt.allocPrint(self.allocator, "{s}.tmp", .{path});
+        var random: [8]u8 = undefined;
+        io_helper.randomBytes(&random);
+        const tmp = try std.fmt.allocPrint(self.allocator, "{s}.tmp.{x}", .{ path, std.mem.readInt(u64, &random, .little) });
         defer self.allocator.free(tmp);
+        errdefer io_helper.deleteFile(tmp) catch {};
         {
-            const file = try io_helper.createFileAbsolute(tmp, .{});
+            const file = try io_helper.createFileAbsolute(tmp, .{ .exclusive = true });
             defer io_helper.closeFile(file);
             try io_helper.writeAllToFile(file, buf.items);
         }
@@ -370,6 +373,26 @@ pub fn installedPort(allocator: std.mem.Allocator, project: []const u8, service:
 /// Falls back to the default if the registry cannot be written — a machine
 /// with an unwritable home should still be able to start a service, and a
 /// default port is exactly the behaviour that preceded this function.
+const PortLock = struct {
+    file: ?io_helper.File = null,
+
+    fn acquire(allocator: std.mem.Allocator) PortLock {
+        const reg_path = registryPath(allocator) orelse return .{};
+        defer allocator.free(reg_path);
+        const lock_path = std.fmt.allocPrint(allocator, "{s}.lock", .{reg_path}) catch return .{};
+        defer allocator.free(lock_path);
+        const f = io_helper.createFileAbsolute(lock_path, .{ .truncate = false, .lock = .exclusive }) catch return .{};
+        return .{ .file = f };
+    }
+
+    fn release(self: *PortLock) void {
+        if (self.file) |f| {
+            io_helper.closeFile(f);
+            self.file = null;
+        }
+    }
+};
+
 pub fn resolve(
     allocator: std.mem.Allocator,
     project: []const u8,
@@ -377,6 +400,9 @@ pub fn resolve(
     service: []const u8,
     default_port: u16,
 ) u16 {
+    var lock = PortLock.acquire(allocator);
+    defer lock.release();
+
     var reg = Registry.load(allocator);
     defer reg.deinit();
 
@@ -421,6 +447,9 @@ pub fn reserve(
     service: []const u8,
     port: u16,
 ) void {
+    var lock = PortLock.acquire(allocator);
+    defer lock.release();
+
     var reg = Registry.load(allocator);
     defer reg.deinit();
     reg.put(project, service, port, project_root) catch return;
@@ -429,6 +458,9 @@ pub fn reserve(
 
 /// Drop one service's assignment. Returns whether one was released.
 pub fn releaseOne(allocator: std.mem.Allocator, project: []const u8, service: []const u8) bool {
+    var lock = PortLock.acquire(allocator);
+    defer lock.release();
+
     var reg = Registry.load(allocator);
     defer reg.deinit();
     const released = reg.releaseService(project, service);
@@ -438,6 +470,9 @@ pub fn releaseOne(allocator: std.mem.Allocator, project: []const u8, service: []
 
 /// Drop a project's assignments. Returns how many were released.
 pub fn release(allocator: std.mem.Allocator, project: []const u8) usize {
+    var lock = PortLock.acquire(allocator);
+    defer lock.release();
+
     var reg = Registry.load(allocator);
     defer reg.deinit();
     const removed = reg.releaseProject(project);

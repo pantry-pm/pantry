@@ -1994,6 +1994,17 @@ pub fn snapshotCommand(allocator: std.mem.Allocator, args: []const []const u8) !
         manager.start(canonical_name) catch {};
     }
 
+    const tar_ok = switch (tar_result.term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+    if (!tar_ok) {
+        io_helper.deleteFile(snapshot_file) catch {};
+        const detail = if (tar_result.stderr.len > 0) tar_result.stderr[0..@min(tar_result.stderr.len, 300)] else "tar exited with error";
+        const msg = try std.fmt.allocPrint(allocator, "Failed to create snapshot: {s}", .{detail});
+        return .{ .exit_code = 1, .message = msg };
+    }
+
     const msg = try std.fmt.allocPrint(allocator, "Snapshot created: {s}", .{snapshot_file});
     return .{ .exit_code = 0, .message = msg };
 }
@@ -2030,6 +2041,10 @@ pub fn restoreCommand(allocator: std.mem.Allocator, args: []const []const u8) !C
     var snapshot_path_owned = false;
 
     if (snapshot_name) |name| {
+        // Reject path traversal or directory separators in snapshot names
+        if (name.len == 0 or std.mem.indexOfAny(u8, name, "/\\\x00") != null or std.mem.indexOf(u8, name, "..") != null) {
+            return CommandResult.err(allocator, "Error: Invalid snapshot name");
+        }
         // User specified a snapshot name
         if (std.mem.endsWith(u8, name, ".tar.gz")) {
             snapshot_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ snapshot_dir, name });
@@ -2091,23 +2106,46 @@ pub fn restoreCommand(allocator: std.mem.Allocator, args: []const []const u8) !C
     manager.stop(canonical_name) catch {};
     io_helper.nanosleep(0, 500 * std.time.ns_per_ms);
 
-    // Clear data directory
-    style.print("Clearing data directory...\n", .{});
-    _ = io_helper.childRun(allocator, &[_][]const u8{
-        "rm", "-rf", data_dir,
-    }) catch {};
-    io_helper.makePath(data_dir) catch {};
+    // Extract into a staging directory BEFORE touching the live data directory
+    // so a corrupt/failed tar never wipes the existing database.
+    var random: [8]u8 = undefined;
+    io_helper.randomBytes(&random);
+    const staging_dir = try std.fmt.allocPrint(allocator, "{s}.restore-{x}", .{ data_dir, std.mem.readInt(u64, &random, .little) });
+    defer allocator.free(staging_dir);
+    defer io_helper.deleteTree(staging_dir) catch {};
+    try io_helper.makePath(staging_dir);
 
-    // Extract snapshot
     style.print("Restoring from snapshot...\n", .{});
     const tar_result = io_helper.childRun(allocator, &[_][]const u8{
-        "tar", "xzf", snapshot_path, "-C", data_dir,
+        "tar", "xzf", snapshot_path, "-C", staging_dir,
     }) catch |err| {
         const msg = try std.fmt.allocPrint(allocator, "Failed to restore snapshot: {s}", .{@errorName(err)});
         return .{ .exit_code = 1, .message = msg };
     };
     defer allocator.free(tar_result.stdout);
     defer allocator.free(tar_result.stderr);
+
+    const tar_ok = switch (tar_result.term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+    if (!tar_ok) {
+        const detail = if (tar_result.stderr.len > 0) tar_result.stderr[0..@min(tar_result.stderr.len, 300)] else "tar exited with error";
+        const msg = try std.fmt.allocPrint(allocator, "Failed to extract snapshot (existing data preserved): {s}", .{detail});
+        return .{ .exit_code = 1, .message = msg };
+    }
+
+    // Swap staged restore into place
+    io_helper.deleteTree(data_dir) catch |err| {
+        if (err != error.FileNotFound) {
+            const msg = try std.fmt.allocPrint(allocator, "Failed to clear data directory: {s}", .{@errorName(err)});
+            return .{ .exit_code = 1, .message = msg };
+        }
+    };
+    io_helper.rename(staging_dir, data_dir) catch |err| {
+        const msg = try std.fmt.allocPrint(allocator, "Failed to move restored data into place: {s}", .{@errorName(err)});
+        return .{ .exit_code = 1, .message = msg };
+    };
 
     // Restart service
     style.print("Starting {s}...\n", .{service_name});
