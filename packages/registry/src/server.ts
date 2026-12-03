@@ -3,6 +3,44 @@ import packageLogos from '../../../catalog/logos.json'
 import desktopCatalog from '../../../catalog/desktop.json'
 const DESKTOP_APPS = desktopCatalog.apps
 const DESKTOP_FONTS = desktopCatalog.fonts
+
+function weakEtag(body: string | Uint8Array): string {
+  const hash = new Bun.CryptoHasher('sha256').update(body).digest('hex').slice(0, 16)
+  return `W/"${hash}"`
+}
+
+function strongEtag(body: ArrayBuffer | Uint8Array | string): string {
+  const hash = new Bun.CryptoHasher('sha256').update(body).digest('hex').slice(0, 32)
+  return `"${hash}"`
+}
+
+/** RFC 9110 weak comparison for `If-None-Match` (handles `*` and comma-separated lists). */
+function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
+  if (!ifNoneMatch) return false
+  const trimmed = ifNoneMatch.trim()
+  if (trimmed === '*') return true
+  const stripWeak = (tag: string) => tag.startsWith('W/') ? tag.slice(2) : tag
+  const target = stripWeak(etag)
+  for (const part of trimmed.split(',')) {
+    if (stripWeak(part.trim()) === target) return true
+  }
+  return false
+}
+
+function safeDecodeUriComponent(value: string): string | null {
+  try {
+    return decodeURIComponent(value)
+  }
+  catch {
+    return null
+  }
+}
+
+const CATALOG_JSON = JSON.stringify(packageCatalog)
+const CATALOG_ETAG = weakEtag(CATALOG_JSON)
+const CATALOG_BYTE_LENGTH = String(Buffer.byteLength(CATALOG_JSON))
+const _desktopCatalogCache = new BoundedAsyncCache<string, { body: string, etag: string, byteLength: string }>(64, 5 * 60_000)
+import { timingSafeEqual } from 'node:crypto'
 import { resolve, dirname, relative } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -1111,79 +1149,119 @@ export function createHandler(
         if (publisherSite) return publisherSite
       }
 
-      if (path === '/catalog' && req.method === 'GET') {
-        return Response.json(packageCatalog, { headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=3600' } })
+      if (path === '/catalog' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const headers = {
+          ...corsHeaders,
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+          'ETag': CATALOG_ETAG,
+          'Content-Length': CATALOG_BYTE_LENGTH,
+        }
+        if (etagMatches(req.headers.get('if-none-match'), CATALOG_ETAG)) {
+          return new Response(null, { status: 304, headers })
+        }
+        return new Response(req.method === 'HEAD' ? null : CATALOG_JSON, { headers })
       }
 
       // Desktop apps listing — returns all desktop apps with live version info from S3
-      if (path === '/desktop-apps' && req.method === 'GET') {
-        const category = url.searchParams.get('category') || ''
-        const results = await Promise.allSettled(
-          DESKTOP_APPS
-            .filter(app => !category || app.category.toLowerCase() === category.toLowerCase())
-            .map(async (app) => {
-              try {
-                const meta = await fetchPackageMetadata(app.domain, binaryStorage)
-                return {
-                  ...app,
-                  logo: (packageLogos as Record<string, unknown>)[app.domain] ?? null,
-                  version: meta?.latestVersion || null,
-                  platforms: meta?.latestVersion
-                    ? Object.keys(meta.versions?.[meta.latestVersion]?.platforms || {})
-                    : [],
-                  installed: false,
+      if (path === '/desktop-apps' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const category = (url.searchParams.get('category') || '').trim().toLowerCase()
+        const loadApps = async () => {
+          const results = await Promise.allSettled(
+            DESKTOP_APPS
+              .filter(app => !category || app.category.toLowerCase() === category)
+              .map(async (app) => {
+                try {
+                  const meta = await fetchPackageMetadata(app.domain, binaryStorage)
+                  return {
+                    ...app,
+                    logo: (packageLogos as Record<string, unknown>)[app.domain] ?? null,
+                    version: meta?.latestVersion || null,
+                    platforms: meta?.latestVersion
+                      ? Object.keys(meta.versions?.[meta.latestVersion]?.platforms || {})
+                      : [],
+                    installed: false,
+                  }
                 }
-              }
-              catch {
-                return { ...app, version: null, platforms: [], installed: false }
-              }
-            }),
-        )
-        const apps = results.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
-        const categories = [...new Set(DESKTOP_APPS.map(a => a.category))].sort()
-        return Response.json({
-          apps,
-          categories,
-          total: apps.length,
-          totalAvailable: DESKTOP_APPS.length,
-        }, {
-          headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=300' },
-        })
+                catch {
+                  return { ...app, version: null, platforms: [], installed: false }
+                }
+              }),
+          )
+          const apps = results.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
+          const categories = [...new Set(DESKTOP_APPS.map(a => a.category))].sort()
+          const body = JSON.stringify({
+            apps,
+            categories,
+            total: apps.length,
+            totalAvailable: DESKTOP_APPS.length,
+          })
+          return { body, etag: weakEtag(body), byteLength: String(Buffer.byteLength(body)) }
+        }
+        const payload = binaryStorage
+          ? await loadApps()
+          : await _desktopCatalogCache.getOrCreate(`apps:${category}`, loadApps)
+        const headers = {
+          ...corsHeaders,
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+          'ETag': payload.etag,
+          'Content-Length': payload.byteLength,
+        }
+        if (etagMatches(req.headers.get('if-none-match'), payload.etag)) {
+          return new Response(null, { status: 304, headers })
+        }
+        return new Response(req.method === 'HEAD' ? null : payload.body, { headers })
       }
 
-      if (path === '/fonts' && req.method === 'GET') {
-        const category = url.searchParams.get('category') || ''
-        const results = await Promise.allSettled(
-          DESKTOP_FONTS
-            .filter(font => !category || font.category.toLowerCase() === category.toLowerCase())
-            .map(async (font) => {
-              try {
-                const meta = await fetchPackageMetadata(font.domain, binaryStorage)
-                return {
-                  ...font,
-                  logo: (packageLogos as Record<string, unknown>)[font.domain] ?? null,
-                  version: meta?.latestVersion || null,
-                  platforms: meta?.latestVersion
-                    ? Object.keys(meta.versions?.[meta.latestVersion]?.platforms || {})
-                    : [],
-                  installed: false,
+      if (path === '/fonts' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const category = (url.searchParams.get('category') || '').trim().toLowerCase()
+        const loadFonts = async () => {
+          const results = await Promise.allSettled(
+            DESKTOP_FONTS
+              .filter(font => !category || font.category.toLowerCase() === category)
+              .map(async (font) => {
+                try {
+                  const meta = await fetchPackageMetadata(font.domain, binaryStorage)
+                  return {
+                    ...font,
+                    logo: (packageLogos as Record<string, unknown>)[font.domain] ?? null,
+                    version: meta?.latestVersion || null,
+                    platforms: meta?.latestVersion
+                      ? Object.keys(meta.versions?.[meta.latestVersion]?.platforms || {})
+                      : [],
+                    installed: false,
+                  }
                 }
-              }
-              catch {
-                return { ...font, version: null, platforms: [], installed: false }
-              }
-            }),
-        )
-        const fonts = results.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
-        const categories = [...new Set(DESKTOP_FONTS.map(f => f.category))].sort()
-        return Response.json({
-          fonts,
-          categories,
-          total: fonts.length,
-          totalAvailable: DESKTOP_FONTS.length,
-        }, {
-          headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=300' },
-        })
+                catch {
+                  return { ...font, version: null, platforms: [], installed: false }
+                }
+              }),
+          )
+          const fonts = results.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
+          const categories = [...new Set(DESKTOP_FONTS.map(f => f.category))].sort()
+          const body = JSON.stringify({
+            fonts,
+            categories,
+            total: fonts.length,
+            totalAvailable: DESKTOP_FONTS.length,
+          })
+          return { body, etag: weakEtag(body), byteLength: String(Buffer.byteLength(body)) }
+        }
+        const payload = binaryStorage
+          ? await loadFonts()
+          : await _desktopCatalogCache.getOrCreate(`fonts:${category}`, loadFonts)
+        const headers = {
+          ...corsHeaders,
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'public, max-age=300',
+          'ETag': payload.etag,
+          'Content-Length': payload.byteLength,
+        }
+        if (etagMatches(req.headers.get('if-none-match'), payload.etag)) {
+          return new Response(null, { status: 304, headers })
+        }
+        return new Response(req.method === 'HEAD' ? null : payload.body, { headers })
       }
 
       // Search — serve HTML for browsers, JSON for API clients / instant search
@@ -1490,10 +1568,10 @@ export function createHandler(
         return handleNpmResolveGet(path, corsHeaders)
       }
 
-      // GET /npm/{name}: the npm registry protocol over Pantry-published
+      // GET/HEAD /npm/{name}: the npm registry protocol over Pantry-published
       // packages, so `bun install` / `npm install` can use Pantry as a scope's
       // registry (npm-packument.ts). After /npm/resolve/, which has a slash.
-      const npmPath = req.method === 'GET' ? npmRegistryPath(path) : null
+      const npmPath = (req.method === 'GET' || req.method === 'HEAD') ? npmRegistryPath(path) : null
       if (npmPath) {
         return handleNpmPackument(req, registry, npmPath, baseUrl, corsHeaders)
       }
@@ -1538,9 +1616,9 @@ export function createHandler(
       // could take a route's next segment for the name's second half.
       const packageMatch = path.match(/^\/packages\/((?:@|%40)[^/]*%2[fF][^/]+|@[^/]+\/[^/]+|[^/]+)(?:\/(.+))?$/)
       if (packageMatch) {
-        const packageName = decodeURIComponent(packageMatch[1])
-        // Reject package names with path traversal or control characters
-        if (packageName.includes('..') || /[\x00-\x1f]/.test(packageName)) {
+        const packageName = safeDecodeUriComponent(packageMatch[1])
+        // Reject malformed escapes, path traversal, or control characters
+        if (!packageName || packageName.includes('..') || /[\x00-\x1f]/.test(packageName)) {
           return Response.json({ error: 'Invalid package name' }, { status: 400, headers: corsHeaders })
         }
         const rest = packageMatch[2]
@@ -1574,8 +1652,8 @@ export function createHandler(
         const cacheHeaders = (shared: Record<string, string>): Record<string, string> =>
           exposure === 'private' ? { ...corsHeaders, ...PRIVATE_CACHE_HEADERS } : { ...corsHeaders, ...shared }
 
-        // GET /packages/{name}/versions
-        if (rest === 'versions' && req.method === 'GET') {
+        // GET/HEAD /packages/{name}/versions
+        if (rest === 'versions' && (req.method === 'GET' || req.method === 'HEAD')) {
           const denied = await storefrontDenial()
           if (denied) return denied
           let versions = hidden ? [] : await registry.listVersions(packageName)
@@ -1585,20 +1663,17 @@ export function createHandler(
           // Weak ETag over the version list: a publish changes the list and
           // thus the hash; clients/CDNs can revalidate cheaply with If-None-Match.
           const bodyJson = JSON.stringify({ versions })
-          const etagBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bodyJson))
-          const etag = `W/"${Array.from(new Uint8Array(etagBuf)).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('')}"`
-          if (req.headers.get('if-none-match') === etag) {
-            return new Response(null, { status: 304, headers: { ...cacheHeaders({ 'Cache-Control': 'public, max-age=60, must-revalidate' }), ETag: etag } })
+          const etag = weakEtag(bodyJson)
+          const headers = {
+            ...cacheHeaders({ 'Cache-Control': 'public, max-age=60, must-revalidate' }),
+            'Content-Type': 'application/json; charset=utf-8',
+            'ETag': etag,
+            'Content-Length': String(Buffer.byteLength(bodyJson)),
           }
-          return new Response(bodyJson, {
-            headers: {
-              // Short TTL + revalidate so a publish is visible within the minute
-              // rather than blocked for the previous 5-minute cache window.
-              ...cacheHeaders({ 'Cache-Control': 'public, max-age=60, must-revalidate' }),
-              'Content-Type': 'application/json; charset=utf-8',
-              'ETag': etag,
-            },
-          })
+          if (etagMatches(req.headers.get('if-none-match'), etag)) {
+            return new Response(null, { status: 304, headers })
+          }
+          return new Response(req.method === 'HEAD' ? null : bodyJson, { headers })
         }
 
         // GET /packages/{name}/paywall — price, and whether the caller owns it
@@ -1760,8 +1835,9 @@ export function createHandler(
           return htmlResponse(html)
         }
 
-        // GET /packages/{name}/{version}/tarball
-        if (rest?.endsWith('/tarball') && req.method === 'GET') {
+        // GET/HEAD /packages/{name}/{version}/tarball
+        if (rest?.endsWith('/tarball') && (req.method === 'GET' || req.method === 'HEAD')) {
+          const bodyless = req.method === 'HEAD'
           const version = rest.replace('/tarball', '')
           // Whitelist version format — previously we only blocked control chars
           // which still left shell metacharacters (`;`, `$()`, backticks) as a
@@ -1786,7 +1862,7 @@ export function createHandler(
             }, corsHeaders)
           }
 
-          const tarball = await registry.downloadTarball(packageName, version)
+          const tarball = await registry.downloadTarball(packageName, version, { recordDownload: !bodyless })
 
           if (!tarball) {
             return Response.json(
@@ -1795,27 +1871,27 @@ export function createHandler(
             )
           }
 
-          // Track download
-          await analyticsStorage.trackDownload({
-            packageName,
-            version,
-            timestamp: new Date().toISOString(),
-            userAgent: req.headers.get('user-agent') || undefined,
-          })
+          // Track download on GET (not HEAD probes)
+          if (!bodyless) {
+            await analyticsStorage.trackDownload({
+              packageName,
+              version,
+              timestamp: new Date().toISOString(),
+              userAgent: req.headers.get('user-agent') || undefined,
+            })
+          }
 
           // Compute ETag from the tarball bytes so clients and CDNs can
           // short-circuit re-downloads via `If-None-Match`. The tarball is
           // immutable for a given (name, version) so a content hash is stable.
-          const etagHash = await crypto.subtle.digest('SHA-256', tarball)
-          const etag = `"${Array.from(new Uint8Array(etagHash)).slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('')}"`
-          const ifNoneMatch = req.headers.get('if-none-match')
+          const etag = strongEtag(tarball)
           // Immutable because (name, version) tarballs never change — but a
           // private one must never land in a shared cache.
           const tarballCache = cacheHeaders({ 'Cache-Control': 'public, max-age=31536000, immutable' })
-          if (ifNoneMatch === etag) {
+          if (etagMatches(req.headers.get('if-none-match'), etag)) {
             return new Response(null, { status: 304, headers: { ...tarballCache, ETag: etag } })
           }
-          return new Response(tarball, {
+          return new Response(bodyless ? null : tarball, {
             headers: {
               ...tarballCache,
               'Content-Type': 'application/gzip',
@@ -1826,8 +1902,8 @@ export function createHandler(
           })
         }
 
-        // GET /packages/{name}/{version}
-        if (rest && !rest.includes('/') && req.method === 'GET') {
+        // GET/HEAD /packages/{name}/{version}
+        if (rest && !rest.includes('/') && (req.method === 'GET' || req.method === 'HEAD')) {
           const deniedVersion = await storefrontDenial()
           if (deniedVersion) return deniedVersion
           const metadata = hidden ? null : await registry.getPackage(packageName, rest)
@@ -1850,11 +1926,22 @@ export function createHandler(
               { status: 404, headers: corsHeaders },
             )
           }
-          return Response.json(metadata, { headers: cacheHeaders({}) })
+          const bodyJson = JSON.stringify(metadata)
+          const etag = weakEtag(bodyJson)
+          const headers = {
+            ...cacheHeaders({ 'Cache-Control': 'public, max-age=300, must-revalidate' }),
+            'Content-Type': 'application/json; charset=utf-8',
+            'ETag': etag,
+            'Content-Length': String(Buffer.byteLength(bodyJson)),
+          }
+          if (etagMatches(req.headers.get('if-none-match'), etag)) {
+            return new Response(null, { status: 304, headers })
+          }
+          return new Response(req.method === 'HEAD' ? null : bodyJson, { headers })
         }
 
-        // GET /packages/{name}
-        if (!rest && req.method === 'GET') {
+        // GET/HEAD /packages/{name}
+        if (!rest && (req.method === 'GET' || req.method === 'HEAD')) {
           const deniedMetadata = await storefrontDenial()
           if (deniedMetadata) return deniedMetadata
           const metadata = hidden ? null : await registry.getPackage(packageName)
@@ -1864,7 +1951,18 @@ export function createHandler(
               { status: 404, headers: corsHeaders },
             )
           }
-          return Response.json(metadata, { headers: cacheHeaders({}) })
+          const bodyJson = JSON.stringify(metadata)
+          const etag = weakEtag(bodyJson)
+          const headers = {
+            ...cacheHeaders({ 'Cache-Control': 'public, max-age=60, must-revalidate' }),
+            'Content-Type': 'application/json; charset=utf-8',
+            'ETag': etag,
+            'Content-Length': String(Buffer.byteLength(bodyJson)),
+          }
+          if (etagMatches(req.headers.get('if-none-match'), etag)) {
+            return new Response(null, { status: 304, headers })
+          }
+          return new Response(req.method === 'HEAD' ? null : bodyJson, { headers })
         }
       }
 
@@ -1880,7 +1978,8 @@ export function createHandler(
       // Package detail page
       const sitePkgMatch = path.match(/^\/package\/(.+)$/)
       if (sitePkgMatch) {
-        const name = decodeURIComponent(sitePkgMatch[1])
+        const name = safeDecodeUriComponent(sitePkgMatch[1])
+        if (!name) return renderPackageNotFound(sitePkgMatch[1])
         // Checked before the shared page cache: a private package's page is
         // rendered per request for those who may see it and never cached, and
         // everyone else gets the not-found page.
@@ -2688,12 +2787,21 @@ async function handleNpmPackument(
     const body = version === undefined ? merged : packumentVersionOrTag(merged, version)
     if (!body)
       return Response.json({ error: 'Version not found' }, { status: 404, headers: corsHeaders })
-    return Response.json(body, {
-      headers: exposure === 'private'
+    const bodyJson = JSON.stringify(body)
+    const etag = weakEtag(bodyJson)
+    const headers = {
+      ...(exposure === 'private'
         ? { ...corsHeaders, ...PRIVATE_CACHE_HEADERS }
         // A minute, revalidated: a release is installable within the minute.
-        : { ...corsHeaders, 'Cache-Control': 'public, max-age=60, must-revalidate' },
-    })
+        : { ...corsHeaders, 'Cache-Control': 'public, max-age=60, must-revalidate' }),
+      'Content-Type': 'application/json; charset=utf-8',
+      'ETag': etag,
+      'Content-Length': String(Buffer.byteLength(bodyJson)),
+    }
+    if (etagMatches(req.headers.get('if-none-match'), etag)) {
+      return new Response(null, { status: 304, headers })
+    }
+    return new Response(req.method === 'HEAD' ? null : bodyJson, { headers })
   }
 
   if (!registry.npmFallbackEnabled)
@@ -5180,28 +5288,28 @@ async function handlePublisherSite(
 // npm bulk dependency resolution
 // ---------------------------------------------------------------------------
 
-/** Cache of npm registry metadata (package name -> abbreviated metadata) */
+/** Cache of npm registry metadata (package name -> abbreviated metadata), coalescing concurrent fetches. */
 const NPM_METADATA_TTL = 30 * 60 * 1000 // 30 minutes — npm packages change infrequently
-const npmMetadataCache = new BoundedTtlCache<string, any>(500, NPM_METADATA_TTL)
+const npmMetadataCache = new BoundedAsyncCache<string, any>(500, NPM_METADATA_TTL)
 
 /** Cache of full resolution results (input hash -> resolved tree) */
 const NPM_RESOLUTION_TTL = 15 * 60 * 1000 // 15 minutes
 const npmResolutionCache = new BoundedTtlCache<string, any>(200, NPM_RESOLUTION_TTL)
 
 async function fetchNpmMetadata(name: string): Promise<any> {
-  const cached = npmMetadataCache.get(name)
-  if (cached !== undefined) return cached
-  // Scoped packages: @scope/name -> @scope%2fname in URL
-  const encodedName = name.startsWith('@') ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name)
-  const res = await fetch(`https://registry.npmjs.org/${encodedName}`, {
-    headers: { 'Accept': 'application/vnd.npm.install-v1+json' },
+  return npmMetadataCache.getOrCreate(name, async () => {
+    // Scoped packages: @scope/name -> @scope%2fname in URL
+    const encodedName = name.startsWith('@') ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name)
+    const res = await fetch(`https://registry.npmjs.org/${encodedName}`, {
+      headers: { Accept: 'application/vnd.npm.install-v1+json' },
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!res.ok) {
+      await res.body?.cancel()
+      throw new Error(`npm registry returned ${res.status} for ${name}`)
+    }
+    return res.json()
   })
-  if (!res.ok) {
-    throw new Error(`npm registry returned ${res.status} for ${name}`)
-  }
-  const data = await res.json()
-  npmMetadataCache.set(name, data)
-  return data
 }
 
 /**
@@ -5975,20 +6083,21 @@ export async function flushEgressLedger(): Promise<void> {
     return
   await _egressSnapshotStore.flush()
 }
-const _binaryAttestationCache = new BoundedTtlCache<string, string | false>(50_000, 5 * 60_000)
+const _binaryAttestationCache = new BoundedAsyncCache<string, string | false>(50_000, 5 * 60_000)
 /**
- * Per-domain `binaries/<domain>/metadata.json`, memoized for the download path.
+ * Per-domain `binaries/<domain>/metadata.json`, memoized and coalesced for the
+ * download path.
  *
  * Every tarball AND every checksum request resolved its record by re-reading
  * the whole manifest out of object storage, so a single `pantry install` pulled
- * the same document three times (CLI metadata fetch, tarball, .sha256). These
- * manifests are large — ziglang.org's is >100 KB — and the bucket bills egress
- * per byte, so the repeat reads were a pure multiplier on our storage bill.
+ * the same document three times (CLI metadata fetch, tarball, .sha256). Using
+ * BoundedAsyncCache also coalesces concurrent cold-cache reads across workers
+ * (e.g. parallel CI jobs installing ziglang.org's >100 KB manifest).
  *
  * The TTL is short and every publish path invalidates the domain explicitly, so
  * a freshly published version is still visible immediately.
  */
-const _binaryMetadataCache = new BoundedTtlCache<string, any>(2_000, 60_000)
+const _binaryMetadataCache = new BoundedAsyncCache<string, any>(2_000, 60_000)
 
 /** Drop the cached manifest for a domain — call after any write to it. */
 export function invalidateBinaryMetadata(domain: string): void {
@@ -6037,17 +6146,11 @@ export function presignBinaryDownload(
   }
 }
 
-/** Read `binaries/<domain>/metadata.json`, serving from the memo when allowed. */
+/** Read `binaries/<domain>/metadata.json`, serving from the coalesced memo when allowed. */
 export async function loadBinaryMetadata(store: BinaryStorage, domain: string, cacheable: boolean): Promise<any> {
-  if (cacheable) {
-    const hit = _binaryMetadataCache.get(domain)
-    if (hit !== undefined)
-      return hit
-  }
-  const metadata = JSON.parse((await store.getObject(`binaries/${domain}/metadata.json`)).toString('utf8'))
-  if (cacheable)
-    _binaryMetadataCache.set(domain, metadata)
-  return metadata
+  const load = async () => JSON.parse((await store.getObject(`binaries/${domain}/metadata.json`)).toString('utf8'))
+  if (!cacheable) return load()
+  return _binaryMetadataCache.getOrCreate(domain, load)
 }
 
 function binaryAttestationRequired(): boolean {
@@ -6063,31 +6166,29 @@ async function hasCleanBinaryAttestation(
   tarballKey: string,
   expectedSha256: string,
 ): Promise<boolean> {
-  const cached = _binaryAttestationCache.get(tarballKey)
-  if (cached !== undefined) return cached === expectedSha256
-  let content: Buffer
-  try {
-    content = await client.getObjectBuffer(bucket, binaryAttestationKey(tarballKey))
-  }
-  catch (error) {
-    // A failed storage request is not evidence that an artifact is unscanned.
-    // Leave it uncached so the next request can recover as soon as storage does.
-    if (!isS3ObjectNotFound(error)) throw error
-    _binaryAttestationCache.set(tarballKey, false)
+  const artifactSha256 = await _binaryAttestationCache.getOrCreate(tarballKey, async () => {
+    let content: Buffer
+    try {
+      content = await client.getObjectBuffer(bucket, binaryAttestationKey(tarballKey))
+    }
+    catch (error) {
+      // A failed storage request is not evidence that an artifact is unscanned.
+      // Reject so BoundedAsyncCache does not cache it and the next request recovers.
+      if (!isS3ObjectNotFound(error)) throw error
+      return false
+    }
+    try {
+      const parsed = JSON.parse(content.toString('utf8')) as { scan?: { verdict?: unknown, artifactSha256?: unknown } }
+      if (
+        parsed.scan?.verdict === 'clean'
+        && typeof parsed.scan.artifactSha256 === 'string'
+        && /^[a-f0-9]{64}$/.test(parsed.scan.artifactSha256)
+      )
+        return parsed.scan.artifactSha256
+    }
+    catch {}
     return false
-  }
-  let artifactSha256: string | false = false
-  try {
-    const parsed = JSON.parse(content.toString('utf8')) as { scan?: { verdict?: unknown, artifactSha256?: unknown } }
-    if (
-      parsed.scan?.verdict === 'clean'
-      && typeof parsed.scan.artifactSha256 === 'string'
-      && /^[a-f0-9]{64}$/.test(parsed.scan.artifactSha256)
-    )
-      artifactSha256 = parsed.scan.artifactSha256
-  }
-  catch {}
-  _binaryAttestationCache.set(tarballKey, artifactSha256)
+  })
   return artifactSha256 === expectedSha256
 }
 
@@ -6469,9 +6570,18 @@ async function handleBinaryProxy(
           )
         : augmented
       const body = JSON.stringify(publicBinaryMetadata(visible as any))
-      return new Response(bodyless ? null : body, {
-        headers: { ...corsHeaders, 'Content-Type': contentType, 'Cache-Control': cacheControl, 'Content-Length': String(Buffer.byteLength(body)) },
-      })
+      const etag = weakEtag(body)
+      const headers = {
+        ...corsHeaders,
+        'Content-Type': contentType,
+        'Cache-Control': cacheControl,
+        'ETag': etag,
+        'Content-Length': String(Buffer.byteLength(body)),
+      }
+      if (etagMatches(req.headers.get('if-none-match'), etag)) {
+        return new Response(null, { status: 304, headers })
+      }
+      return new Response(bodyless ? null : body, { headers })
     }
 
     // Checksum (and metadata in tests): proxy the small file from storage. On a
@@ -6542,13 +6652,14 @@ function getDashboardToken(): string | undefined {
 }
 
 function constantTimeEquals(a: string, b: string): boolean {
-  const crypto = require('node:crypto')
-  const maxLen = Math.max(a.length, b.length)
+  const rawA = Buffer.from(a)
+  const rawB = Buffer.from(b)
+  const maxLen = Math.max(rawA.byteLength, rawB.byteLength, 1)
   const bufA = Buffer.alloc(maxLen)
   const bufB = Buffer.alloc(maxLen)
-  Buffer.from(a).copy(bufA)
-  Buffer.from(b).copy(bufB)
-  return crypto.timingSafeEqual(bufA, bufB) && a.length === b.length
+  rawA.copy(bufA)
+  rawB.copy(bufB)
+  return timingSafeEqual(bufA, bufB) && rawA.byteLength === rawB.byteLength
 }
 
 function getDashboardAuth(req: Request, url?: URL): boolean {
