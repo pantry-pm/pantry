@@ -132,7 +132,8 @@ pub fn originOf(url: []const u8) ?[]const u8 {
     const scheme_end = std.mem.indexOf(u8, url, "://") orelse return null;
     const host_start = scheme_end + 3;
     if (host_start >= url.len) return null;
-    const end = std.mem.indexOfScalarPos(u8, url, host_start, '/') orelse url.len;
+    const end = std.mem.indexOfAnyPos(u8, url, host_start, "/?#") orelse url.len;
+    if (end == host_start) return null;
     return url[0..end];
 }
 
@@ -171,9 +172,9 @@ pub fn decorate(allocator: std.mem.Allocator, url: []const u8) Decoration {
 /// Whether a request to `url` would carry a credential. Lets an error say
 /// "your token was rejected" rather than "set a token" when one was sent.
 pub fn hasCredentialFor(url: []const u8) bool {
-    const allocator = std.heap.page_allocator;
-    const dec = decorate(allocator, url);
-    defer dec.deinit(allocator);
+    var stack_buf: [4096]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&stack_buf);
+    const dec = decorate(fba.allocator(), url);
     return dec.authorization != null;
 }
 
@@ -249,7 +250,13 @@ pub fn secureEnoughForToken(origin: []const u8) bool {
     if (std.ascii.startsWithIgnoreCase(origin, "https://")) return true;
     if (!std.ascii.startsWithIgnoreCase(origin, "http://")) return false;
     const host_port = origin["http://".len..];
-    const host = if (std.mem.lastIndexOfScalar(u8, host_port, ':')) |colon| host_port[0..colon] else host_port;
+    const host = if (host_port.len > 0 and host_port[0] == '[') blk: {
+        const close = std.mem.indexOfScalar(u8, host_port, ']') orelse return false;
+        break :blk host_port[0 .. close + 1];
+    } else if (std.mem.lastIndexOfScalar(u8, host_port, ':')) |colon|
+        host_port[0..colon]
+    else
+        host_port;
     return std.ascii.eqlIgnoreCase(host, "localhost") or std.mem.eql(u8, host, "127.0.0.1") or std.mem.eql(u8, host, "[::1]");
 }
 
@@ -503,7 +510,17 @@ test "tokens only travel over https, or plain http to this machine" {
     try std.testing.expect(secureEnoughForToken("https://registry.example.com"));
     try std.testing.expect(secureEnoughForToken("http://localhost:3000"));
     try std.testing.expect(secureEnoughForToken("http://127.0.0.1:3000"));
+    try std.testing.expect(secureEnoughForToken("http://[::1]"));
+    try std.testing.expect(secureEnoughForToken("http://[::1]:3000"));
     try std.testing.expect(!secureEnoughForToken("http://registry.example.com"));
     try std.testing.expect(!secureEnoughForToken("http://localhost.attacker.test"));
     try std.testing.expect(!secureEnoughForToken("ftp://registry.example.com"));
+}
+
+test "originOf strips path, query, and fragment delimiters" {
+    try std.testing.expectEqualStrings("https://registry.pantry.dev", originOf("https://registry.pantry.dev/packages/x").?);
+    try std.testing.expectEqualStrings("https://registry.pantry.dev", originOf("https://registry.pantry.dev?q=1").?);
+    try std.testing.expectEqualStrings("https://registry.pantry.dev", originOf("https://registry.pantry.dev#frag").?);
+    try std.testing.expect(originOf("https://") == null);
+    try std.testing.expect(originOf("https://?q=1") == null);
 }

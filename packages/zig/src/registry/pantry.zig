@@ -65,6 +65,59 @@ pub const PantryRegistry = struct {
         }
     }
 
+    /// Percent-encode a package name for registry URLs (`@scope/name` -> `@scope%2Fname`).
+    fn encodePackageName(allocator: std.mem.Allocator, package_name: []const u8) ![]u8 {
+        var out = try std.ArrayList(u8).initCapacity(allocator, package_name.len + 4);
+        errdefer out.deinit(allocator);
+        for (package_name, 0..) |ch, idx| {
+            if (ch == '@' and idx == 0) {
+                try out.append(allocator, '@');
+            } else if (std.ascii.isAlphanumeric(ch) or ch == '-' or ch == '_' or ch == '.' or ch == '~') {
+                try out.append(allocator, ch);
+            } else {
+                var hex: [3]u8 = undefined;
+                _ = std.fmt.bufPrint(&hex, "%{X:0>2}", .{ch}) catch unreachable;
+                try out.appendSlice(allocator, &hex);
+            }
+        }
+        return out.toOwnedSlice(allocator);
+    }
+
+    fn encodeQueryComponent(allocator: std.mem.Allocator, value: []const u8) ![]u8 {
+        var out = try std.ArrayList(u8).initCapacity(allocator, value.len + 8);
+        errdefer out.deinit(allocator);
+        for (value) |ch| {
+            if (std.ascii.isAlphanumeric(ch) or ch == '-' or ch == '_' or ch == '.' or ch == '~') {
+                try out.append(allocator, ch);
+            } else {
+                var hex: [3]u8 = undefined;
+                _ = std.fmt.bufPrint(&hex, "%{X:0>2}", .{ch}) catch unreachable;
+                try out.appendSlice(allocator, &hex);
+            }
+        }
+        return out.toOwnedSlice(allocator);
+    }
+
+    fn appendJsonEscaped(out: *std.ArrayList(u8), allocator: std.mem.Allocator, value: []const u8) !void {
+        try out.append(allocator, '"');
+        for (value) |ch| {
+            switch (ch) {
+                '"' => try out.appendSlice(allocator, "\\\""),
+                '\\' => try out.appendSlice(allocator, "\\\\"),
+                '\n' => try out.appendSlice(allocator, "\\n"),
+                '\r' => try out.appendSlice(allocator, "\\r"),
+                '\t' => try out.appendSlice(allocator, "\\t"),
+                0x00...0x08, 0x0b, 0x0c, 0x0e...0x1f => {
+                    var esc: [6]u8 = undefined;
+                    _ = std.fmt.bufPrint(&esc, "\\u{x:0>4}", .{ch}) catch unreachable;
+                    try out.appendSlice(allocator, &esc);
+                },
+                else => try out.append(allocator, ch),
+            }
+        }
+        try out.append(allocator, '"');
+    }
+
     /// Fetch from Pantry registry
     fn fetchFromPantry(
         self: *PantryRegistry,
@@ -72,10 +125,13 @@ pub const PantryRegistry = struct {
         package_name: []const u8,
         version: ?[]const u8,
     ) !core.PackageMetadata {
-        const url = if (version) |v|
-            try std.fmt.allocPrint(allocator, "{s}/packages/{s}/{s}", .{ self.config.url, package_name, v })
-        else
-            try std.fmt.allocPrint(allocator, "{s}/packages/{s}", .{ self.config.url, package_name });
+        const encoded_name = try encodePackageName(allocator, package_name);
+        defer allocator.free(encoded_name);
+        const url = if (version) |v| blk: {
+            const encoded_ver = try encodeQueryComponent(allocator, v);
+            defer allocator.free(encoded_ver);
+            break :blk try std.fmt.allocPrint(allocator, "{s}/packages/{s}/{s}", .{ self.config.url, encoded_name, encoded_ver });
+        } else try std.fmt.allocPrint(allocator, "{s}/packages/{s}", .{ self.config.url, encoded_name });
         defer allocator.free(url);
 
         const response_body = try self.makeRequest(allocator, .GET, url, null);
@@ -94,12 +150,20 @@ pub const PantryRegistry = struct {
         package_name: []const u8,
         version: ?[]const u8,
     ) !core.PackageMetadata {
-        const url = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ NPM_URL, package_name });
+        const encoded_name = try encodePackageName(allocator, package_name);
+        defer allocator.free(encoded_name);
+        const url = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ NPM_URL, encoded_name });
         defer allocator.free(url);
 
         const uri = try std.Uri.parse(url);
 
-        var req = try self.http_client.request(.GET, uri, .{});
+        // Request abbreviated install metadata (~10-50x smaller than full npm packuments).
+        const accept_headers = [_]http.Header{
+            .{ .name = "Accept", .value = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8" },
+        };
+        var req = try self.http_client.request(.GET, uri, .{
+            .extra_headers = &accept_headers,
+        });
         defer req.deinit();
 
         try req.sendBodiless();
@@ -157,10 +221,14 @@ pub const PantryRegistry = struct {
         version: []const u8,
         dest_path: []const u8,
     ) !void {
+        const encoded_name = try encodePackageName(allocator, package_name);
+        defer allocator.free(encoded_name);
+        const encoded_ver = try encodeQueryComponent(allocator, version);
+        defer allocator.free(encoded_ver);
         const url = try std.fmt.allocPrint(
             allocator,
             "{s}/packages/{s}/{s}/tarball",
-            .{ self.config.url, package_name, version },
+            .{ self.config.url, encoded_name, encoded_ver },
         );
         defer allocator.free(url);
 
@@ -198,7 +266,7 @@ pub const PantryRegistry = struct {
         defer file.close(io_helper.io);
 
         const body_reader = response.reader(&.{});
-        var buffer: [8192]u8 = undefined;
+        var buffer: [64 * 1024]u8 = undefined;
         while (true) {
             const bytes_read = try body_reader.read(&buffer);
             if (bytes_read == 0) break;
@@ -212,7 +280,9 @@ pub const PantryRegistry = struct {
         allocator: std.mem.Allocator,
         query: []const u8,
     ) ![]core.PackageMetadata {
-        const url = try std.fmt.allocPrint(allocator, "{s}/search?q={s}", .{ self.config.url, query });
+        const encoded_query = try encodeQueryComponent(allocator, query);
+        defer allocator.free(encoded_query);
+        const url = try std.fmt.allocPrint(allocator, "{s}/search?q={s}", .{ self.config.url, encoded_query });
         defer allocator.free(url);
 
         const response_body = try self.makeRequest(allocator, .GET, url, null);
@@ -230,7 +300,9 @@ pub const PantryRegistry = struct {
         allocator: std.mem.Allocator,
         package_name: []const u8,
     ) ![][]const u8 {
-        const url = try std.fmt.allocPrint(allocator, "{s}/packages/{s}/versions", .{ self.config.url, package_name });
+        const encoded_name = try encodePackageName(allocator, package_name);
+        defer allocator.free(encoded_name);
+        const url = try std.fmt.allocPrint(allocator, "{s}/packages/{s}/versions", .{ self.config.url, encoded_name });
         defer allocator.free(url);
 
         const response_body = try self.makeRequest(allocator, .GET, url, null);
@@ -265,21 +337,28 @@ pub const PantryRegistry = struct {
         try body.print(allocator, "Content-Disposition: form-data; name=\"metadata\"\r\n", .{});
         try body.print(allocator, "Content-Type: application/json\r\n\r\n", .{});
 
-        // Serialize metadata to JSON
-        try body.print(allocator, "{{\"name\":\"{s}\",\"version\":\"{s}\"", .{ metadata.name, metadata.version });
+        // Serialize metadata to properly escaped JSON
+        try body.appendSlice(allocator, "{\"name\":");
+        try appendJsonEscaped(&body, allocator, metadata.name);
+        try body.appendSlice(allocator, ",\"version\":");
+        try appendJsonEscaped(&body, allocator, metadata.version);
         if (metadata.description) |desc| {
-            try body.print(allocator, ",\"description\":\"{s}\"", .{desc});
+            try body.appendSlice(allocator, ",\"description\":");
+            try appendJsonEscaped(&body, allocator, desc);
         }
         if (metadata.license) |license| {
-            try body.print(allocator, ",\"license\":\"{s}\"", .{license});
+            try body.appendSlice(allocator, ",\"license\":");
+            try appendJsonEscaped(&body, allocator, license);
         }
         if (metadata.repository) |repo| {
-            try body.print(allocator, ",\"repository\":\"{s}\"", .{repo});
+            try body.appendSlice(allocator, ",\"repository\":");
+            try appendJsonEscaped(&body, allocator, repo);
         }
         if (metadata.homepage) |homepage| {
-            try body.print(allocator, ",\"homepage\":\"{s}\"", .{homepage});
+            try body.appendSlice(allocator, ",\"homepage\":");
+            try appendJsonEscaped(&body, allocator, homepage);
         }
-        try body.print(allocator, "}}\r\n", .{});
+        try body.appendSlice(allocator, "}\r\n");
 
         // Add tarball file field
         try body.print(allocator, "--{s}\r\n", .{boundary});
@@ -684,4 +763,21 @@ fn parsePantryVersions(allocator: std.mem.Allocator, json: std.json.Value) ![][]
     }
 
     return results.toOwnedSlice(allocator);
+}
+
+test "PantryRegistry encodes scoped package names, queries, and JSON strings safely" {
+    const allocator = std.testing.allocator;
+
+    const scoped = try PantryRegistry.encodePackageName(allocator, "@stacksjs/buddy");
+    defer allocator.free(scoped);
+    try std.testing.expectEqualStrings("@stacksjs%2Fbuddy", scoped);
+
+    const query = try PantryRegistry.encodeQueryComponent(allocator, "hello world+zig");
+    defer allocator.free(query);
+    try std.testing.expectEqualStrings("hello%20world%2Bzig", query);
+
+    var json_buf: std.ArrayList(u8) = .empty;
+    defer json_buf.deinit(allocator);
+    try PantryRegistry.appendJsonEscaped(&json_buf, allocator, "line 1\n\"quoted\" \\ slash");
+    try std.testing.expectEqualStrings("\"line 1\\n\\\"quoted\\\" \\\\ slash\"", json_buf.items);
 }
