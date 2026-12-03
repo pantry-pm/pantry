@@ -5260,9 +5260,11 @@ async function handlePublisherSite(
 const NPM_METADATA_TTL = 30 * 60 * 1000 // 30 minutes — npm packages change infrequently
 const npmMetadataCache = new BoundedAsyncCache<string, any>(500, NPM_METADATA_TTL)
 
-/** Cache of full resolution results (input hash -> resolved tree) */
+/** Cache of full resolution results (input SHA-256 -> resolved tree), coalescing concurrent resolves. */
 const NPM_RESOLUTION_TTL = 15 * 60 * 1000 // 15 minutes
-const npmResolutionCache = new BoundedTtlCache<string, any>(200, NPM_RESOLUTION_TTL)
+const npmResolutionCache = new BoundedAsyncCache<string, { resolved: Record<string, ResolvedPackage> }>(200, NPM_RESOLUTION_TTL)
+const NPM_RESOLVE_MAX_INPUT_DEPS = 500
+const NPM_RESOLVE_MAX_RESOLVED_PACKAGES = 5_000
 
 async function fetchNpmMetadata(name: string): Promise<any> {
   return npmMetadataCache.getOrCreate(name, async () => {
@@ -5523,10 +5525,11 @@ interface RegistryDownloadManifestEntry extends RegistryDownloadPackage {
 const REGISTRY_DOWNLOAD_MAX_PACKAGES = 2000
 const REGISTRY_DOWNLOAD_FETCH_CONCURRENCY = 8
 const TAR_BLOCK_SIZE = 512
+const TEXT_ENCODER = new TextEncoder()
 
 function writeTarString(header: Uint8Array, offset: number, length: number, value: string): void {
-  const bytes = new TextEncoder().encode(value)
-  header.set(bytes.slice(0, length), offset)
+  const bytes = TEXT_ENCODER.encode(value)
+  header.set(bytes.subarray(0, length), offset)
 }
 
 function writeTarOctal(header: Uint8Array, offset: number, length: number, value: number): void {
@@ -5628,11 +5631,20 @@ async function fetchRegistryTarballBytes(pkg: RegistryDownloadPackage, internalB
   // one registry -> rpx -> registry recursively exhausts the gateway's
   // connection pool and wedges every Pantry install. Loop back directly to the
   // Bun listener while preserving the public URL in the response manifest.
-  const res = await fetch(internalBulkTarballUrl(pkg.tarball, internalBaseUrl), {
-    headers: { 'Accept': 'application/octet-stream' },
-  })
-  if (!res.ok) return null
-  return new Uint8Array(await res.arrayBuffer())
+  try {
+    const res = await fetch(internalBulkTarballUrl(pkg.tarball, internalBaseUrl), {
+      headers: { Accept: 'application/octet-stream' },
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!res.ok) {
+      await res.body?.cancel()
+      return null
+    }
+    return new Uint8Array(await res.arrayBuffer())
+  }
+  catch {
+    return null
+  }
 }
 
 function normalizeRegistryDownloadPackage(value: unknown): RegistryDownloadPackage | null {
@@ -5689,30 +5701,30 @@ async function handleRegistryDownload(req: Request, corsHeaders: Record<string, 
         const manifest: RegistryDownloadManifestEntry[] = []
 
         try {
-          for (let i = 0; i < packages.length; i += REGISTRY_DOWNLOAD_FETCH_CONCURRENCY) {
-            const batch = packages.slice(i, i + REGISTRY_DOWNLOAD_FETCH_CONCURRENCY)
-            const fetched = await Promise.all(batch.map(async (pkg, batchIndex) => ({
-              pkg,
-              index: i + batchIndex,
-              bytes: await fetchRegistryTarballBytes(pkg, internalBaseUrl),
-            })))
-
-            for (const item of fetched) {
-              if (!item.bytes || item.bytes.byteLength === 0) continue
-              const file = `packages/${item.index}.tgz`
-              appendTarEntry(controller, file, item.bytes)
+          // Bounded worker pool streams each completed tarball immediately into the
+          // tar stream instead of stalling 7 workers behind 1 slow download per batch.
+          let nextIndex = 0
+          const workerCount = Math.min(REGISTRY_DOWNLOAD_FETCH_CONCURRENCY, packages.length)
+          await Promise.all(Array.from({ length: workerCount }, async () => {
+            while (nextIndex < packages.length) {
+              const index = nextIndex++
+              const pkg = packages[index]!
+              const bytes = await fetchRegistryTarballBytes(pkg, internalBaseUrl)
+              if (!bytes || bytes.byteLength === 0) continue
+              const file = `packages/${index}.tgz`
+              appendTarEntry(controller, file, bytes)
               manifest.push({
-                name: item.pkg.name,
-                version: item.pkg.version,
-                tarball: item.pkg.tarball,
-                integrity: item.pkg.integrity || '',
+                name: pkg.name,
+                version: pkg.version,
+                tarball: pkg.tarball,
+                integrity: pkg.integrity || '',
                 file,
-                size: item.bytes.byteLength,
+                size: bytes.byteLength,
               })
             }
-          }
+          }))
 
-          const manifestBytes = new TextEncoder().encode(JSON.stringify({ packages: manifest }))
+          const manifestBytes = TEXT_ENCODER.encode(JSON.stringify({ packages: manifest }))
           appendTarEntry(controller, 'manifest.json', manifestBytes)
           controller.enqueue(new Uint8Array(TAR_BLOCK_SIZE * 2))
           controller.close()
@@ -5793,9 +5805,18 @@ async function resolveNpmDeps(
       }),
     )
 
-    for (const result of results) {
-      if (result.status === 'rejected') continue
+    for (let idx = 0; idx < results.length; idx++) {
+      const result = results[idx]!
+      if (result.status === 'rejected') {
+        visiting.delete(toFetch[idx]![0])
+        continue
+      }
       const { name, constraint, metadata } = result.value
+
+      if (resolved.size >= NPM_RESOLVE_MAX_RESOLVED_PACKAGES) {
+        visiting.delete(name)
+        break
+      }
 
       const allVersions = Object.keys(metadata.versions || {})
       const bestVersion = resolveVersion(constraint, allVersions, metadata['dist-tags'])
@@ -5852,46 +5873,42 @@ async function resolveNpmDeps(
 }
 
 function hashDeps(deps: Record<string, string>): string {
-  const sorted = Object.entries(deps).sort(([a], [b]) => a.localeCompare(b))
-  // Use a simple string hash
-  const str = JSON.stringify(sorted)
-  let hash = 0
-  for (let i = 0; i < str.length; i++) {
-    const chr = str.charCodeAt(i)
-    hash = ((hash << 5) - hash) + chr
-    hash |= 0
-  }
-  return hash.toString(36)
+  const sorted = Object.entries(deps).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+  return new Bun.CryptoHasher('sha256').update(JSON.stringify(sorted)).digest('hex')
+}
+
+async function resolveNpmDepsCached(deps: Record<string, string>): Promise<{ data: { resolved: Record<string, ResolvedPackage> }, hit: boolean }> {
+  const cacheKey = hashDeps(deps)
+  let hit = true
+  const data = await npmResolutionCache.getOrCreate(cacheKey, async () => {
+    hit = false
+    const resolved = await resolveNpmDeps(deps)
+    return { resolved }
+  })
+  return { data, hit }
 }
 
 async function handleNpmResolve(req: Request, corsHeaders: Record<string, string>): Promise<Response> {
   try {
     const body = await req.json() as { dependencies?: Record<string, string> }
     const deps = body?.dependencies
-    if (!deps || typeof deps !== 'object' || Object.keys(deps).length === 0) {
+    const depCount = deps && typeof deps === 'object' ? Object.keys(deps).length : 0
+    if (!deps || typeof deps !== 'object' || depCount === 0) {
       return Response.json(
         { error: 'Missing or empty "dependencies" object in request body' },
         { status: 400, headers: corsHeaders },
       )
     }
-
-    // Check resolution cache
-    const cacheKey = hashDeps(deps)
-    const cached = npmResolutionCache.get(cacheKey)
-    if (cached !== undefined) {
-      return Response.json(cached, {
-        headers: { ...corsHeaders, 'X-Cache': 'HIT' },
-      })
+    if (depCount > NPM_RESOLVE_MAX_INPUT_DEPS) {
+      return Response.json(
+        { error: `Too many dependencies requested; max is ${NPM_RESOLVE_MAX_INPUT_DEPS}` },
+        { status: 413, headers: corsHeaders },
+      )
     }
 
-    const resolved = await resolveNpmDeps(deps)
-    const responseData = { resolved }
-
-    // Cache the result
-    npmResolutionCache.set(cacheKey, responseData)
-
-    return Response.json(responseData, {
-      headers: { ...corsHeaders, 'X-Cache': 'MISS' },
+    const { data, hit } = await resolveNpmDepsCached(deps)
+    return Response.json(data, {
+      headers: { ...corsHeaders, 'X-Cache': hit ? 'HIT' : 'MISS' },
     })
   }
   catch (error) {
@@ -5906,7 +5923,7 @@ async function handleNpmResolve(req: Request, corsHeaders: Record<string, string
 async function handleNpmResolveGet(path: string, corsHeaders: Record<string, string>): Promise<Response> {
   try {
     // /npm/resolve/react@^16,react-dom@^16
-    const specStr = decodeURIComponent(path.replace('/npm/resolve/', ''))
+    const specStr = safeDecodeUriComponent(path.replace('/npm/resolve/', ''))
     if (!specStr) {
       return Response.json(
         { error: 'No package specs provided. Use /npm/resolve/name@constraint,name2@constraint2' },
@@ -5929,18 +5946,18 @@ async function handleNpmResolveGet(path: string, corsHeaders: Record<string, str
           name = trimmed
           constraint = 'latest'
         }
-else {
+        else {
           name = trimmed.slice(0, secondAt)
           constraint = trimmed.slice(secondAt + 1)
         }
       }
-else {
+      else {
         const atIdx = trimmed.indexOf('@')
         if (atIdx === -1) {
           name = trimmed
           constraint = 'latest'
         }
-else {
+        else {
           name = trimmed.slice(0, atIdx)
           constraint = trimmed.slice(atIdx + 1)
         }
@@ -5948,29 +5965,23 @@ else {
       deps[name] = constraint || 'latest'
     }
 
-    if (Object.keys(deps).length === 0) {
+    const depCount = Object.keys(deps).length
+    if (depCount === 0) {
       return Response.json(
         { error: 'No valid package specs found' },
         { status: 400, headers: corsHeaders },
       )
     }
-
-    // Check resolution cache
-    const cacheKey = hashDeps(deps)
-    const cached = npmResolutionCache.get(cacheKey)
-    if (cached !== undefined) {
-      return Response.json(cached, {
-        headers: { ...corsHeaders, 'X-Cache': 'HIT' },
-      })
+    if (depCount > NPM_RESOLVE_MAX_INPUT_DEPS) {
+      return Response.json(
+        { error: `Too many dependencies requested; max is ${NPM_RESOLVE_MAX_INPUT_DEPS}` },
+        { status: 413, headers: corsHeaders },
+      )
     }
 
-    const resolved = await resolveNpmDeps(deps)
-    const responseData = { resolved }
-
-    npmResolutionCache.set(cacheKey, responseData)
-
-    return Response.json(responseData, {
-      headers: { ...corsHeaders, 'X-Cache': 'MISS' },
+    const { data, hit } = await resolveNpmDepsCached(deps)
+    return Response.json(data, {
+      headers: { ...corsHeaders, 'X-Cache': hit ? 'HIT' : 'MISS' },
     })
   }
   catch (error) {
