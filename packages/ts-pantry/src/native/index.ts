@@ -15,5 +15,6 @@ export { deliverReleaseToAppStore, deliverIosTestFlight, parseAppStoreDeliveryId
 export type { AppStorePlatform, AppStoreReleaseOptions, AppStoreReleaseReceipt, IosTestFlightReleaseOptions, IosTestFlightReleaseReceipt } from './release-app-store'
 
 export * from './store-publish'
+export * from './store-browser'
 
 export * from './registry'

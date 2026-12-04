@@ -1777,6 +1777,9 @@ cli
   .option('--output <dir>', 'Output directory (default: .pantry/apple)')
   .option('--p12-password <password>', 'Export newly issued certificates as password-protected P12 files')
   .option('--ignore-local-identities', 'Do not prefer certificates whose private keys are in this machine\'s keychain')
+  .option('--create-app', 'If the App Store Connect app record is missing, create it via ts-web-scraper browser automation')
+  .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint for --create-app')
+  .option('--browser-profile <dir>', 'Persistent browser profile directory for --create-app (default: ~/.pantry/browser-profile)')
   .option('--apply', 'Apply the plan; the default only reports missing resources')
   .action(async (options: {
     platform?: string
@@ -1792,6 +1795,9 @@ cli
     output?: string
     p12Password?: string
     ignoreLocalIdentities?: boolean
+    createApp?: boolean
+    cdpUrl?: string
+    browserProfile?: string
     apply?: boolean
   }) => {
     try {
@@ -1861,6 +1867,24 @@ cli
         )
       }
 
+      if (options.apply && options.createApp && !result.appRecord.exists) {
+        const { createAppStoreConnectApp } = await import('../src/native/store-browser')
+        const createdApp = await createAppStoreConnectApp({
+          name: options.name,
+          bundleId: options.bundleId,
+          platforms: [platform === 'ios' ? 'ios' : 'macos'],
+          cdpUrl: options.cdpUrl,
+          userDataDir: options.browserProfile,
+          apiAuth: {
+            keyId: options.apiKeyId,
+            issuerId: options.apiIssuerId,
+            keyPath: options.apiKeyPath,
+          },
+          onStatus: msg => console.error(`[pantry] ${msg}`),
+        })
+        result.appRecord = { exists: true, id: createdApp.appId }
+      }
+
       const certificates = rawCertificates.map((item) => {
         const certificate = { ...item }
         delete certificate.certificateContent
@@ -1881,6 +1905,112 @@ cli
     }
     catch (error) {
       console.error('App Store provisioning failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
+  .command('app-store:create-app', 'Create an App Store Connect app record via ts-web-scraper browser automation')
+  .option('--bundle-id <id>', 'Registered reverse-DNS bundle identifier')
+  .option('--name <name>', 'App display name in App Store Connect')
+  .option('--sku <sku>', 'Unique SKU (defaults to bundle ID)')
+  .option('--platforms <list>', 'Comma-separated platforms: ios,macos,tvos,visionos (default: ios)')
+  .option('--language <lang>', 'Primary language label (default: English (U.S.))')
+  .option('--user-access <mode>', 'full or limited (default: full)')
+  .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
+  .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
+  .option('--headless', 'Run browser headless (requires already-authenticated profile)')
+  .action(async (options: { bundleId?: string, name?: string, sku?: string, platforms?: string, language?: string, userAccess?: string, cdpUrl?: string, browserProfile?: string, headless?: boolean }) => {
+    try {
+      if (!options.bundleId || !options.name)
+        throw new Error('--bundle-id and --name are required')
+      const { createAppStoreConnectApp } = await import('../src/native/store-browser')
+      const platforms = (options.platforms || 'ios').split(',').map(v => v.trim().toLowerCase()).filter(Boolean) as Array<'ios' | 'macos' | 'tvos' | 'visionos'>
+      const result = await createAppStoreConnectApp({
+        bundleId: options.bundleId,
+        name: options.name,
+        sku: options.sku,
+        platforms,
+        primaryLanguage: options.language,
+        userAccess: options.userAccess === 'limited' ? 'limited' : 'full',
+        cdpUrl: options.cdpUrl,
+        userDataDir: options.browserProfile,
+        headless: Boolean(options.headless),
+        onStatus: msg => console.error(`[pantry] ${msg}`),
+      })
+      console.log(JSON.stringify(result, null, 2))
+      process.exit(0)
+    }
+    catch (error) {
+      console.error('App Store app creation failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
+  .command('google-play:create-app', 'Create a Google Play Console app record via ts-web-scraper browser automation')
+  .option('--name <name>', 'App display name in Google Play Console')
+  .option('--developer-id <id>', 'Google Play developer account ID (auto-detected if omitted)')
+  .option('--language <lang>', 'Default language (default: English (United States))')
+  .option('--app-type <type>', 'app or game (default: app)')
+  .option('--pricing <mode>', 'free or paid (default: free)')
+  .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
+  .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
+  .option('--headless', 'Run browser headless (requires already-authenticated profile)')
+  .action(async (options: { name?: string, developerId?: string, language?: string, appType?: string, pricing?: string, cdpUrl?: string, browserProfile?: string, headless?: boolean }) => {
+    try {
+      if (!options.name) throw new Error('--name is required')
+      const { createGooglePlayApp } = await import('../src/native/store-browser')
+      const result = await createGooglePlayApp({
+        name: options.name,
+        developerId: options.developerId,
+        defaultLanguage: options.language,
+        appType: options.appType === 'game' ? 'game' : 'app',
+        pricing: options.pricing === 'paid' ? 'paid' : 'free',
+        cdpUrl: options.cdpUrl,
+        userDataDir: options.browserProfile,
+        headless: Boolean(options.headless),
+        onStatus: msg => console.error(`[pantry] ${msg}`),
+      })
+      console.log(JSON.stringify(result, null, 2))
+      process.exit(0)
+    }
+    catch (error) {
+      console.error('Google Play app creation failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
+  .command('google-play:setup-service-account', 'Create/download a Google Play Android Publisher service account JSON key and invite it in Play Console')
+  .option('--project-id <id>', 'Google Cloud project ID')
+  .option('--service-account-id <id>', 'Service account ID (default: pantry-play-publisher)')
+  .option('--service-account-name <name>', 'Service account display name (default: Pantry Play Publisher)')
+  .option('--developer-id <id>', 'Google Play Console developer account ID to invite the service account into')
+  .option('--output <path>', 'Destination path for the downloaded JSON key (default: .pantry/google-play-service-account.json)')
+  .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
+  .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
+  .option('--headless', 'Run browser headless (requires already-authenticated profile)')
+  .action(async (options: { projectId?: string, serviceAccountId?: string, serviceAccountName?: string, developerId?: string, output?: string, cdpUrl?: string, browserProfile?: string, headless?: boolean }) => {
+    try {
+      if (!options.projectId) throw new Error('--project-id is required')
+      const { setupGooglePlayServiceAccount } = await import('../src/native/store-browser')
+      const result = await setupGooglePlayServiceAccount({
+        projectId: options.projectId,
+        serviceAccountId: options.serviceAccountId,
+        serviceAccountName: options.serviceAccountName,
+        developerId: options.developerId,
+        outputPath: options.output || '.pantry/google-play-service-account.json',
+        cdpUrl: options.cdpUrl,
+        userDataDir: options.browserProfile,
+        headless: Boolean(options.headless),
+        onStatus: msg => console.error(`[pantry] ${msg}`),
+      })
+      console.log(JSON.stringify(result, null, 2))
+      process.exit(0)
+    }
+    catch (error) {
+      console.error('Google Play service account setup failed:', error instanceof Error ? error.message : error)
       process.exit(1)
     }
   })
