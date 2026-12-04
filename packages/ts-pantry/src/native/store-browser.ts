@@ -23,7 +23,7 @@ export interface StoreBrowserSession {
   waitForDownload: (trigger: () => Promise<void>, options?: { timeout?: number, dir?: string }) => Promise<{ filename: string, path: string, size: number }>
   waitForAuth: (options: { url?: string, isAuthenticated: () => Promise<boolean>, timeout?: number, pollMs?: number, onAuthRequired?: (currentUrl: string) => void | Promise<void>, failFast?: boolean, failFastMessage?: string }) => Promise<void>
   exportStorageState?: (outputPath?: string) => Promise<{ cookies: any[], origins: any[] }>
-  importStorageState?: (stateOrPath: string | Record<string, any>) => Promise<void>
+  importStorageState?: (stateOrPath: any) => Promise<void>
   evaluate: <T>(expression: string) => Promise<T>
   close: () => Promise<void>
 }
@@ -317,14 +317,30 @@ export async function createAppStoreConnectApp(options: CreateAppStoreConnectApp
       await browser.click({ text: accessLabel })
     })
 
-    // Submit
+    // Submit and race redirect against inline ASC validation error (e.g., duplicate app name)
     log(`Submitting New App form for ${options.bundleId}...`)
     await browser.click({ role: 'button', text: 'Create', exact: true })
 
-    const finalUrl = await browser.waitForUrl(/\/apps\/\d+/, { timeout: 30_000 })
+    let finalUrl = ''
+    const submitDeadline = Date.now() + 30_000
+    while (Date.now() < submitDeadline) {
+      const current = await browser.url().catch(() => '')
+      if (/\/apps\/\d+/.test(current)) {
+        finalUrl = current
+        break
+      }
+      const dialogError = await browser.evaluate<string>(`(() => {
+        const alert = document.querySelector('[role="dialog"] [role="alert"], [role="dialog"] .error, dialog [role="alert"]');
+        return alert ? (alert.textContent || '').trim() : '';
+      })()`).catch(() => '')
+      if (dialogError) {
+        throw new Error(`[pantry] App Store Connect rejected New App form: ${dialogError}`)
+      }
+      await new Promise(r => setTimeout(r, 300))
+    }
     const match = finalUrl.match(/\/apps\/(\d+)/)
     if (!match) {
-      throw new Error(`[pantry] Could not parse App Store Connect App ID from URL: ${finalUrl}`)
+      throw new Error(`[pantry] Timed out waiting for App Store Connect to create ${options.bundleId} (still at ${await browser.url().catch(() => 'unknown')})`)
     }
 
     return {
@@ -509,8 +525,8 @@ export interface SetupGooglePlayServiceAccountResult {
 
 const PLAY_RELEASE_PERMISSIONS = [
   'View app information and download bulk reports (read-only)',
-  'Create, edit, and delete draft apps',
-  'Release to production, exclude devices, and use Play App Signing',
+  'delete draft apps',
+  'use Play App Signing',
   'Release apps to testing tracks',
   'Manage testing tracks and edit tester lists',
   'Manage store presence',
@@ -620,14 +636,28 @@ export async function setupGooglePlayServiceAccount(options: SetupGooglePlayServ
       else {
         await browser.click({ role: 'button', text: 'Invite new users' })
         await browser.fill({ label: 'Email address' }, parsed.client_email)
-        if (await browser.isVisible({ role: 'tab', text: 'Account permissions' })) {
+
+        // Real 2026 Play Console flow: expand "Give account-wide permissions" -> "Give access" dialog -> checkboxes -> "Apply"
+        if (await browser.isVisible({ role: 'button', text: 'Show more' })) {
+          await browser.click({ role: 'button', text: 'Show more' }, { timeout: 3000 }).catch(() => {})
+        }
+        if (await browser.isVisible({ role: 'button', text: 'Give access' })) {
+          await browser.click({ role: 'button', text: 'Give access' }, { timeout: 5000 })
+        }
+        else if (await browser.isVisible({ role: 'tab', text: 'Account permissions' })) {
           await browser.click({ role: 'tab', text: 'Account permissions' }, { timeout: 3000 }).catch(() => {})
         }
+
         for (const permission of PLAY_RELEASE_PERMISSIONS) {
           if (await browser.isVisible({ role: 'checkbox', label: permission })) {
             await browser.check({ role: 'checkbox', label: permission }, true, { timeout: 3000 }).catch(() => {})
           }
         }
+
+        if (await browser.isVisible({ role: 'button', text: 'Apply', exact: true })) {
+          await browser.click({ role: 'button', text: 'Apply', exact: true }, { timeout: 5000 })
+        }
+
         await browser.click({ role: 'button', text: 'Invite user' })
         if (await browser.isVisible({ role: 'button', text: 'Send invite' })) {
           await browser.click({ role: 'button', text: 'Send invite' }, { timeout: 5000 }).catch(() => {})

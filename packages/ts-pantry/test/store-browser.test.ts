@@ -216,23 +216,45 @@ beforeAll(() => {
         </body></html>`, { headers: { 'Content-Type': 'text/html' } })
       }
 
-      // Mock Play Console Users & Permissions
+      // Mock Play Console Users & Permissions (matches live 2026 Give access -> dialog -> Apply -> Invite user flow)
       if (url.pathname === '/console/u/0/developers/4662666652129029089/users-and-permissions') {
         return new Response(`<!doctype html><html><body>
           <h1>Users and permissions</h1>
           <button type="button" id="invite-btn">Invite new users</button>
           <div id="invite-form" style="display:none">
             <label for="invite-email">Email address</label><input id="invite-email" type="email" />
-            <label><input type="checkbox" /> Release apps to testing tracks</label>
-            <button type="button" id="submit-invite">Invite user</button>
+            <button type="button" id="show-more">Show more</button>
+            <button type="button" id="give-access" style="display:none" aria-label="Give access to Play apps">Give access</button>
+            <dialog id="perms-dialog" style="display:none">
+              <h2>Give account-wide permissions</h2>
+              <label><input type="checkbox" id="perm-1" /> View app information and download bulk reports (read-only)</label>
+              <label><input type="checkbox" id="perm-2" /> and delete draft apps</label>
+              <label><input type="checkbox" id="perm-3" /> and use Play App Signing</label>
+              <label><input type="checkbox" id="perm-4" /> Release apps to testing tracks</label>
+              <button type="button" id="apply-perms">Apply</button>
+            </dialog>
+            <button type="button" id="submit-invite" disabled>Invite user</button>
           </div>
           <div id="invited-list"></div>
           <script>
             document.getElementById('invite-btn').addEventListener('click', () => {
               document.getElementById('invite-form').style.display = 'block';
             });
+            document.getElementById('show-more').addEventListener('click', () => {
+              document.getElementById('give-access').style.display = 'inline-block';
+            });
+            document.getElementById('give-access').addEventListener('click', () => {
+              document.getElementById('perms-dialog').style.display = 'block';
+            });
+            document.getElementById('apply-perms').addEventListener('click', () => {
+              const allChecked = ['perm-1','perm-2','perm-3','perm-4'].every((id) => document.getElementById(id).checked);
+              document.getElementById('perms-dialog').style.display = 'none';
+              if (allChecked) document.getElementById('submit-invite').disabled = false;
+            });
             document.getElementById('submit-invite').addEventListener('click', () => {
-              document.getElementById('invited-list').textContent = document.getElementById('invite-email').value;
+              if (!document.getElementById('submit-invite').disabled) {
+                document.getElementById('invited-list').textContent = document.getElementById('invite-email').value;
+              }
             });
           </script>
         </body></html>`, { headers: { 'Content-Type': 'text/html' } })

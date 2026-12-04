@@ -1828,7 +1828,7 @@ cli
       const result = platform === 'ios'
         ? await provisionIosApp({
             ...common,
-            certificateCsr: readCsr(options.appCertificateCsr),
+            distributionCertificateCsr: readCsr(options.appCertificateCsr),
           })
         : await provisionMacApp({
             ...common,
