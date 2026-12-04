@@ -280,6 +280,7 @@ export async function deliverIosTestFlight(
     for (const email of options.testers ?? []) {
       const trimmed = email.trim()
       if (!trimmed) continue
+      await client.ensureUserVisibleApp(trimmed, app.id).catch(() => false)
       await client.ensureBetaTester(trimmed, group.id)
       testersAdded.push(trimmed)
     }

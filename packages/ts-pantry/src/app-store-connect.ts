@@ -207,7 +207,7 @@ function base64urlJson(value: unknown): string {
 function resolveAuth(auth: AppStoreConnectAuth): Required<AppStoreConnectAuth> {
   const resolved = {
     keyId: auth.keyId || process.env.APP_STORE_CONNECT_API_KEY_ID || '',
-    issuerId: auth.issuerId || process.env.APP_STORE_CONNECT_API_ISSUER_ID || '',
+    issuerId: auth.issuerId || process.env.APP_STORE_CONNECT_API_ISSUER_ID || process.env.APP_STORE_CONNECT_ISSUER_ID || '',
     keyPath: auth.keyPath || process.env.APP_STORE_CONNECT_API_KEY_PATH || '',
   }
   if (!resolved.keyId)
@@ -487,6 +487,23 @@ export class AppStoreConnectClient {
       }),
     })
     return response.data
+  }
+
+  async ensureUserVisibleApp(email: string, appId: string): Promise<boolean> {
+    const query = new URLSearchParams({
+      'filter[username]': email,
+      'fields[users]': 'username,allAppsVisible',
+      'limit': '5',
+    })
+    const users = await this.request<ApiListResponse<{ username?: string, allAppsVisible?: boolean }>>(`/users?${query}`)
+    const user = users.data.find(u => u.attributes.username?.toLowerCase() === email.toLowerCase())
+    if (!user || user.attributes.allAppsVisible)
+      return false
+    await this.request(`/users/${user.id}/relationships/visibleApps`, {
+      method: 'POST',
+      body: JSON.stringify({ data: [{ type: 'apps', id: appId }] }),
+    })
+    return true
   }
 
   async ensureBetaTester(email: string, betaGroupId: string, options: { firstName?: string, lastName?: string } = {}): Promise<{ tester: AppStoreConnectResource<BetaTesterAttributes>, created: boolean }> {

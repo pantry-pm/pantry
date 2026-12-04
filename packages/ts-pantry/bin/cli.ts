@@ -9,7 +9,7 @@ import {
   exportAppleCertificateP12,
   generateMacCertificateRequests,
 } from '../src/apple-certificates'
-import { localSigningFingerprints, provisionMacApp } from '../src/app-store-connect'
+import { localSigningFingerprints, provisionIosApp, provisionMacApp } from '../src/app-store-connect'
 import { findDependencyFiles, parseDependencyFile, resolveDependencyFile } from '../src/dependency-resolver'
 import {
   cleanStaleOutputFiles,
@@ -1607,39 +1607,93 @@ cli
   })
 
 cli
-  .command('app-store:deliver <pkg>', 'Validate, and unless --validate-only upload, an installer package to App Store Connect')
+  .command('app-store:deliver <pkg>', 'Validate, upload, and optionally distribute a macOS .pkg or iOS .ipa to App Store Connect & TestFlight')
+  .option('--platform <platform>', 'Target platform: macos or ios (auto-detected from .pkg / .ipa)')
   .option('--api-key-id <id>', 'App Store Connect API key ID (or APP_STORE_CONNECT_API_KEY_ID)')
   .option('--api-issuer-id <id>', 'App Store Connect API issuer ID (or APP_STORE_CONNECT_ISSUER_ID)')
   .option('--api-key-path <path>', 'AuthKey .p8 file (or APP_STORE_CONNECT_API_KEY_PATH / APP_STORE_CONNECT_PRIVATE_KEY)')
-  .option('--bundle-id <id>', 'Bundle identifier, recorded in the receipt')
+  .option('--bundle-id <id>', 'Bundle identifier (required for TestFlight distribution)')
   .option('--app-version <version>', 'Marketing version, recorded in the receipt')
-  .option('--build-number <number>', 'Build number, recorded in the receipt')
+  .option('--build-number <number>', 'Build number (required for TestFlight distribution)')
+  .option('--testflight-group <name>', 'Internal TestFlight beta group name (iOS)')
+  .option('--whats-new <text>', 'TestFlight "What to Test" release notes (iOS)')
+  .option('--testers <emails>', 'Comma-separated TestFlight tester emails to ensure/invite (iOS)')
   .option('--validate-only', 'Validate against App Store Connect without uploading')
   .option('--retry-existing', 'Treat an already-uploaded build number as delivered')
-  .action(async (pkg: string, options: { apiKeyId?: string, apiIssuerId?: string, apiKeyPath?: string, bundleId?: string, appVersion?: string, buildNumber?: string, validateOnly?: boolean, retryExisting?: boolean }) => {
+  .action(async (pkg: string, options: { platform?: string, apiKeyId?: string, apiIssuerId?: string, apiKeyPath?: string, bundleId?: string, appVersion?: string, buildNumber?: string, testflightGroup?: string, whatsNew?: string, testers?: string, validateOnly?: boolean, retryExisting?: boolean }) => {
     try {
       const apiKeyId = options.apiKeyId || process.env.APP_STORE_CONNECT_API_KEY_ID || ''
       const issuerId = options.apiIssuerId || process.env.APP_STORE_CONNECT_ISSUER_ID || process.env.APP_STORE_CONNECT_API_ISSUER_ID || ''
       const keyPath = options.apiKeyPath || process.env.APP_STORE_CONNECT_API_KEY_PATH
       const privateKey = keyPath ? fs.readFileSync(path.resolve(keyPath), 'utf8') : (process.env.APP_STORE_CONNECT_PRIVATE_KEY || '')
-      const { deliverReleaseToAppStore } = await import('../src/native/release-app-store')
-      const receipt = await deliverReleaseToAppStore({
-        package: path.resolve(pkg),
-        bundleId: options.bundleId,
-        version: options.appVersion,
-        buildNumber: options.buildNumber,
-        apiKeyId,
-        issuerId,
-        privateKey,
-        validateOnly: Boolean(options.validateOnly),
-        retryExisting: Boolean(options.retryExisting),
-        dryRun: false,
-      })
+      const pkgPath = path.resolve(pkg)
+      const platform = options.platform === 'ios' || options.platform === 'macos'
+        ? options.platform
+        : (pkgPath.endsWith('.ipa') ? 'ios' : 'macos')
+      const { deliverIosTestFlight, deliverReleaseToAppStore } = await import('../src/native/release-app-store')
+      const wantsTestFlight = platform === 'ios' && !options.validateOnly && Boolean(options.testflightGroup || options.whatsNew || options.testers)
+      const receipt = wantsTestFlight
+        ? await deliverIosTestFlight({
+            package: pkgPath,
+            bundleId: options.bundleId || '',
+            version: options.appVersion,
+            buildNumber: String(options.buildNumber || ''),
+            apiKeyId,
+            issuerId,
+            privateKey,
+            validateOnly: false,
+            retryExisting: Boolean(options.retryExisting),
+            betaGroupName: options.testflightGroup,
+            whatsNew: options.whatsNew,
+            testers: options.testers?.split(',').map(v => v.trim()).filter(Boolean),
+            dryRun: false,
+          })
+        : await deliverReleaseToAppStore({
+            package: pkgPath,
+            platform,
+            bundleId: options.bundleId,
+            version: options.appVersion,
+            buildNumber: options.buildNumber,
+            apiKeyId,
+            issuerId,
+            privateKey,
+            validateOnly: Boolean(options.validateOnly),
+            retryExisting: Boolean(options.retryExisting),
+            dryRun: false,
+          })
       console.log(JSON.stringify(receipt, null, 2))
       process.exit(0)
     }
     catch (error) {
       console.error('App Store delivery failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
+  .command('app-store:next-build', 'Print the next monotonic integer build number for an App Store Connect app')
+  .option('--bundle-id <id>', 'Bundle identifier of the App Store Connect app')
+  .option('--api-key-id <id>', 'App Store Connect API key ID (or APP_STORE_CONNECT_API_KEY_ID)')
+  .option('--api-issuer-id <id>', 'App Store Connect API issuer ID (or APP_STORE_CONNECT_ISSUER_ID)')
+  .option('--api-key-path <path>', 'AuthKey .p8 file (or APP_STORE_CONNECT_API_KEY_PATH)')
+  .action(async (options: { bundleId?: string, apiKeyId?: string, apiIssuerId?: string, apiKeyPath?: string }) => {
+    try {
+      if (!options.bundleId) throw new Error('Pass --bundle-id')
+      const { AppStoreConnectClient } = await import('../src/app-store-connect')
+      const { nextBuildNumber } = await import('../src/testflight')
+      const client = new AppStoreConnectClient({
+        keyId: options.apiKeyId,
+        issuerId: options.apiIssuerId || process.env.APP_STORE_CONNECT_ISSUER_ID,
+        keyPath: options.apiKeyPath ? path.resolve(options.apiKeyPath) : undefined,
+      })
+      const app = await client.findApp(options.bundleId)
+      if (!app) throw new Error(`No App Store Connect app has the bundle ID ${options.bundleId}`)
+      const next = await nextBuildNumber(client, app.id)
+      console.log(next)
+      process.exit(0)
+    }
+    catch (error) {
+      console.error('Next build lookup failed:', error instanceof Error ? error.message : error)
       process.exit(1)
     }
   })
@@ -1709,21 +1763,23 @@ cli
   })
 
 cli
-  .command('app-store:provision', 'Plan or reconcile macOS App Store Connect resources')
+  .command('app-store:provision', 'Plan or reconcile macOS or iOS App Store Connect resources')
+  .option('--platform <platform>', 'Target platform: macos or ios (default: macos)')
   .option('--bundle-id <id>', 'Reverse-DNS bundle identifier')
-  .option('--name <name>', 'Mac App Store display name')
+  .option('--name <name>', 'App Store display name')
   .option('--api-key-id <id>', 'App Store Connect API key ID')
   .option('--api-issuer-id <id>', 'App Store Connect API issuer ID')
   .option('--api-key-path <path>', 'App Store Connect AuthKey .p8 file')
   .option('--capabilities <types>', 'Comma-separated Apple capability types')
-  .option('--app-certificate-csr <path>', 'CSR for a missing Mac App Distribution certificate')
-  .option('--installer-certificate-csr <path>', 'CSR for a missing Mac Installer Distribution certificate')
+  .option('--app-certificate-csr <path>', 'CSR for a missing distribution certificate')
+  .option('--installer-certificate-csr <path>', 'CSR for a missing Mac Installer Distribution certificate (macOS only)')
   .option('--profile-name <name>', 'Provisioning profile name')
   .option('--output <dir>', 'Output directory (default: .pantry/apple)')
   .option('--p12-password <password>', 'Export newly issued certificates as password-protected P12 files')
   .option('--ignore-local-identities', 'Do not prefer certificates whose private keys are in this machine\'s keychain')
   .option('--apply', 'Apply the plan; the default only reports missing resources')
   .action(async (options: {
+    platform?: string
     bundleId?: string
     name?: string
     apiKeyId?: string
@@ -1741,31 +1797,46 @@ cli
     try {
       if (!options.bundleId || !options.name)
         throw new Error('--bundle-id and --name are required')
+      const platform = options.platform === 'ios' ? 'ios' : 'macos'
       const readCsr = (file?: string): string | undefined => {
         if (!file) return undefined
         return fs.readFileSync(path.resolve(file), 'utf8')
       }
       const outputDirectory = path.resolve(options.output ?? '.pantry/apple')
       fs.mkdirSync(outputDirectory, { recursive: true })
-      const result = await provisionMacApp({
+      const common = {
         identifier: options.bundleId,
         name: options.name,
         capabilities: options.capabilities?.split(',').map(value => value.trim()).filter(Boolean),
-        appCertificateCsr: readCsr(options.appCertificateCsr),
-        installerCertificateCsr: readCsr(options.installerCertificateCsr),
         profileName: options.profileName,
         keyId: options.apiKeyId,
         issuerId: options.apiIssuerId,
         keyPath: options.apiKeyPath,
         checkOnly: !options.apply,
         signingFingerprints: options.ignoreLocalIdentities ? undefined : localSigningFingerprints(),
-      })
+      }
+      const result = platform === 'ios'
+        ? await provisionIosApp({
+            ...common,
+            certificateCsr: readCsr(options.appCertificateCsr),
+          })
+        : await provisionMacApp({
+            ...common,
+            appCertificateCsr: readCsr(options.appCertificateCsr),
+            installerCertificateCsr: readCsr(options.installerCertificateCsr),
+          })
 
-      for (const certificate of result.certificates) {
+      const rawCertificates = 'certificates' in result
+        ? result.certificates
+        : (result.certificate ? [result.certificate] : [])
+
+      for (const certificate of rawCertificates) {
         if (!certificate.certificateContent) continue
         const fileName = certificate.type === 'MAC_INSTALLER_DISTRIBUTION'
           ? 'mac-installer-distribution'
-          : 'mac-app-distribution'
+          : certificate.type === 'IOS_DISTRIBUTION' || certificate.type === 'DISTRIBUTION'
+            ? 'ios-distribution'
+            : 'mac-app-distribution'
         const certificatePath = path.join(outputDirectory, `${fileName}.cer`)
         fs.writeFileSync(certificatePath, Buffer.from(certificate.certificateContent, 'base64'), { mode: 0o600 })
         const csrPath = certificate.type === 'MAC_INSTALLER_DISTRIBUTION'
@@ -1777,26 +1848,32 @@ cli
             privateKeyPath: path.resolve(csrPath.replace(/\.csr$/i, '.key')),
             outputPath: path.join(outputDirectory, `${fileName}.p12`),
             password: options.p12Password,
-            name: `${options.name} ${certificate.type === 'MAC_INSTALLER_DISTRIBUTION' ? 'Mac Installer Distribution' : 'Mac App Distribution'}`,
+            name: `${options.name} ${fileName}`,
           })
         }
       }
       if (result.profile.profileContent) {
+        const profileFilename = platform === 'ios' ? 'ios-app-store.mobileprovision' : 'mac-app-store.provisionprofile'
         fs.writeFileSync(
-          path.join(outputDirectory, 'mac-app-store.provisionprofile'),
+          path.join(outputDirectory, profileFilename),
           Buffer.from(result.profile.profileContent, 'base64'),
           { mode: 0o600 },
         )
       }
 
-      const certificates = result.certificates.map((item) => {
+      const certificates = rawCertificates.map((item) => {
         const certificate = { ...item }
         delete certificate.certificateContent
         return certificate
       })
       const profile = { ...result.profile }
       delete profile.profileContent
-      const report = { ...result, certificates, profile }
+      const report = { ...result, platform, certificates, profile }
+      if ('certificate' in report && report.certificate) {
+        const singleCert = { ...report.certificate }
+        delete singleCert.certificateContent
+        report.certificate = singleCert
+      }
       const reportPath = path.join(outputDirectory, 'provisioning-plan.json')
       fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 })
       console.log(JSON.stringify({ reportPath, ...report }, null, 2))
@@ -1804,6 +1881,60 @@ cli
     }
     catch (error) {
       console.error('App Store provisioning failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
+  .command('google-play:check', 'Verify Google Play service account authentication and app access without publishing')
+  .option('--package-name <name>', 'Android applicationId / package name')
+  .option('--service-account <pathOrJson>', 'Service account JSON file path or raw JSON (or GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)')
+  .action(async (options: { packageName?: string, serviceAccount?: string }) => {
+    try {
+      if (!options.packageName) throw new Error('--package-name is required')
+      const raw = options.serviceAccount || process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || ''
+      const serviceAccount = raw && fs.existsSync(raw) ? fs.readFileSync(path.resolve(raw), 'utf8') : raw
+      const { verifyGooglePlayAccess } = await import('../src/native/google-play')
+      const result = await verifyGooglePlayAccess({ packageName: options.packageName, serviceAccount })
+      console.log(JSON.stringify(result, null, 2))
+      process.exit(result.appAccessible ? 0 : 1)
+    }
+    catch (error) {
+      console.error('Google Play check failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
+  .command('google-play:deliver <aab>', 'Validate and deliver a signed Android App Bundle (.aab) to Google Play')
+  .option('--package-name <name>', 'Android applicationId / package name')
+  .option('--track <track>', 'Google Play track (default: internal)')
+  .option('--status <status>', 'Release status: draft, completed, or inProgress (default: completed)')
+  .option('--user-fraction <fraction>', 'Staged rollout fraction (0..1) when --status inProgress')
+  .option('--release-name <name>', 'Optional release display name')
+  .option('--service-account <pathOrJson>', 'Service account JSON file path or raw JSON (or GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)')
+  .option('--validate-only', 'Validate the edit in Google Play without committing')
+  .action(async (aab: string, options: { packageName?: string, track?: string, status?: string, userFraction?: string, releaseName?: string, serviceAccount?: string, validateOnly?: boolean }) => {
+    try {
+      if (!options.packageName) throw new Error('--package-name is required')
+      const raw = options.serviceAccount || process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || ''
+      const serviceAccount = raw && fs.existsSync(raw) ? fs.readFileSync(path.resolve(raw), 'utf8') : raw
+      const { deliverReleaseToGooglePlay } = await import('../src/native/google-play')
+      const receipt = await deliverReleaseToGooglePlay({
+        bundle: path.resolve(aab),
+        packageName: options.packageName,
+        track: options.track || 'internal',
+        status: (options.status as 'draft' | 'completed' | 'inProgress') || 'completed',
+        userFraction: options.userFraction !== undefined ? Number(options.userFraction) : undefined,
+        releaseName: options.releaseName,
+        serviceAccount,
+        validateOnly: Boolean(options.validateOnly),
+      })
+      console.log(JSON.stringify(receipt, null, 2))
+      process.exit(0)
+    }
+    catch (error) {
+      console.error('Google Play delivery failed:', error instanceof Error ? error.message : error)
       process.exit(1)
     }
   })
