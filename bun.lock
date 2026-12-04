@@ -73,7 +73,7 @@
       "dependencies": {
         "@stacksjs/bumpx": "^0.2.29",
         "@stacksjs/env": "^0.75.311",
-        "ts-web-scraper": "^0.2.0",
+        "ts-web-scraper": "^0.2.1",
       },
       "devDependencies": {
         "@dtsx/bun": "^0.11.52",
@@ -525,7 +525,7 @@
 
     "ts-syntax-highlighter": ["ts-syntax-highlighter@0.2.1", "", { "bin": { "ts-syntax-highlighter": "dist/bin/cli.js" } }, "sha512-HEfxaVKifwvnX0NaOE8nfs4VFdZo6WdREj1KRehelfYsO1N+m9vOIj5exhlOqFpxOPWd4BlalU8y0WWS7yPWjw=="],
 
-    "ts-web-scraper": ["ts-web-scraper@0.2.0", "", { "dependencies": { "bunfig": "^0.15.14" }, "bin": { "scraper": "./dist/bin/cli.js" } }, "sha512-vXKV+WF5RKFVxzwEmXNJcxYR9lqEHssvdrIQ8fKuoeAPPk7QXiM/T4USVF/HOZp45yDvlqyjHMLSQw7Mi4bckg=="],
+    "ts-web-scraper": ["ts-web-scraper@0.2.1", "", { "dependencies": { "bunfig": "^0.15.14" }, "bin": { "scraper": "./dist/bin/cli.js" } }, "sha512-wQlwxcJUALxVUjb7cu9JPqwcmUGQInnb8qKjozHw0hXzqatJ71fcqn/s4hrU6fT9eMhoCbOQ8xju2On8+r0UQw=="],
 
     "tslib": ["tslib@2.8.1", "", {}, "sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w=="],
 

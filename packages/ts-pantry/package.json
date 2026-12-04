@@ -122,7 +122,7 @@
   "dependencies": {
     "@stacksjs/bumpx": "^0.2.29",
     "@stacksjs/env": "^0.75.311",
-    "ts-web-scraper": "^0.2.0"
+    "ts-web-scraper": "^0.2.1"
   },
   "devDependencies": {
     "@dtsx/bun": "^0.11.52",

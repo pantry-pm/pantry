@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBrowser } from 'ts-web-scraper'
-import { createAppStoreConnectApp, createGooglePlayApp, setupGooglePlayServiceAccount } from '../src/native/store-browser'
+import { captureStoreAuthSession, createAppStoreConnectApp, createGooglePlayApp, setupGooglePlayServiceAccount } from '../src/native/store-browser'
 
 function hasLocalChromium(): boolean {
   const candidates = [
@@ -34,6 +34,48 @@ beforeAll(() => {
     port: 0,
     fetch(req) {
       const url = new URL(req.url)
+
+      // Mock App Store Connect /apps (cookie-protected variant for headless storageState test)
+      if (url.pathname === '/asc-auth/signed-in') {
+        return new Response('<!doctype html><html><body><h1>Apps</h1><button type="button">New App</button></body></html>', {
+          headers: {
+            'Content-Type': 'text/html',
+            'Set-Cookie': 'asc_session=verified; Path=/; HttpOnly',
+          },
+        })
+      }
+      if (url.pathname === '/asc-auth/apps') {
+        const cookie = req.headers.get('cookie') || ''
+        if (!cookie.includes('asc_session=verified')) {
+          return new Response('<!doctype html><html><body><h1>Sign in with Apple</h1></body></html>', {
+            headers: { 'Content-Type': 'text/html' },
+          })
+        }
+        return new Response(`<!doctype html><html><body>
+          <h1>Apps</h1>
+          <button type="button" id="new-app-btn">New App</button>
+          <dialog id="new-app-modal" style="display:none">
+            <h2>New App</h2>
+            <label><input type="checkbox" id="plat-ios" /> iOS</label>
+            <label for="name">Name</label><input id="name" type="text" />
+            <label for="lang">Primary Language</label>
+            <select id="lang"><option value="English (U.S.)">English (U.S.)</option></select>
+            <label for="bundle">Bundle ID</label>
+            <select id="bundle"><option value="com.stacksjs.headless">com.stacksjs.headless</option></select>
+            <label for="sku">SKU</label><input id="sku" type="text" />
+            <label><input type="radio" name="access" value="full" /> Full Access</label>
+            <button type="button" id="create-submit">Create</button>
+          </dialog>
+          <script>
+            document.getElementById('new-app-btn').addEventListener('click', () => {
+              document.getElementById('new-app-modal').style.display = 'block';
+            });
+            document.getElementById('create-submit').addEventListener('click', () => {
+              window.location.href = '/asc/apps/6842799999/distribution';
+            });
+          </script>
+        </body></html>`, { headers: { 'Content-Type': 'text/html' } })
+      }
 
       // Mock App Store Connect /apps
       if (url.pathname === '/asc/apps') {
@@ -214,6 +256,7 @@ describeBrowser('Pantry store browser automation via ts-web-scraper', () => {
       bundleId: 'com.stacksjs.test-app',
       platforms: ['ios', 'macos'],
       headless: true,
+      userDataDir: join(tempDir, 'profile-asc'),
       baseUrl: `${baseUrl}/asc/apps`,
       createBrowser: opts => createBrowser({ ...opts, headless: true }),
     })
@@ -228,6 +271,7 @@ describeBrowser('Pantry store browser automation via ts-web-scraper', () => {
       name: 'Remote Desk',
       developerId: '4662666652129029089',
       headless: true,
+      userDataDir: join(tempDir, 'profile-play-blocked'),
       baseUrl: `${baseUrl}/play-blocked/developers/4662666652129029089/home`,
       createBrowser: opts => createBrowser({ ...opts, headless: true }),
     })).rejects.toThrow(/Verify your identity.*Verify your phone numbers/)
@@ -238,6 +282,7 @@ describeBrowser('Pantry store browser automation via ts-web-scraper', () => {
       name: 'Remote Desk',
       developerId: '4662666652129029089',
       headless: true,
+      userDataDir: join(tempDir, 'profile-play-ok'),
       baseUrl: `${baseUrl}/play/developers/4662666652129029089/home`,
       createBrowser: opts => createBrowser({ ...opts, headless: true }),
     })
@@ -254,6 +299,7 @@ describeBrowser('Pantry store browser automation via ts-web-scraper', () => {
       developerId: '4662666652129029089',
       outputPath: outPath,
       headless: true,
+      userDataDir: join(tempDir, 'profile-gcp'),
       gcpOrigin: baseUrl,
       playOrigin: baseUrl,
       createBrowser: opts => createBrowser({ ...opts, headless: true }),
@@ -265,5 +311,42 @@ describeBrowser('Pantry store browser automation via ts-web-scraper', () => {
     expect(statSync(outPath).mode & 0o777).toBe(0o600)
     const saved = JSON.parse(readFileSync(outPath, 'utf8'))
     expect(saved.type).toBe('service_account')
+  }, 30000)
+
+  it('captures a store auth session and reuses it 100% headlessly (failing fast when unauthenticated)', async () => {
+    const statePath = join(tempDir, 'apple-session.json')
+
+    // Without storageState, headless fails fast with actionable store:auth hint
+    await expect(createAppStoreConnectApp({
+      name: 'Headless App',
+      bundleId: 'com.stacksjs.headless',
+      headless: true,
+      userDataDir: join(tempDir, 'profile-unauthed'),
+      baseUrl: `${baseUrl}/asc-auth/apps`,
+      createBrowser: opts => createBrowser({ ...opts, headless: true }),
+    })).rejects.toThrow(/pantry store:auth --provider apple/)
+
+    // Capture session once
+    const captured = await captureStoreAuthSession({
+      provider: 'apple',
+      outputPath: statePath,
+      loginUrl: `${baseUrl}/asc-auth/signed-in`,
+      headless: true,
+      userDataDir: join(tempDir, 'profile-capture'),
+      createBrowser: opts => createBrowser({ ...opts, headless: true }),
+    })
+    expect(captured.cookieCount).toBeGreaterThan(0)
+    expect(statSync(statePath).mode & 0o777).toBe(0o600)
+
+    // Subsequent run with storageState defaults to headless=true and creates the app automatically
+    const created = await createAppStoreConnectApp({
+      name: 'Headless App',
+      bundleId: 'com.stacksjs.headless',
+      storageState: statePath,
+      baseUrl: `${baseUrl}/asc-auth/apps`,
+      createBrowser: opts => createBrowser(opts),
+    })
+    expect(created.created).toBe(true)
+    expect(created.appId).toBe('6842799999')
   }, 30000)
 })

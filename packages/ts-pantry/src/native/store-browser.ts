@@ -1,5 +1,5 @@
 import type { AppStoreConnectAuth } from '../app-store-connect'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { AppStoreConnectClient } from '../app-store-connect'
@@ -21,19 +21,25 @@ export interface StoreBrowserSession {
   waitForText: (text: string | RegExp, options?: { timeout?: number, selector?: string }) => Promise<void>
   waitForUrl: (pattern: string | RegExp, options?: { timeout?: number }) => Promise<string>
   waitForDownload: (trigger: () => Promise<void>, options?: { timeout?: number, dir?: string }) => Promise<{ filename: string, path: string, size: number }>
-  waitForAuth: (options: { url?: string, isAuthenticated: () => Promise<boolean>, timeout?: number, pollMs?: number, onAuthRequired?: (currentUrl: string) => void | Promise<void> }) => Promise<void>
+  waitForAuth: (options: { url?: string, isAuthenticated: () => Promise<boolean>, timeout?: number, pollMs?: number, onAuthRequired?: (currentUrl: string) => void | Promise<void>, failFast?: boolean, failFastMessage?: string }) => Promise<void>
+  exportStorageState?: (outputPath?: string) => Promise<{ cookies: any[], origins: any[] }>
+  importStorageState?: (stateOrPath: string | Record<string, any>) => Promise<void>
   evaluate: <T>(expression: string) => Promise<T>
   close: () => Promise<void>
 }
+
+export type StoreAuthProvider = 'apple' | 'google'
 
 export interface StoreBrowserOptions {
   /** Attach to an already-running Chrome/Dia CDP debugging endpoint (e.g. http://127.0.0.1:9222) */
   cdpUrl?: string
   /** Persistent browser profile directory (default: ~/.pantry/browser-profile) */
   userDataDir?: string
+  /** Pre-authenticated storageState JSON file path, raw JSON, or object (enables 100% headless runs locally & in CI) */
+  storageState?: string | Record<string, any>
   /** Custom browser executable path (auto-detects Chrome, Dia, Chromium, Arc, Brave, Edge) */
   executablePath?: string
-  /** Run headless (default: false so interactive sign-in / 2FA is possible) */
+  /** Run headless (auto-defaults to true when storageState is provided; false when interactive sign-in may be needed) */
   headless?: boolean
   /** Default command timeout in ms */
   timeout?: number
@@ -47,18 +53,52 @@ export function defaultPantryBrowserProfile(): string {
   return join(homedir(), '.pantry', 'browser-profile')
 }
 
-async function openStoreBrowser(options: StoreBrowserOptions & { downloadDir?: string, targetUrlIncludes?: string }): Promise<StoreBrowserSession> {
-  const launchOpts = {
-    headless: options.headless ?? false,
+export function defaultStoreSessionPath(provider: StoreAuthProvider): string {
+  return join(homedir(), '.pantry', 'store-sessions', `${provider}.json`)
+}
+
+function resolveStorageStateInput(options: StoreBrowserOptions, provider?: StoreAuthProvider): string | Record<string, any> | undefined {
+  if (options.storageState) return options.storageState
+  const envRaw = process.env.PANTRY_STORE_STORAGE_STATE
+  if (envRaw?.trim()) return envRaw.trim()
+  const envB64 = process.env.PANTRY_STORE_STORAGE_STATE_BASE64
+  if (envB64?.trim()) return Buffer.from(envB64.trim(), 'base64').toString('utf8')
+  if (provider) {
+    const savedPath = defaultStoreSessionPath(provider)
+    if (existsSync(savedPath)) return savedPath
+  }
+  return undefined
+}
+
+async function openStoreBrowser(options: StoreBrowserOptions & { provider?: StoreAuthProvider, downloadDir?: string, targetUrlIncludes?: string, skipDefaultStorageState?: boolean }): Promise<{ browser: StoreBrowserSession, headless: boolean }> {
+  const storageState = options.skipDefaultStorageState
+    ? options.storageState
+    : resolveStorageStateInput(options, options.provider)
+  const headless = options.cdpUrl
+    ? false
+    : (options.headless ?? Boolean(storageState))
+
+  const defaultProfile = defaultPantryBrowserProfile()
+  const resolvedProfile = options.userDataDir
+    ? resolve(options.userDataDir)
+    : (!storageState && (!headless || existsSync(defaultProfile)) ? defaultProfile : undefined)
+
+  const launchOpts: Record<string, any> = {
+    headless,
     timeout: options.timeout ?? 45_000,
-    ...(options.cdpUrl ? { cdpUrl: options.cdpUrl } : { userDataDir: resolve(options.userDataDir || defaultPantryBrowserProfile()) }),
+    ...(options.cdpUrl
+      ? { cdpUrl: options.cdpUrl }
+      : resolvedProfile
+        ? { userDataDir: resolvedProfile }
+        : {}),
+    ...(storageState ? { storageState } : {}),
     ...(options.executablePath ? { executablePath: options.executablePath } : {}),
     ...(options.downloadDir ? { downloadDir: options.downloadDir } : {}),
     ...(options.targetUrlIncludes ? { targetUrlIncludes: options.targetUrlIncludes } : {}),
   }
 
   if (options.createBrowser) {
-    return await options.createBrowser(launchOpts)
+    return { browser: await options.createBrowser(launchOpts), headless }
   }
 
   let mod: any
@@ -66,12 +106,86 @@ async function openStoreBrowser(options: StoreBrowserOptions & { downloadDir?: s
     mod = await import('ts-web-scraper')
   }
   catch (error) {
-    throw new Error(`[pantry] Store browser automation requires "ts-web-scraper" (>= 0.2.0). Install it or run inside a workspace with ts-web-scraper available. (${error instanceof Error ? error.message : String(error)})`)
+    throw new Error(`[pantry] Store browser automation requires "ts-web-scraper" (>= 0.2.1). Install it or run inside a workspace with ts-web-scraper available. (${error instanceof Error ? error.message : String(error)})`)
   }
   if (typeof mod.createBrowser !== 'function') {
-    throw new Error('[pantry] Installed ts-web-scraper does not export createBrowser(). Upgrade to ts-web-scraper >= 0.2.0.')
+    throw new Error('[pantry] Installed ts-web-scraper does not export createBrowser(). Upgrade to ts-web-scraper >= 0.2.1.')
   }
-  return await mod.createBrowser(launchOpts) as StoreBrowserSession
+  return { browser: await mod.createBrowser(launchOpts) as StoreBrowserSession, headless }
+}
+
+export interface CaptureStoreAuthOptions extends StoreBrowserOptions {
+  /** Which store portal to authenticate against ('apple' for App Store Connect, 'google' for Play Console & GCP) */
+  provider: StoreAuthProvider
+  /** Destination path for the exported 0600 storageState JSON (default: ~/.pantry/store-sessions/<provider>.json) */
+  outputPath?: string
+  /** Optional custom start URL (useful in tests) */
+  loginUrl?: string
+}
+
+export interface CaptureStoreAuthResult {
+  provider: StoreAuthProvider
+  storageStatePath: string
+  cookieCount: number
+  originCount: number
+}
+
+/**
+ * Perform a one-time interactive sign-in (including 2FA/Passkey) in a visible browser
+ * or attached CDP tab and export a 0600 storageState JSON file so every subsequent
+ * Pantry store setup command runs 100% headlessly (locally or in CI).
+ */
+export async function captureStoreAuthSession(options: CaptureStoreAuthOptions): Promise<CaptureStoreAuthResult> {
+  const outputPath = resolve(options.outputPath || defaultStoreSessionPath(options.provider))
+  const startUrl = options.loginUrl
+    || (options.provider === 'apple'
+      ? 'https://appstoreconnect.apple.com/apps'
+      : 'https://play.google.com/console/u/0/developers/')
+  const log = options.onStatus ?? (() => {})
+
+  const { browser } = await openStoreBrowser({
+    ...options,
+    headless: options.headless ?? false,
+    skipDefaultStorageState: true,
+    targetUrlIncludes: options.provider === 'apple' ? 'appstoreconnect.apple.com' : 'play.google.com',
+  })
+
+  try {
+    log(`Opening ${startUrl} to capture ${options.provider} session...`)
+    await browser.waitForAuth({
+      url: startUrl,
+      failFast: false,
+      isAuthenticated: async () => {
+        const currentUrl = await browser.url().catch(() => '')
+        if (options.provider === 'apple') {
+          if (currentUrl.includes('idmsa.apple.com') || currentUrl.includes('/login')) return false
+          return await browser.isVisible({ role: 'button', text: 'New App' })
+            || await browser.isVisible({ text: 'Apps' })
+        }
+        if (currentUrl.includes('accounts.google.com')) return false
+        return await browser.isVisible({ role: 'button', text: 'Create app' })
+          || await browser.isVisible({ text: 'All apps' })
+          || await browser.isVisible({ text: 'Finish setting up your developer account' })
+      },
+      onAuthRequired: () => {
+        log(`Sign in to ${options.provider === 'apple' ? 'App Store Connect' : 'Google Play Console'} in the browser window; Pantry will save your headless session automatically once signed in.`)
+      },
+    })
+
+    if (typeof browser.exportStorageState !== 'function') {
+      throw new Error('[pantry] Installed ts-web-scraper does not support exportStorageState(). Upgrade to ts-web-scraper >= 0.2.1.')
+    }
+    const state = await browser.exportStorageState(outputPath)
+    return {
+      provider: options.provider,
+      storageStatePath: outputPath,
+      cookieCount: state.cookies.length,
+      originCount: state.origins.length,
+    }
+  }
+  finally {
+    await browser.close()
+  }
 }
 
 export type AppleStoreAppPlatform = 'ios' | 'macos' | 'tvos' | 'visionos'
@@ -146,8 +260,9 @@ export async function createAppStoreConnectApp(options: CreateAppStoreConnectApp
     }
   }
 
-  const browser = await openStoreBrowser({
+  const { browser, headless } = await openStoreBrowser({
     ...options,
+    provider: 'apple',
     targetUrlIncludes: 'appstoreconnect.apple.com',
   })
 
@@ -155,6 +270,8 @@ export async function createAppStoreConnectApp(options: CreateAppStoreConnectApp
     log(`Opening ${appsUrl}...`)
     await browser.waitForAuth({
       url: appsUrl,
+      failFast: headless,
+      failFastMessage: '[pantry] Headless App Store Connect session is not signed in. Run `pantry store:auth --provider apple` once to save a headless session.',
       isAuthenticated: async () => {
         const currentUrl = await browser.url().catch(() => '')
         if (currentUrl.includes('idmsa.apple.com') || currentUrl.includes('/login')) return false
@@ -262,8 +379,9 @@ export async function createGooglePlayApp(options: CreateGooglePlayAppOptions): 
       : 'https://play.google.com/console/u/0/developers/')
   const log = options.onStatus ?? (() => {})
 
-  const browser = await openStoreBrowser({
+  const { browser, headless } = await openStoreBrowser({
     ...options,
+    provider: 'google',
     targetUrlIncludes: 'play.google.com/console',
   })
 
@@ -271,6 +389,8 @@ export async function createGooglePlayApp(options: CreateGooglePlayAppOptions): 
     log(`Opening Google Play Console (${startUrl})...`)
     await browser.waitForAuth({
       url: startUrl,
+      failFast: headless,
+      failFastMessage: '[pantry] Headless Google Play Console session is not signed in. Run `pantry store:auth --provider google` once to save a headless session.',
       isAuthenticated: async () => {
         const currentUrl = await browser.url().catch(() => '')
         if (currentUrl.includes('accounts.google.com')) return false
@@ -410,8 +530,9 @@ export async function setupGooglePlayServiceAccount(options: SetupGooglePlayServ
   const log = options.onStatus ?? (() => {})
 
   const stagingDir = mkdtempSync(join(tmpdir(), 'pantry-gcp-key-download-'))
-  const browser = await openStoreBrowser({
+  const { browser, headless } = await openStoreBrowser({
     ...options,
+    provider: 'google',
     downloadDir: stagingDir,
     targetUrlIncludes: 'console.cloud.google.com',
   })
@@ -422,6 +543,8 @@ export async function setupGooglePlayServiceAccount(options: SetupGooglePlayServ
     log(`Checking Android Publisher API on ${options.projectId}...`)
     await browser.waitForAuth({
       url: apiUrl,
+      failFast: headless,
+      failFastMessage: '[pantry] Headless Google Cloud session is not signed in. Run `pantry store:auth --provider google` once to save a headless session.',
       isAuthenticated: async () => {
         const currentUrl = await browser.url().catch(() => '')
         if (currentUrl.includes('accounts.google.com')) return false

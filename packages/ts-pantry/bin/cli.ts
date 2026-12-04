@@ -1780,6 +1780,8 @@ cli
   .option('--create-app', 'If the App Store Connect app record is missing, create it via ts-web-scraper browser automation')
   .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint for --create-app')
   .option('--browser-profile <dir>', 'Persistent browser profile directory for --create-app (default: ~/.pantry/browser-profile)')
+  .option('--storage-state <path>', 'Pre-authenticated storageState JSON file for headless --create-app (or PANTRY_STORE_STORAGE_STATE)')
+  .option('--headless', 'Run browser headless for --create-app (auto-enabled when a saved session exists)')
   .option('--apply', 'Apply the plan; the default only reports missing resources')
   .action(async (options: {
     platform?: string
@@ -1798,6 +1800,8 @@ cli
     createApp?: boolean
     cdpUrl?: string
     browserProfile?: string
+    storageState?: string
+    headless?: boolean
     apply?: boolean
   }) => {
     try {
@@ -1875,6 +1879,8 @@ cli
           platforms: [platform === 'ios' ? 'ios' : 'macos'],
           cdpUrl: options.cdpUrl,
           userDataDir: options.browserProfile,
+          storageState: options.storageState,
+          headless: options.headless,
           apiAuth: {
             keyId: options.apiKeyId,
             issuerId: options.apiIssuerId,
@@ -1910,6 +1916,33 @@ cli
   })
 
 cli
+  .command('store:auth', 'Sign in once to App Store Connect or Google Play Console and export a 0600 storageState JSON for 100% headless runs')
+  .option('--provider <name>', 'Store portal: apple or google (required)')
+  .option('--output <path>', 'Destination path for exported storageState JSON (default: ~/.pantry/store-sessions/<provider>.json)')
+  .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
+  .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
+  .action(async (options: { provider?: string, output?: string, cdpUrl?: string, browserProfile?: string }) => {
+    try {
+      if (options.provider !== 'apple' && options.provider !== 'google')
+        throw new Error('--provider must be "apple" or "google"')
+      const { captureStoreAuthSession } = await import('../src/native/store-browser')
+      const result = await captureStoreAuthSession({
+        provider: options.provider,
+        outputPath: options.output,
+        cdpUrl: options.cdpUrl,
+        userDataDir: options.browserProfile,
+        onStatus: msg => console.error(`[pantry] ${msg}`),
+      })
+      console.log(JSON.stringify(result, null, 2))
+      process.exit(0)
+    }
+    catch (error) {
+      console.error('Store auth capture failed:', error instanceof Error ? error.message : error)
+      process.exit(1)
+    }
+  })
+
+cli
   .command('app-store:create-app', 'Create an App Store Connect app record via ts-web-scraper browser automation')
   .option('--bundle-id <id>', 'Registered reverse-DNS bundle identifier')
   .option('--name <name>', 'App display name in App Store Connect')
@@ -1919,8 +1952,9 @@ cli
   .option('--user-access <mode>', 'full or limited (default: full)')
   .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
   .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
-  .option('--headless', 'Run browser headless (requires already-authenticated profile)')
-  .action(async (options: { bundleId?: string, name?: string, sku?: string, platforms?: string, language?: string, userAccess?: string, cdpUrl?: string, browserProfile?: string, headless?: boolean }) => {
+  .option('--storage-state <path>', 'Pre-authenticated storageState JSON file for headless runs (or PANTRY_STORE_STORAGE_STATE)')
+  .option('--headless', 'Run browser headless (auto-enabled when a saved session exists)')
+  .action(async (options: { bundleId?: string, name?: string, sku?: string, platforms?: string, language?: string, userAccess?: string, cdpUrl?: string, browserProfile?: string, storageState?: string, headless?: boolean }) => {
     try {
       if (!options.bundleId || !options.name)
         throw new Error('--bundle-id and --name are required')
@@ -1935,7 +1969,8 @@ cli
         userAccess: options.userAccess === 'limited' ? 'limited' : 'full',
         cdpUrl: options.cdpUrl,
         userDataDir: options.browserProfile,
-        headless: Boolean(options.headless),
+        storageState: options.storageState,
+        headless: options.headless,
         onStatus: msg => console.error(`[pantry] ${msg}`),
       })
       console.log(JSON.stringify(result, null, 2))
@@ -1956,8 +1991,9 @@ cli
   .option('--pricing <mode>', 'free or paid (default: free)')
   .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
   .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
-  .option('--headless', 'Run browser headless (requires already-authenticated profile)')
-  .action(async (options: { name?: string, developerId?: string, language?: string, appType?: string, pricing?: string, cdpUrl?: string, browserProfile?: string, headless?: boolean }) => {
+  .option('--storage-state <path>', 'Pre-authenticated storageState JSON file for headless runs (or PANTRY_STORE_STORAGE_STATE)')
+  .option('--headless', 'Run browser headless (auto-enabled when a saved session exists)')
+  .action(async (options: { name?: string, developerId?: string, language?: string, appType?: string, pricing?: string, cdpUrl?: string, browserProfile?: string, storageState?: string, headless?: boolean }) => {
     try {
       if (!options.name) throw new Error('--name is required')
       const { createGooglePlayApp } = await import('../src/native/store-browser')
@@ -1969,7 +2005,8 @@ cli
         pricing: options.pricing === 'paid' ? 'paid' : 'free',
         cdpUrl: options.cdpUrl,
         userDataDir: options.browserProfile,
-        headless: Boolean(options.headless),
+        storageState: options.storageState,
+        headless: options.headless,
         onStatus: msg => console.error(`[pantry] ${msg}`),
       })
       console.log(JSON.stringify(result, null, 2))
@@ -1990,8 +2027,9 @@ cli
   .option('--output <path>', 'Destination path for the downloaded JSON key (default: .pantry/google-play-service-account.json)')
   .option('--cdp-url <url>', 'Attach to an existing Chrome/Dia CDP debugging endpoint')
   .option('--browser-profile <dir>', 'Persistent browser profile directory (default: ~/.pantry/browser-profile)')
-  .option('--headless', 'Run browser headless (requires already-authenticated profile)')
-  .action(async (options: { projectId?: string, serviceAccountId?: string, serviceAccountName?: string, developerId?: string, output?: string, cdpUrl?: string, browserProfile?: string, headless?: boolean }) => {
+  .option('--storage-state <path>', 'Pre-authenticated storageState JSON file for headless runs (or PANTRY_STORE_STORAGE_STATE)')
+  .option('--headless', 'Run browser headless (auto-enabled when a saved session exists)')
+  .action(async (options: { projectId?: string, serviceAccountId?: string, serviceAccountName?: string, developerId?: string, output?: string, cdpUrl?: string, browserProfile?: string, storageState?: string, headless?: boolean }) => {
     try {
       if (!options.projectId) throw new Error('--project-id is required')
       const { setupGooglePlayServiceAccount } = await import('../src/native/store-browser')
@@ -2003,7 +2041,8 @@ cli
         outputPath: options.output || '.pantry/google-play-service-account.json',
         cdpUrl: options.cdpUrl,
         userDataDir: options.browserProfile,
-        headless: Boolean(options.headless),
+        storageState: options.storageState,
+        headless: options.headless,
         onStatus: msg => console.error(`[pantry] ${msg}`),
       })
       console.log(JSON.stringify(result, null, 2))
