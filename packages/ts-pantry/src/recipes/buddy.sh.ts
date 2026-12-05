@@ -3,7 +3,7 @@ import type { Recipe } from '../../scripts/recipe-types'
 export const recipe: Recipe = {
   domain: 'buddy.sh',
   name: 'buddy',
-  description: 'AI code review and dependency updates in one teammate — reviews pull requests and local changes, gates merges, repairs CI, and keeps dependencies current',
+  description: 'AI code review, dependency updates, transitive vulnerability audits, CI repair, and Stacks CLI in one tool',
   homepage: 'https://buddy.sh',
   github: 'https://github.com/stacksjs/buddy',
   programs: ['buddy'],

@@ -1,9 +1,9 @@
 /**
- * **buddy** - AI code review and dependency updates in one teammate
+ * **buddy** - AI code review, dependency updates, security audits, and Stacks CLI in one tool
  *
  * @domain `buddy.sh`
  * @programs `buddy`
- * @version `0.11.1`
+ * @version `0.11.22`
  * @versions From newest version to oldest.
  *
  * @install `pantry install buddy.sh`
@@ -37,7 +37,7 @@ export const buddyPackage = {
   /**
   * Brief description of what this package does.
   */
-  description: 'AI code review and dependency updates in one teammate — reviews pull requests and local changes, gates merges, repairs CI, and keeps dependencies current' as const,
+  description: 'AI code review, dependency updates, transitive vulnerability audits, CI repair, and Stacks CLI in one tool' as const,
   // First-party: the recipe lives in this repository rather than being mirrored
   // from pkgx's pantry, so there is no upstream package.yml to point at.
   packageYmlUrl: 'https://github.com/pantry-pm/pantry/tree/main/packages/ts-pantry/src/recipes/buddy.sh.ts' as const,
