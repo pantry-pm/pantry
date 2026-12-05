@@ -3,7 +3,7 @@
  *
  * @domain `qpdf.sourceforge.io`
  * @programs `qpdf`
- * @version `12.4.2` (50 versions available)
+ * @version `release-qpdf-9.1.1` (51 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install qpdf.sourceforge.io`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "qpdf"
  * console.log(pkg.description) // "qpdf: A content-preserving PDF document transfo..."
  * console.log(pkg.programs)    // ["qpdf"]
- * console.log(pkg.versions[0]) // "12.4.2" (latest)
+ * console.log(pkg.versions[0]) // "release-qpdf-9.1.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/qpdf-sourceforge-io.md
@@ -84,6 +84,31 @@ export const qpdfsourceforgeioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    'release-qpdf-9.1.1',
+    'release-qpdf-9.1.0',
+    'release-qpdf-9.0.2',
+    'release-qpdf-9.0.1',
+    'release-qpdf-9.0.0',
+    'release-qpdf-8.4.2',
+    'release-qpdf-8.4.1',
+    'release-qpdf-8.4.0',
+    'release-qpdf-10.6.3',
+    'release-qpdf-10.6.2',
+    'release-qpdf-10.6.1',
+    'release-qpdf-10.6.0',
+    'release-qpdf-10.5.0',
+    'release-qpdf-10.4.0',
+    'release-qpdf-10.3.2',
+    'release-qpdf-10.3.1',
+    'release-qpdf-10.3.0',
+    'release-qpdf-10.2.0',
+    'release-qpdf-10.1.0',
+    'release-qpdf-10.0.4',
+    'release-qpdf-10.0.3',
+    'release-qpdf-10.0.2',
+    'release-qpdf-10.0.1',
+    'release-qpdf-10.0.0',
+    '12.4.3',
     '12.4.2',
     '12.4.1',
     '12.4.0',
@@ -110,30 +135,6 @@ export const qpdfsourceforgeioPackage = {
     '11.1.1',
     '11.1.0',
     '11.0.0',
-    'release-qpdf-9.1.1',
-    'release-qpdf-9.1.0',
-    'release-qpdf-9.0.2',
-    'release-qpdf-9.0.1',
-    'release-qpdf-9.0.0',
-    'release-qpdf-8.4.2',
-    'release-qpdf-8.4.1',
-    'release-qpdf-8.4.0',
-    'release-qpdf-10.6.3',
-    'release-qpdf-10.6.2',
-    'release-qpdf-10.6.1',
-    'release-qpdf-10.6.0',
-    'release-qpdf-10.5.0',
-    'release-qpdf-10.4.0',
-    'release-qpdf-10.3.2',
-    'release-qpdf-10.3.1',
-    'release-qpdf-10.3.0',
-    'release-qpdf-10.2.0',
-    'release-qpdf-10.1.0',
-    'release-qpdf-10.0.4',
-    'release-qpdf-10.0.3',
-    'release-qpdf-10.0.2',
-    'release-qpdf-10.0.1',
-    'release-qpdf-10.0.0',
   ] as const,
   aliases: [] as const,
 }

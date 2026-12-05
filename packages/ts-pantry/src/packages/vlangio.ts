@@ -3,7 +3,7 @@
  *
  * @domain `vlang.io`
  * @programs `v`
- * @version `0.5.1` (18 versions available)
+ * @version `weekly.2026.08` (52 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install vlang.io`
@@ -16,7 +16,7 @@
  * console.log(pkg.name)        // "v"
  * console.log(pkg.description) // "Simple, fast, safe, compiled language for devel..."
  * console.log(pkg.programs)    // ["v"]
- * console.log(pkg.versions[0]) // "0.5.1" (latest)
+ * console.log(pkg.versions[0]) // "weekly.2026.08" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/vlang-io.md
@@ -105,6 +105,7 @@ export const vlangioPackage = {
     'weekly.2025.16',
     'weekly.2025.15',
     'weekly.2025.01',
+    '0.5.3',
     '0.5.2',
     '0.5.1',
     '0.5',

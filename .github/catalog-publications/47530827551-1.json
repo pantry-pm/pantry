@@ -1,0 +1,15 @@
+{
+  "id": "47530827551-1",
+  "domains": [
+    "encore.dev",
+    "github.com/ggerganov/llama.cpp",
+    "github.com/tw93/mole",
+    "localai.io",
+    "projen.io",
+    "qpdf.sourceforge.io",
+    "sentry.io",
+    "virtualenv.pypa.io",
+    "vlang.io",
+    "zig-dtsx.stacksjs.org"
+  ]
+}
