@@ -4,640 +4,1451 @@
       "domain": "1password.com",
       "name": "1Password",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
-      "latest": null,
-      "published": "8.10.56",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "8.12.48",
+      "published": "8.12.48",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "alttab.app",
       "name": "AltTab",
       "kind": "app",
+      "repo": "lwouis/alt-tab-macos",
       "host": "ubuntu",
-      "latest": "11.7.1",
-      "published": "11.7.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "11.11.0",
+      "published": "11.11.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "arc.net",
       "name": "Arc",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "1.76.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.176.1",
+      "published": "1.176.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
-      "domain": "bitwarden.com",
-      "name": "bw",
+      "domain": "bitwarden.com/desktop",
+      "name": "Bitwarden",
       "kind": "app",
+      "repo": "bitwarden/clients",
       "host": "ubuntu",
-      "latest": "2026.9.0",
-      "published": "2026.9.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "2026.11.0",
+      "published": "2026.11.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "blender.org",
       "name": "Blender",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "4.3.2",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "5.3.0",
+      "published": "5.3.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "brave.com",
       "name": "Brave Browser",
       "kind": "app",
+      "repo": "brave/brave-browser",
       "host": "macos",
-      "latest": null,
-      "published": "1.74.48",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.100.62",
+      "published": "1.100.62",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "bruno.app",
       "name": "Bruno",
       "kind": "app",
+      "repo": "usebruno/bruno",
       "host": "macos",
-      "latest": null,
-      "published": "1.38.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "4.4.0",
+      "published": "4.4.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "cascadia-code",
       "name": "Cascadia Code",
       "kind": "font",
+      "repo": "microsoft/cascadia-code",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "2407.24",
       "published": "2407.24",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
+    },
+    {
+      "domain": "claude.ai",
+      "name": "Claude Desktop",
+      "kind": "app",
+      "repo": null,
+      "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "18.35363.2",
+      "published": "18.35363.2",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "cleanshot.com",
       "name": "CleanShot X",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "4.7.4",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "5.0.4",
+      "published": "5.0.4",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "code.visualstudio.com",
       "name": "Visual Studio Code",
       "kind": "app",
+      "repo": "microsoft/vscode",
       "host": "ubuntu",
-      "latest": "1.139.0",
-      "published": "1.139.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "1.149.0",
+      "published": "1.149.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "codex.openai.com",
       "name": "Codex",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
-      "latest": "26.917.62051",
-      "published": "26.917.62051",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "26.1201.41126",
+      "published": "26.1201.41126",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "cursor.com",
       "name": "Cursor",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "3.21.18",
-      "published": "3.21.18",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "3.33.23",
+      "published": "3.33.23",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "dbeaver.io",
       "name": "DBeaver",
       "kind": "app",
+      "repo": "dbeaver/dbeaver",
       "host": "macos",
-      "latest": null,
-      "published": "24.3.4",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "26.3.0",
+      "published": "26.3.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "diabrowser.com",
       "name": "Dia",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "1.49.1",
-      "published": "1.49.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.60.1",
+      "published": "1.60.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "discord.com",
       "name": "Discord",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "0.0.413",
-      "published": "0.0.413",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "0.0.421",
+      "published": "0.0.421",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
+    },
+    {
+      "domain": "docker.com/desktop",
+      "name": "Docker Desktop",
+      "kind": "app",
+      "repo": null,
+      "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "4.99.0",
+      "published": "4.99.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "element.io",
       "name": "Element",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "1.12.29",
-      "published": "1.12.29",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.12.36",
+      "published": "1.12.36",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "figma.com",
       "name": "Figma",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
-      "latest": null,
-      "published": "124.7.4",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "126.12.8",
+      "published": "126.12.8",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "fira-code",
       "name": "Fira Code",
       "kind": "font",
+      "repo": "tonsky/FiraCode",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "6.2",
       "published": "6.2",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "firefox.org",
       "name": "Firefox",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "134.0.2",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "161.0.1",
+      "published": "161.0.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "ghostty.org",
       "name": "Ghostty",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "1.3.1",
-      "published": "1.3.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.4.0",
+      "published": "1.4.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "gimp.org",
       "name": "GIMP",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "2.10.38",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "3.2.8",
+      "published": "3.2.8",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
-      "domain": "github.com/nomic-ai/gpt4all",
-      "name": "gpt4all",
+      "domain": "github.com/desktop",
+      "name": "GitHub Desktop",
       "kind": "app",
+      "repo": null,
+      "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "3.7.2",
+      "published": "3.7.2",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
+    },
+    {
+      "domain": "github.com/stacksjs/launchpad",
+      "name": "Launchpad",
+      "kind": "app",
+      "repo": "stacksjs/launchpad",
       "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.2.0",
+      "published": "1.2.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
+    },
+    {
+      "domain": "gpt4all.io",
+      "name": "GPT4All",
+      "kind": "app",
+      "repo": "nomic-ai/gpt4all",
+      "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
       "latest": "3.10.0",
-      "published": "2023.3.29",
-      "needsUpdate": false
+      "published": "3.10.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "hack",
       "name": "Hack",
       "kind": "font",
+      "repo": "source-foundry/Hack",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "3.003",
       "published": "3.003",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "handbrake.fr",
       "name": "HandBrake",
       "kind": "app",
+      "repo": "HandBrake/HandBrake",
       "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
       "latest": "1.11.2",
       "published": "1.11.2",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "hiddenbar.app",
       "name": "Hidden Bar",
       "kind": "app",
+      "repo": "dwarvesf/hidden",
       "host": "ubuntu",
-      "latest": "1.11.1",
-      "published": "1.11.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "1.13.4",
+      "published": "1.13.4",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "iina.io",
       "name": "IINA",
       "kind": "app",
+      "repo": "iina/iina",
       "host": "macos",
-      "latest": "1.4.4",
-      "published": "1.4.4",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.5.2",
+      "published": "1.5.2",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "imageoptim.com",
       "name": "ImageOptim",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "1.9.3",
       "published": "1.9.3",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "inkscape.org",
       "name": "Inkscape",
       "kind": "app",
+      "repo": null,
       "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
       "latest": "1.4.4",
       "published": "1.4.4",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "insomnia.rest",
       "name": "Insomnia",
       "kind": "app",
+      "repo": "Kong/insomnia",
       "host": "macos",
-      "latest": "13.3.0",
-      "published": "13.3.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "13.5.0",
+      "published": "13.5.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "inter",
       "name": "Inter",
       "kind": "font",
+      "repo": "rsms/inter",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "4.1",
       "published": "4.1",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "iterm2.com",
       "name": "iTerm2",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
-      "latest": null,
-      "published": "3.5.6",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "3.7.9",
+      "published": "3.7.9",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "jetbrains-mono",
       "name": "JetBrains Mono",
       "kind": "font",
+      "repo": "JetBrains/JetBrainsMono",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "2.304",
       "published": "2.304",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "jetbrains-mono-nerd-font",
       "name": "JetBrainsMono Nerd Font",
       "kind": "font",
+      "repo": "ryanoasis/nerd-fonts",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "3.5.1",
       "published": "3.5.1",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "karabiner-elements.pqrs.org",
       "name": "Karabiner-Elements",
       "kind": "app",
+      "repo": "pqrs-org/Karabiner-Elements",
       "host": "macos",
-      "latest": "16.3.0",
-      "published": "16.3.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "17.0.0",
+      "published": "17.0.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "keepassxc.org",
       "name": "KeePassXC",
       "kind": "app",
+      "repo": "keepassxreboot/keepassxc",
       "host": "macos",
-      "latest": null,
-      "published": "2.7.9",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "2.8.0",
+      "published": "2.8.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "keka.io",
       "name": "Keka",
       "kind": "app",
+      "repo": "aonez/Keka",
       "host": "macos",
-      "latest": null,
-      "published": "1.4.7",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.6.8",
+      "published": "1.6.8",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "lato",
       "name": "Lato",
       "kind": "font",
+      "repo": null,
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "2.015",
       "published": "2.015",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "libreoffice.org",
       "name": "LibreOffice",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "26.8.0",
-      "published": "26.8.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "26.8.3",
+      "published": "26.8.3",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "linear.app",
       "name": "Linear",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "1.32.4",
-      "published": "1.32.4",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.32.9",
+      "published": "1.32.9",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "lmstudio.ai",
       "name": "LM Studio",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "0.4.25-1",
-      "published": "0.4.25-1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "0.4.30+2",
+      "published": "0.4.30+2",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false,
+      "sourceUrl": "https://lmstudio.ai/download/latest/darwin/arm64",
+      "sourceFingerprint": "[\"https://installers.lmstudio.ai/darwin/arm64/0.4.30-2/LM-Studio-0.4.30-2-arm64.dmg\",\"\\\"ee1ff1c16625eb43f659a282ded5fc4d\\\"\",\"Sat, 05 Dec 2026 01:28:44 GMT\",\"690820019\"]"
     },
     {
       "domain": "logitech.com/options-plus",
       "name": "Logi Options+",
       "kind": "app",
-      "host": "ubuntu",
-      "latest": "2.3.879545",
-      "published": "2.3.879545",
-      "needsUpdate": false
+      "repo": null,
+      "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "3.0.1033036",
+      "published": "3.0.1033036",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false,
+      "sourceUrl": "https://download01.logi.com/web/ftp/pub/techsupport/optionsplus/logioptionsplus_installer.zip",
+      "sourceFingerprint": "[\"https://download01.logi.com/web/ftp/pub/techsupport/optionsplus/logioptionsplus_installer.zip\",\"\\\"33d170592ac061a6ecb9e952a47a20bd\\\"\",\"Thu, 03 Dec 2026 14:50:28 GMT\",\"14712816\"]"
     },
     {
       "domain": "maccy.app",
       "name": "Maccy",
       "kind": "app",
+      "repo": "p0deje/Maccy",
       "host": "ubuntu",
-      "latest": "2.7.1",
-      "published": "2.7.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "2.8.0",
+      "published": "2.8.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "mediaarea.net",
       "name": "MediaInfo",
       "kind": "app",
+      "repo": "MediaArea/MediaInfo",
       "host": "macos",
-      "latest": "26.05",
-      "published": "26.05",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "26.10",
+      "published": "26.10",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "meetingbar.app",
       "name": "MeetingBar",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "4.11.6",
-      "published": "4.11.6",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "5.0.1",
+      "published": "5.0.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false,
+      "sourceUrl": "https://github.com/leits/MeetingBar/releases/latest/download/MeetingBar.dmg",
+      "sourceFingerprint": "[\"https://release-assets.githubusercontent.com/github-production-release-asset/262013713/1b3201e5-c628-4eb8-bfa2-66a9c9d2b299\",\"\\\"0x8DF3D13EE4698D6\\\"\",\"Sat, 07 Nov 2026 21:13:12 GMT\",\"8210845\"]"
     },
     {
       "domain": "meslo-lg-nerd-font",
       "name": "MesloLG Nerd Font",
       "kind": "font",
+      "repo": "ryanoasis/nerd-fonts",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "3.5.1",
       "published": "3.5.1",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "monitorcontrol.app",
       "name": "MonitorControl",
       "kind": "app",
+      "repo": "MonitorControl/MonitorControl",
       "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
       "latest": "4.4.0",
       "published": "4.4.0",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "muzzleapp.com",
       "name": "Muzzle",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "1.9",
       "published": "1.9",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "notion.so",
       "name": "Notion",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "4.5.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "7.46.1",
+      "published": "7.46.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "obsidian.md",
       "name": "Obsidian",
       "kind": "app",
+      "repo": "obsidianmd/obsidian-releases",
       "host": "macos",
-      "latest": "1.13.7",
-      "published": "1.13.7",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.15.1",
+      "published": "1.15.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "ollama.com",
       "name": "Ollama",
       "kind": "app",
+      "repo": "ollama/ollama",
       "host": "ubuntu",
-      "latest": null,
-      "published": "0.5.7",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "0.40.21",
+      "published": "0.40.21",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "open-sans",
       "name": "Open Sans",
       "kind": "font",
+      "repo": null,
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "3.003",
       "published": "3.003",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "orbstack.dev",
       "name": "OrbStack",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "2.2.3",
-      "published": "2.2.3",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "2.2.5",
+      "published": "2.2.5",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "pearcleaner.app",
       "name": "Pearcleaner",
       "kind": "app",
+      "repo": "alienator88/Pearcleaner",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "5.4.3",
       "published": "5.4.3",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "postman.com",
       "name": "Postman",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
-      "latest": null,
-      "published": "11.27.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "11.119.1",
+      "published": "11.119.1",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "raycast.com",
       "name": "Raycast",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "1.104.29",
-      "published": "1.104.29",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.104.39",
+      "published": "1.104.39",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "rectangle.app",
       "name": "Rectangle",
       "kind": "app",
+      "repo": "rxhanson/Rectangle",
       "host": "macos",
-      "latest": "1.100",
-      "published": "1.100",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "2.0.5",
+      "published": "2.0.5",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "roboto",
       "name": "Roboto",
       "kind": "font",
+      "repo": "googlefonts/roboto",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "2.138",
       "published": "2.138",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "signal.org",
       "name": "Signal",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "7.36.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "8.37.0",
+      "published": "8.37.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "slack.com",
       "name": "Slack",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "4.52.162",
-      "published": "4.52.162",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "4.53.292",
+      "published": "4.53.292",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "source-code-pro",
       "name": "Source Code Pro",
       "kind": "font",
+      "repo": "adobe-fonts/source-code-pro",
       "host": "ubuntu",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-arm64",
+          "host": "ubuntu"
+        },
+        {
+          "platform": "linux-x86-64",
+          "host": "ubuntu"
+        }
+      ],
       "latest": "2.042",
       "published": "2.042",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "spotify.com",
       "name": "Spotify",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "1.2.52",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.3.12.2781",
+      "published": "1.3.12.2781",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false,
+      "sourceUrl": "https://download.scdn.co/SpotifyARM64.dmg",
+      "sourceFingerprint": "[\"https://download.scdn.co/SpotifyARM64.dmg\",\"\\\"f421a32e27c88e9c096c434f6ac12631\\\"\",\"Thu, 03 Dec 2026 08:54:01 GMT\",\"181361212\"]"
     },
     {
       "domain": "stats.app",
       "name": "Stats",
       "kind": "app",
+      "repo": "exelban/stats",
       "host": "macos",
-      "latest": "3.0.17",
-      "published": "3.0.17",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "3.1.2",
+      "published": "3.1.2",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "tableplus.com",
       "name": "TablePlus",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "6.2.6",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "27.4.0",
+      "published": "27.4.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false,
+      "sourceUrl": "https://tableplus.com/release/osx/tableplus_latest",
+      "sourceFingerprint": "[\"https://files.tableplus.com/macos/854/TablePlus.dmg\",\"\\\"9b133fe19ab4438219849be32b0a9332\\\"\",\"Sat, 21 Nov 2026 05:11:28 GMT\",\"164606417\"]"
     },
     {
       "domain": "telegram.org",
       "name": "Telegram",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "5.8.0",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "13.4.0",
+      "published": "13.4.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "the-unarchiver.com",
       "name": "The Unarchiver",
       "kind": "app",
+      "repo": null,
       "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
       "latest": "4.3.9",
       "published": "4.3.9",
-      "needsUpdate": false
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "transmit.panic.com",
       "name": "Transmit",
       "kind": "app",
+      "repo": null,
       "host": "ubuntu",
-      "latest": "5.11.6",
-      "published": "5.11.6",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "ubuntu"
+        }
+      ],
+      "latest": "5.11.7",
+      "published": "5.11.7",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "tunnelblick.net",
       "name": "Tunnelblick",
       "kind": "app",
+      "repo": "Tunnelblick/Tunnelblick",
       "host": "macos",
-      "latest": "9.0.1",
-      "published": "9.0.1",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "10.0.3",
+      "published": "10.0.3",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "vlc.app",
       "name": "VLC",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": "3.0.23",
-      "published": "3.0.23",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "3.0.24",
+      "published": "3.0.24",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "warp.dev",
       "name": "Warp",
       "kind": "app",
+      "repo": null,
       "host": "macos",
-      "latest": null,
-      "published": "0.2025.01.21",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "0.2026.12.02.08.21.stable_02",
+      "published": "0.2026.12.02.08.21.stable_02",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     },
     {
       "domain": "whatsapp.com",
       "name": "WhatsApp",
       "kind": "app",
-      "host": "ubuntu",
-      "latest": "2.26.38.18",
-      "published": "2.26.38.18",
-      "needsUpdate": false
+      "repo": null,
+      "host": "macos",
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "26.48.23",
+      "published": "26.48.23",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false,
+      "sourceUrl": "https://web.whatsapp.com/desktop/mac_native/release/?extension=zip&configuration=Release",
+      "sourceFingerprint": "[\"https://scontent.xx.fbcdn.net/v/t39.16592-6/10000000_1918832592605336_773348269356304361_n.zip/WhatsApp-2.26.48.23.zip\",null,\"Thu, 03 Dec 2026 06:33:24 GMT\",\"383699292\"]"
     },
     {
       "domain": "zed.dev",
       "name": "Zed",
       "kind": "app",
+      "repo": "zed-industries/zed",
       "host": "macos",
-      "latest": "1.20.2",
-      "published": "1.20.2",
-      "needsUpdate": false
+      "targets": [
+        {
+          "platform": "darwin-arm64",
+          "host": "macos"
+        }
+      ],
+      "latest": "1.31.0",
+      "published": "1.31.0",
+      "needsUpdate": false,
+      "pendingTargets": [],
+      "force": false
     }
   ]
 }
