@@ -1768,6 +1768,11 @@ pub fn installWorkspaceCommandWithOptions(
         defer if (pkg_name_owned) |n| allocator.free(n);
         const pkg_name = pkg_name_owned orelse member.name;
 
+        // The delegated JavaScript package manager links its own workspaces in
+        // node_modules. A second Pantry link has no owner and requires symlink
+        // privileges on Windows.
+        if (js_ownership.members.contains(pkg_name) and js_ownership.enabled) continue;
+
         // Handle scoped packages (@scope/name)
         const link_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ pantry_dir, pkg_name });
         defer allocator.free(link_path);

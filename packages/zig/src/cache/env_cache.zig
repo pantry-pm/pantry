@@ -306,11 +306,6 @@ pub const EnvCache = struct {
         self.lock.lock();
         defer self.lock.unlock();
 
-        // Create unique temp file for race-safe atomic write
-        const pid: i64 = if (comptime builtin.os.tag == .windows) 0 else @intCast(std.c.getpid());
-        const temp_file = try std.fmt.allocPrint(self.allocator, "{s}.{d}.tmp", .{ cache_file, pid });
-        defer self.allocator.free(temp_file);
-
         // Build content in memory first
         const count = self.cache.count();
         var content = try std.ArrayList(u8).initCapacity(self.allocator, 64 + count * 192);
@@ -367,13 +362,10 @@ pub const EnvCache = struct {
             }
         }
 
-        // Write to temp file
-        const file = try io_helper.cwd().createFile(io_helper.io, temp_file, .{});
-        defer file.close(io_helper.io);
-        try io_helper.writeAllToFile(file, content.items);
-
-        // Atomic rename using io_helper
-        try io_helper.rename(temp_file, cache_file);
+        var file = try io_helper.cwd().createFileAtomic(io_helper.io, cache_file, .{ .replace = true });
+        defer file.deinit(io_helper.io);
+        try io_helper.writeAllToFile(file.file, content.items);
+        try file.replace(io_helper.io);
     }
 
     /// Load cache from disk (supports both V2 with dep_size and legacy V1)

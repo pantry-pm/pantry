@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const io_helper = @import("../io_helper.zig");
 const style = @import("../cli/style.zig");
 const LinkerMode = @import("../config/pantry_config.zig").LinkerMode;
@@ -50,34 +51,17 @@ pub fn installJsDepsWithPolicy(allocator: std.mem.Allocator, project_dir: []cons
     };
     defer allocator.free(bin);
 
-    // Build a sh -c command that prepends <project>/pantry/.bin to PATH so the
-    // JS PM can find node and its own helper bins even when the user invoked
-    // `pantry install` from a shell where PATH doesn't include pantry/.bin yet.
-    // Mirrors the lifecycle.zig PATH-wrapping pattern.
-    const wrapped_cmd = try buildWrappedCommandWithPolicy(allocator, project_dir, bin, pm, linker, frozen, ignore_scripts);
-    defer allocator.free(wrapped_cmd);
-
     style.print("{s}  Installing JS deps via {s}{s}\n", .{ style.dim, pm, style.reset });
 
-    // When our stdout carries machine-consumed output (`pantry shell:activate`
-    // is eval'd, `pantry env` likewise), the PM child must not inherit it —
-    // bun/npm progress lines would corrupt the emitted shell code. Route the
-    // child's stdout to stderr alongside our own diagnostics.
-    const exec_cmd = if (style.isDiagnosticsToStderr())
-        try std.fmt.allocPrint(allocator, "{{ {s} ; }} 1>&2", .{wrapped_cmd})
+    const term = if (builtin.os.tag == .windows and std.mem.eql(u8, pm, "bun"))
+        spawnWindowsBun(allocator, project_dir, bin, linker, frozen, ignore_scripts)
     else
-        try allocator.dupe(u8, wrapped_cmd);
-    defer allocator.free(exec_cmd);
+        spawnWrappedInstall(allocator, project_dir, bin, pm, linker, frozen, ignore_scripts);
 
-    const term = io_helper.spawnAndWait(.{
-        .argv = &[_][]const u8{ "sh", "-c", exec_cmd },
-        .cwd = io_helper.toCwd(project_dir),
-    }) catch |err| {
+    switch (term catch |err| {
         style.printWarn("{s} install failed to spawn: {}\n", .{ pm, err });
         return error.JsInstallSpawnFailed;
-    };
-
-    switch (term) {
+    }) {
         .exited => |code| {
             if (code != 0) {
                 style.printWarn("{s} install exited with code {d}\n", .{ pm, code });
@@ -92,6 +76,55 @@ pub fn installJsDepsWithPolicy(allocator: std.mem.Allocator, project_dir: []cons
 
     writeMarkerWithPolicy(allocator, project_dir, ignore_scripts);
     return true;
+}
+
+fn spawnWrappedInstall(allocator: std.mem.Allocator, project_dir: []const u8, bin: []const u8, pm: []const u8, linker: ?LinkerMode, frozen: bool, ignore_scripts: bool) !std.process.Child.Term {
+    // Build a sh -c command that prepends <project>/pantry/.bin to PATH so the
+    // JS PM can find node and its own helper bins even when the user invoked
+    // `pantry install` from a shell where PATH doesn't include pantry/.bin yet.
+    // Mirrors the lifecycle.zig PATH-wrapping pattern.
+    const wrapped_cmd = try buildWrappedCommandWithPolicy(allocator, project_dir, bin, pm, linker, frozen, ignore_scripts);
+    defer allocator.free(wrapped_cmd);
+
+    // When our stdout carries machine-consumed output (`pantry shell:activate`
+    // is eval'd, `pantry env` likewise), the PM child must not inherit it —
+    // bun/npm progress lines would corrupt the emitted shell code. Route the
+    // child's stdout to stderr alongside our own diagnostics.
+    const exec_cmd = if (style.isDiagnosticsToStderr())
+        try std.fmt.allocPrint(allocator, "{{ {s} ; }} 1>&2", .{wrapped_cmd})
+    else
+        try allocator.dupe(u8, wrapped_cmd);
+    defer allocator.free(exec_cmd);
+
+    return io_helper.spawnAndWait(.{
+        .argv = &[_][]const u8{ "sh", "-c", exec_cmd },
+        .cwd = io_helper.toCwd(project_dir),
+    });
+}
+
+fn spawnWindowsBun(allocator: std.mem.Allocator, project_dir: []const u8, bin: []const u8, linker: ?LinkerMode, frozen: bool, ignore_scripts: bool) !std.process.Child.Term {
+    var command: [6][]const u8 = undefined;
+    var args: std.ArrayListUnmanaged([]const u8) = .initBuffer(&command);
+    args.appendSliceAssumeCapacity(&.{ bin, "install" });
+    if (linker) |mode| args.appendSliceAssumeCapacity(&.{ "--linker", @tagName(mode) });
+    if (frozen) args.appendAssumeCapacity("--frozen-lockfile");
+    if (ignore_scripts) args.appendAssumeCapacity("--ignore-scripts");
+
+    const platform_env: std.process.Environ = .{ .block = .global };
+    var env = try platform_env.createMap(allocator);
+    defer env.deinit();
+    const tools = try std.fs.path.join(allocator, &.{ project_dir, "pantry", ".bin" });
+    defer allocator.free(tools);
+    const path = try std.fmt.allocPrint(allocator, "{s};{s}", .{ tools, env.get("PATH") orelse "" });
+    defer allocator.free(path);
+    try env.put("PATH", path);
+
+    return io_helper.spawnAndWait(.{
+        .argv = args.items,
+        .cwd = io_helper.toCwd(project_dir),
+        .environ_map = &env,
+        .stdout = if (style.isDiagnosticsToStderr()) .{ .file = std.Io.File.stderr() } else .inherit,
+    });
 }
 
 /// Marker file we write after a successful delegate run. We use it (not the
@@ -264,14 +297,15 @@ fn pickPackageManager(project_dir: []const u8, obj: std.json.ObjectMap) []const 
 /// project's own `pantry/.bin/<name>` (installed by `pantry install`) so we
 /// pick up the user-declared version, then falls back to PATH.
 fn resolveBin(allocator: std.mem.Allocator, project_dir: []const u8, name: []const u8) !?[]const u8 {
-    const local = try std.fs.path.join(allocator, &.{ project_dir, "pantry", ".bin", name });
+    const executable = if (builtin.os.tag == .windows and std.mem.eql(u8, name, "bun")) "bun.exe" else name;
+    const local = try std.fs.path.join(allocator, &.{ project_dir, "pantry", ".bin", executable });
     if (io_helper.accessAbsolute(local, .{})) |_| {
         return local;
     } else |_| {
         allocator.free(local);
     }
 
-    return io_helper.findExecutable(allocator, name) catch null;
+    return io_helper.findExecutable(allocator, executable) catch null;
 }
 
 /// Build `export PATH='<pantry/.bin>:<old PATH>' && <bin> install` so the child

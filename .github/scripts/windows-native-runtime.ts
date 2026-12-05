@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { installPackage } from '../../packages/ts-pantry/src/installer'
 
 assert.equal(process.platform, 'win32', 'This fixture must run on a real Windows host')
@@ -16,7 +16,11 @@ const proof: Record<string, unknown> = { passed: false, sourceCliSha256: Bun.SHA
 const env = { ...process.env, HOME: join(owned, 'home'), USERPROFILE: join(owned, 'home'), XDG_DATA_HOME: join(owned, 'data'), XDG_CACHE_HOME: join(owned, 'cache'), PATH: `${join(owned, 'missing-bin')};${join(owned, 'pantry/.bin')};${process.env.PATH ?? process.env.Path ?? ''}`, NO_COLOR: '1' }
 
 async function run(name: string, args: string[], cwd: string, extra: Record<string, string> = {}, expected = 0): Promise<string> {
-  const child = Bun.spawn(args, { cwd, env: { ...env, ...extra }, stdout: 'pipe', stderr: 'pipe', signal: AbortSignal.timeout(180_000) })
+  const childEnv = { ...env, ...extra }
+  for (const key of Object.keys(childEnv)) {
+    if (key !== 'PATH' && key.toUpperCase() === 'PATH') delete (childEnv as Record<string, string>)[key]
+  }
+  const child = Bun.spawn(args, { cwd, env: childEnv, stdout: 'pipe', stderr: 'pipe', signal: AbortSignal.timeout(180_000) })
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()])
   await Bun.write(join(artifacts, `${name}.log`), stdout + stderr)
   assert.equal(code, expected, `${name}: ${stdout}\n${stderr}`)
@@ -27,6 +31,28 @@ try {
   await mkdir(env.USERPROFILE, { recursive: true })
   const sdkBinary = await realpath(process.execPath)
   assert.equal((await run('sdk-bun-version', [sdkBinary, '--version'], owned)).trim(), '1.4.4')
+  const shellFreePath = [dirname(sdkBinary), join(process.env.SystemRoot!, 'System32')].join(';')
+  const jsWorkspace = join(owned, 'delegated JS workspace')
+  await mkdir(join(jsWorkspace, 'packages/local'), { recursive: true })
+  await Bun.write(join(jsWorkspace, 'package.json'), JSON.stringify({
+    name: 'delegated-workspace',
+    private: true,
+    workspaces: ['packages/*'],
+    dependencies: { '@fixture/workspace': 'workspace:*' },
+  }))
+  await Bun.write(join(jsWorkspace, 'packages/local/package.json'), JSON.stringify({
+    name: '@fixture/workspace',
+    version: '1.0.0',
+    main: 'index.cjs',
+  }))
+  await Bun.write(join(jsWorkspace, 'packages/local/index.cjs'), 'module.exports = 144\n')
+  for (const attempt of [1, 2]) {
+    const result = await run(`delegated-workspace-${attempt}`, [cli, 'install', '--ignore-scripts', '--verbose'], jsWorkspace, { PATH: shellFreePath })
+    assert.doesNotMatch(result, /RenameError|Failed to link/)
+  }
+  assert(!existsSync(join(jsWorkspace, 'pantry/@fixture/workspace')))
+  assert.equal((await run('delegated-workspace-require', [sdkBinary, '-e', 'console.log(require("@fixture/workspace"))'], jsWorkspace)).trim(), '144')
+
   // Pantry's SDK lays out the official Windows archive with bun.exe at its
   // root. Reuse those exact bytes in an isolated tree for the native installer.
   const packageRoot = join(owned, 'pantry/bun.com/v1.4.4')
@@ -43,13 +69,17 @@ try {
   await Bun.write(join(owned, 'local-dependency/package.json'), JSON.stringify({ name: '@fixture/local', version: '1.0.0', main: 'index.cjs' }))
   await Bun.write(join(owned, 'local-dependency/index.cjs'), 'module.exports = 143\n')
   await Bun.write(join(owned, 'package.json'), JSON.stringify({ name: 'windows-runtime-fixture', private: true, dependencies: { '@fixture/local': 'file:./local-dependency' } }))
-  await run('native-workspace-install', [cli, 'install', '--no-save', '--verbose'], owned)
+  const nativePath = [join(owned, 'pantry/.bin'), join(process.env.SystemRoot!, 'System32')].join(';')
+  const install = await run('native-workspace-install', [cli, 'install', '--no-save', '--verbose'], owned, { PATH: nativePath })
+  assert.match(install, /Installing JS deps via bun/)
+  assert.doesNotMatch(install, /RenameError|Failed to link/)
   const activated = join(owned, 'pantry/.bin/bun.exe')
   assert.equal((await run('native-activated-bun', [activated, '--version'], owned)).trim(), '1.4.4')
   assert.equal((await run('native-delegated-local-dependency', [activated, '-e', 'console.log(require("@fixture/local"))'], owned)).trim(), '143')
   assert.equal(Bun.SHA256.hash(await readFile(runtime), 'hex'), originalHash)
   proof.sdkRuntimeSha256 = originalHash
   proof.nativeRuntimeReusedAndActivated = true
+
 
   // This archived dev compiler exercises the registry format through the
   // native CLI, which previously treated every Windows Zig archive as a ZIP.
