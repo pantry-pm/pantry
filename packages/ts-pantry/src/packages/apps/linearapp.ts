@@ -3,7 +3,7 @@
  *
  * @domain `linear.app`
  * @programs `linear`
- * @version `1.53.0` (10 versions available)
+ * @version `1.53.0` (11 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install linear.app`
@@ -25,6 +25,7 @@ export const linearappPackage = {
     '1.53.0',
     '1.52.0',
     '1.51.0',
+    '1.32.9',
     '1.32.8',
     '1.32.7',
     '1.32.4',

@@ -3,7 +3,7 @@
  *
  * @domain `arc.net`
  * @programs `arc`
- * @version `1.175.0` (8 versions available)
+ * @version `1.176.1` (9 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install arc.net`
@@ -22,6 +22,7 @@ export const arcnetPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.176.1',
     '1.175.0',
     '1.174.3',
     '1.173.1',

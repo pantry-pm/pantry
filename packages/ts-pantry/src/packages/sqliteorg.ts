@@ -3,7 +3,7 @@
  *
  * @domain `sqlite.org`
  * @programs `sqlite3`
- * @version `3.54.1` (101 versions available)
+ * @version `3.54.1` (102 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install sqlite.org`
@@ -75,6 +75,7 @@ export const sqlitePackage = {
   versions: [
     '3.54.1',
     '3.54.0',
+    '3.53.7',
     '3.53.4',
     '3.53.3',
     '3.53.2',

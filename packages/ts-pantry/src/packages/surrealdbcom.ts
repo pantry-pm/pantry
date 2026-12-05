@@ -3,7 +3,7 @@
  *
  * @domain `surrealdb.com`
  * @programs `surreal`
- * @version `2023.9.1` (58 versions available)
+ * @version `2023.9.1` (59 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install surrealdb.com`
@@ -75,6 +75,7 @@ export const surrealdbcomPackage = {
   */
   versions: [
     '2023.9.1',
+    '4.0.2',
     '4.0.1',
     '4.0.0',
     '3.3.5',

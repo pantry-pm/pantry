@@ -3,7 +3,7 @@
  *
  * @domain `mercure.rocks`
  * @programs `mercure`
- * @version `1.1.7` (71 versions available)
+ * @version `helm-chart-0.21.11` (72 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install mercure.rocks`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "mercure"
  * console.log(pkg.description) // "🪽 An open, easy, fast, reliable and battery-ef..."
  * console.log(pkg.programs)    // ["mercure"]
- * console.log(pkg.versions[0]) // "1.1.7" (latest)
+ * console.log(pkg.versions[0]) // "helm-chart-0.21.11" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/mercure-rocks.md
@@ -68,6 +68,32 @@ export const mercurerocksPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    'helm-chart-0.21.11',
+    'helm-chart-0.21.10',
+    'helm-chart-0.21.9',
+    'helm-chart-0.21.8',
+    'helm-chart-0.21.7',
+    'helm-chart-0.21.6',
+    'helm-chart-0.21.5',
+    'helm-chart-0.21.4',
+    'helm-chart-0.21.3',
+    'helm-chart-0.21.2',
+    'helm-chart-0.21.1',
+    'helm-chart-0.20.2',
+    'helm-chart-0.20.1',
+    'helm-chart-0.20.0',
+    'helm-chart-0.19.3',
+    'helm-chart-0.19.2',
+    'helm-chart-0.19.1',
+    'helm-chart-0.19.0',
+    'helm-chart-0.18.4',
+    'helm-chart-0.18.3',
+    'helm-chart-0.18.2',
+    'helm-chart-0.18.1',
+    'helm-chart-0.18.0',
+    'helm-chart-0.17.1',
+    'helm-chart-0.17.0',
+    '1.1.8',
     '1.1.7',
     '1.1.6',
     '1.1.5',
@@ -114,31 +140,6 @@ export const mercurerocksPackage = {
     '0.18.0',
     '0.17.1',
     '0.17.0',
-    'helm-chart-0.21.11',
-    'helm-chart-0.21.10',
-    'helm-chart-0.21.9',
-    'helm-chart-0.21.8',
-    'helm-chart-0.21.7',
-    'helm-chart-0.21.6',
-    'helm-chart-0.21.5',
-    'helm-chart-0.21.4',
-    'helm-chart-0.21.3',
-    'helm-chart-0.21.2',
-    'helm-chart-0.21.1',
-    'helm-chart-0.20.2',
-    'helm-chart-0.20.1',
-    'helm-chart-0.20.0',
-    'helm-chart-0.19.3',
-    'helm-chart-0.19.2',
-    'helm-chart-0.19.1',
-    'helm-chart-0.19.0',
-    'helm-chart-0.18.4',
-    'helm-chart-0.18.3',
-    'helm-chart-0.18.2',
-    'helm-chart-0.18.1',
-    'helm-chart-0.18.0',
-    'helm-chart-0.17.1',
-    'helm-chart-0.17.0',
   ] as const,
   aliases: [] as const,
 }
