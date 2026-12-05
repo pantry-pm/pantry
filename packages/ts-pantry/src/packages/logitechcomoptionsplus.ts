@@ -19,7 +19,10 @@ export const logitechcomoptionsplusPackage = {
   companions: [] as const,
   dependencies: [] as const,
   buildDependencies: [] as const,
-  versions: ['2.3.879545'] as const,
+  versions: [
+    '3.0.1033036',
+    '2.3.879545',
+  ] as const,
   aliases: [] as const,
 }
 export type LogitechcomoptionsplusPackage = typeof logitechcomoptionsplusPackage

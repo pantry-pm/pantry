@@ -3,7 +3,7 @@
  *
  * @domain `spotify.com`
  * @programs `spotify`
- * @version `1.2.52` (3 versions available)
+ * @version `1.3.12.2781` (4 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install spotify.com`
@@ -21,7 +21,12 @@ export const spotifycomPackage = {
   companions: [] as const,
   dependencies: [] as const,
   buildDependencies: [] as const,
-  versions: ['1.2.52', '1.2.51', '1.2.50'] as const,
+  versions: [
+    '1.3.12.2781',
+    '1.2.52',
+    '1.2.51',
+    '1.2.50',
+  ] as const,
   aliases: ['spotify'] as const,
 }
 export type SpotifycomPackage = typeof spotifycomPackage

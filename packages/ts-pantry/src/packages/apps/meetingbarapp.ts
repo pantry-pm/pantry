@@ -3,7 +3,7 @@
  *
  * @domain `meetingbar.app`
  * @programs `meetingbar`
- * @version `4.10.0` (2 versions available)
+ * @version `5.0.1` (48 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install meetingbar.app`
@@ -22,6 +22,7 @@ export const meetingbarappPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '5.0.1',
     '4.11.6',
     '4.11.5',
     '4.11.4',

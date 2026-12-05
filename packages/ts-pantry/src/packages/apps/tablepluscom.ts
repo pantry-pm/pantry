@@ -3,7 +3,7 @@
  *
  * @domain `tableplus.com`
  * @programs `tableplus`
- * @version `6.2.6` (3 versions available)
+ * @version `27.4.0` (4 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install tableplus.com`
@@ -21,7 +21,12 @@ export const tablepluscomPackage = {
   companions: [] as const,
   dependencies: [] as const,
   buildDependencies: [] as const,
-  versions: ['6.2.6', '6.2.5', '6.2.4'] as const,
+  versions: [
+    '27.4.0',
+    '6.2.6',
+    '6.2.5',
+    '6.2.4',
+  ] as const,
   aliases: ['tableplus'] as const,
 }
 export type TablepluscomPackage = typeof tablepluscomPackage
