@@ -1278,8 +1278,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.1.2",
-      "published": "3.1.2",
+      "latest": "3.1.3",
+      "published": "3.1.3",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
