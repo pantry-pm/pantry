@@ -126,6 +126,7 @@ pub const Ownership = struct {
     }
 
     pub fn owns(self: *const Ownership, name: []const u8, source: package_types.PackageSource) bool {
+        if (source == .zig) return false;
         if (!self.enabled or !self.names.contains(name)) return false;
         // A dot in an npm name is not enough to make it a system dependency.
         // Keep legacy known system names and explicit system declarations.

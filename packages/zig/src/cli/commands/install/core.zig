@@ -26,7 +26,7 @@ const string = lib.string;
 const install = lib.install;
 
 fn shouldInstallWithNativePipeline(delegates_js_dependencies: bool, source: dependency_parser.DependencySource) bool {
-    return !delegates_js_dependencies or source == .pantry;
+    return !delegates_js_dependencies or source == .pantry or source == .zig;
 }
 
 fn resolutionLockMatches(
@@ -1172,6 +1172,7 @@ pub fn installCommandWithOptions(allocator: std.mem.Allocator, args: []const []c
                     .github => .github,
                     .git => .git,
                     .url => .http,
+                    .zig => .zig,
                 },
                 .github_owner = if (dep.github_ref) |ref| ref.owner else null,
                 .github_repo = if (dep.github_ref) |ref| ref.repo else null,
@@ -2227,6 +2228,7 @@ test "package.json delegates ordinary JS dependency sources" {
 
 test "package.json keeps explicit Pantry dependencies native" {
     try std.testing.expect(shouldInstallWithNativePipeline(true, .pantry));
+    try std.testing.expect(shouldInstallWithNativePipeline(true, .zig));
     try std.testing.expect(shouldInstallWithNativePipeline(false, .npm));
 }
 
@@ -2440,6 +2442,7 @@ fn installCompanionDepsFile(
                 .github => .github,
                 .git => .git,
                 .url => .http,
+                .zig => .zig,
             },
             .github_owner = if (dep.github_ref) |ref| ref.owner else null,
             .github_repo = if (dep.github_ref) |ref| ref.repo else null,

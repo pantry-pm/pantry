@@ -16,6 +16,7 @@ pub const DependencySource = enum {
     github, // GitHub repository
     git, // Generic git repository
     url, // Direct URL download
+    zig, // Pantry Zig package registry (/zig/packages/<name>)
 };
 
 pub const GitHubRef = struct {
@@ -70,6 +71,8 @@ pub const PackageDependency = struct {
         if (std.mem.startsWith(u8, self.name, "@")) return false;
         if (std.mem.startsWith(u8, self.name, "npm:")) return false;
         if (std.mem.startsWith(u8, self.name, "auto:")) return false;
+        if (std.mem.startsWith(u8, self.name, "zig:")) return false;
+        if (self.source == .zig) return false;
         return std.mem.indexOf(u8, self.name, ".") != null;
     }
 
@@ -1084,6 +1087,35 @@ pub fn parseZigPackageJson(allocator: std.mem.Allocator, file_path: []const u8) 
         }
     }
 
+    // Parse "zig" section for Pantry Zig registry packages (e.g., { "zig": { "zig-js": "0.2.2" } })
+    if (parsed.value.object.get("zig")) |zig_val| {
+        if (zig_val == .object) {
+            var zig_it = zig_val.object.iterator();
+            while (zig_it.next()) |entry| {
+                const pkg_name = entry.key_ptr.*;
+                const pkg_spec = entry.value_ptr.*;
+                var version: []const u8 = "latest";
+
+                if (pkg_spec == .string) {
+                    version = pkg_spec.string;
+                } else if (pkg_spec == .object) {
+                    if (pkg_spec.object.get("version")) |v| {
+                        if (v == .string) version = v.string;
+                    }
+                }
+
+                try deps.append(allocator, .{
+                    .name = try std.fmt.allocPrint(allocator, "zig:{s}", .{pkg_name}),
+                    .version = try allocator.dupe(u8, version),
+                    .global = false,
+                    .dep_type = .normal,
+                    .source = .zig,
+                    .github_ref = null,
+                });
+            }
+        }
+    }
+
     for (dep_sections) |section| {
         if (parsed.value.object.get(section.key)) |deps_value| {
             if (deps_value != .object) continue;
@@ -1121,6 +1153,10 @@ pub fn parseZigPackageJson(allocator: std.mem.Allocator, file_path: []const u8) 
                     {
                         source = "git";
                         url = version;
+                    } else if (std.mem.startsWith(u8, version, "zig:")) {
+                        source = "zig";
+                        const rest = version[4..];
+                        version = if (rest.len > 0) rest else "latest";
                     } else if (std.mem.startsWith(u8, version, "https://") or
                         std.mem.startsWith(u8, version, "http://"))
                     {
@@ -1201,6 +1237,8 @@ pub fn parseZigPackageJson(allocator: std.mem.Allocator, file_path: []const u8) 
                             .{ .p = "git:", .v = pkg_name }
                         else if (std.mem.eql(u8, source, "local"))
                             .{ .p = "local:", .v = url orelse pkg_name }
+                        else if (std.mem.eql(u8, source, "zig"))
+                            .{ .p = "zig:", .v = pkg_name }
                         else if (std.mem.eql(u8, source, "pantry") or std.mem.eql(u8, source, "pkgx"))
                             .{ .p = "", .v = pkg_name }
                         else
@@ -1227,6 +1265,8 @@ pub fn parseZigPackageJson(allocator: std.mem.Allocator, file_path: []const u8) 
                     .pantry
                 else if (std.mem.eql(u8, source, "npm"))
                     .npm
+                else if (std.mem.eql(u8, source, "zig"))
+                    .zig
                 else
                     .registry;
 
@@ -1509,4 +1549,38 @@ test "parseZigPackageJson with mixed explicit and simplified syntax" {
     // NOTE: Test disabled because Zig 0.16 Io.Dir doesn't have realpath.
     _ = test_content;
     _ = allocator;
+}
+
+test "parseZigPackageJson parses Pantry Zig registry dependencies" {
+    const allocator = std.testing.allocator;
+    const tmp_path = try std.fmt.allocPrint(allocator, "{s}/pantry-zig-deps-test.json", .{io_helper.getTempDir()});
+    defer allocator.free(tmp_path);
+    defer io_helper.deleteFile(tmp_path) catch {};
+
+    const f = try io_helper.createFile(tmp_path, .{});
+    try io_helper.writeAllToFile(f,
+        \\{
+        \\  "zig": {
+        \\    "zig-js": "0.2.2"
+        \\  },
+        \\  "dependencies": {
+        \\    "zig-regex": { "source": "zig", "version": "0.2.1" },
+        \\    "zig-gc": "zig:0.0.1"
+        \\  }
+        \\}
+    );
+    f.close(io_helper.io);
+
+    const deps = try parseZigPackageJson(allocator, tmp_path);
+    defer {
+        for (deps) |*dep| dep.deinit(allocator);
+        allocator.free(deps);
+    }
+
+    try std.testing.expectEqual(@as(usize, 3), deps.len);
+    for (deps) |dep| {
+        try std.testing.expectEqual(DependencySource.zig, dep.source);
+        try std.testing.expect(std.mem.startsWith(u8, dep.name, "zig:"));
+        try std.testing.expect(!dep.isSystemDep());
+    }
 }

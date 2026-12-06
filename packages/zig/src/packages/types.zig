@@ -27,6 +27,7 @@ pub const PackageSource = enum {
     git, // Git repository
     local, // Local filesystem path (linked package)
     ziglang, // Backward-compatible Zig source marker; routed through Pantry's mirror
+    zig, // Pantry Zig package registry (/zig/packages/<name>)
 
     pub fn toString(self: PackageSource) []const u8 {
         return switch (self) {
@@ -37,6 +38,7 @@ pub const PackageSource = enum {
             .git => "git",
             .local => "local",
             .ziglang => "ziglang",
+            .zig => "zig",
         };
     }
 
@@ -49,6 +51,7 @@ pub const PackageSource = enum {
         if (std.mem.eql(u8, s, "git")) return .git;
         if (std.mem.eql(u8, s, "local")) return .local;
         if (std.mem.eql(u8, s, "ziglang")) return .ziglang;
+        if (std.mem.eql(u8, s, "zig")) return .zig;
         return null;
     }
 };

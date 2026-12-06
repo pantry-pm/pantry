@@ -33,6 +33,7 @@ fn workspaceDependencySource(dep: lib.deps.parser.PackageDependency) lib.package
         .url => .http,
         .pantry => .pantry,
         .npm => .npm,
+        .zig => .zig,
         .registry => if (std.mem.indexOfScalar(u8, workspaceDependencyName(dep.name), '.') != null) .pantry else .npm,
     };
 }
@@ -1975,6 +1976,7 @@ test "workspace dependency source distinguishes npm names from system domains" {
     const system_dep = lib.deps.parser.PackageDependency{ .name = "nodejs.org", .version = "^20" };
     const explicit_npm_dep = lib.deps.parser.PackageDependency{ .name = "npm:bunfig", .version = "^0.15" };
     const explicit_pantry_dep = lib.deps.parser.PackageDependency{ .name = "zig-config", .version = "^0.1", .source = .pantry };
+    const zig_registry_dep = lib.deps.parser.PackageDependency{ .name = "zig:zig-js", .version = "0.2.2", .source = .zig };
     const url_dep = lib.deps.parser.PackageDependency{ .name = "http:archive", .version = "https://example.com/archive.tgz", .source = .url };
 
     try std.testing.expectEqual(lib.packages.PackageSource.npm, workspaceDependencySource(npm_dep));
@@ -1982,6 +1984,7 @@ test "workspace dependency source distinguishes npm names from system domains" {
     try std.testing.expectEqual(lib.packages.PackageSource.pantry, workspaceDependencySource(system_dep));
     try std.testing.expectEqual(lib.packages.PackageSource.npm, workspaceDependencySource(explicit_npm_dep));
     try std.testing.expectEqual(lib.packages.PackageSource.pantry, workspaceDependencySource(explicit_pantry_dep));
+    try std.testing.expectEqual(lib.packages.PackageSource.zig, workspaceDependencySource(zig_registry_dep));
     try std.testing.expectEqual(lib.packages.PackageSource.http, workspaceDependencySource(url_dep));
 }
 

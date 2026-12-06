@@ -1363,6 +1363,45 @@ const DownloadThreadCtx = struct {
                 continue;
             }
 
+            // .zig source: Zig library packages from registry.pantry.dev/zig/packages/<name>.
+            if (pkg.source == .zig) {
+                const spec = PackageSpec{
+                    .name = pkg.name,
+                    .version = pkg.version,
+                    .source = .zig,
+                };
+                const opts = installer_mod.InstallOptions{
+                    .verbose = ctx.verbose,
+                    .project_root = ctx.project_root,
+                    .quiet = ctx.show_progress,
+                };
+                if (ctx.installer.install(spec, opts)) |install_result_| {
+                    var ir = install_result_;
+                    defer ir.deinit(alloc);
+                    ctx.results[i] = .{
+                        .name = owned_name,
+                        .version = alloc.dupe(u8, ir.version) catch owned_version,
+                        .success = true,
+                        .from_cache = ir.from_cache,
+                    };
+                    if (ctx.verbose) {
+                        std.debug.print("[verbose:pipeline:download] zig-source installed: {s} @ {s}\n", .{ pkg.name, ir.version });
+                    }
+                } else |err| {
+                    const msg = std.fmt.allocPrint(alloc, "{s}", .{@errorName(err)}) catch null;
+                    ctx.results[i] = .{
+                        .name = owned_name,
+                        .version = owned_version,
+                        .success = false,
+                        .error_msg = msg,
+                    };
+                    if (ctx.verbose) {
+                        std.debug.print("[verbose:pipeline:download] zig-source FAILED: {s} @ {s}: {s}\n", .{ pkg.name, pkg.version, @errorName(err) });
+                    }
+                }
+                continue;
+            }
+
             if (pkg.source == .github or pkg.source == .git) {
                 var repo_buf: [512]u8 = undefined;
                 const spec: PackageSpec = if (pkg.source == .github) blk: {

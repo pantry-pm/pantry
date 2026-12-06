@@ -856,6 +856,12 @@ pub const Installer = struct {
             return try self.installFromUrl(spec, options);
         }
 
+        // Check if this is a Pantry Zig registry package (/zig/packages/<name>)
+        if (spec.source == .zig) {
+            if (options.verbose) std.debug.print("[verbose:installer] -> zig registry source: {s}@{s}\n", .{ spec.name, spec.version });
+            return try self.installFromZigRegistry(spec, options);
+        }
+
         // Zig artifacts are mirrored into Pantry by sync-zig-dev.yml. Even an
         // explicit ziglang source must install from our registry so builds do
         // not depend on a slow or disappearing upstream development archive.
@@ -1355,6 +1361,287 @@ pub const Installer = struct {
         return InstallResult{
             .name = try self.allocator.dupe(u8, spec.name),
             .version = try self.allocator.dupe(u8, spec.version),
+            .install_path = install_dir,
+            .from_cache = false,
+            .install_time_ms = @intCast(end_time - start_time),
+        };
+    }
+
+    fn isSafeZigPackageName(name: []const u8) bool {
+        if (name.len == 0 or name.len > 128) return false;
+        if (std.mem.indexOf(u8, name, "..") != null) return false;
+        for (name) |c| {
+            const ok = std.ascii.isAlphanumeric(c) or c == '-' or c == '_' or c == '.';
+            if (!ok) return false;
+        }
+        return name[0] != '.';
+    }
+
+    /// Install a Zig library package from the Pantry Zig registry
+    /// (`GET {registry}/zig/packages/{name}[/{version}]`), verify its SHA-256
+    /// artifact digest, and extract it into `{project}/{modules_dir}/{name}` so
+    /// `zig_zon_sync` and `build.zig` can consume it directly.
+    fn installFromZigRegistry(
+        self: *Installer,
+        spec: PackageSpec,
+        options: InstallOptions,
+    ) !InstallResult {
+        const start_ts_ = io_helper.clockGettime();
+        const start_time = @as(i64, @intCast(start_ts_.sec)) * 1000 + @divFloor(@as(i64, @intCast(start_ts_.nsec)), 1_000_000);
+
+        if (!isSafeZigPackageName(spec.name)) return error.InvalidPackageName;
+
+        const env_registry = io_helper.getenv("PANTRY_REGISTRY_URL");
+        const raw_registry = spec.registry orelse env_registry orelse "https://registry.pantry.dev";
+        const registry = std.mem.trimEnd(u8, raw_registry, "/");
+
+        const raw_ver = std.mem.trim(u8, spec.version, " \t\r\n");
+        const is_floating = raw_ver.len == 0 or
+            std.mem.eql(u8, raw_ver, "latest") or
+            std.mem.eql(u8, raw_ver, "*") or
+            raw_ver[0] == '^' or
+            raw_ver[0] == '~';
+        const exact_ver = if (!is_floating and raw_ver.len > 1 and raw_ver[0] == 'v' and std.ascii.isDigit(raw_ver[1]))
+            raw_ver[1..]
+        else
+            raw_ver;
+
+        // Determine install location first for exact-version fast cache hit
+        const base_install_dir = if (options.project_root) |project_root|
+            try std.fmt.allocPrint(self.allocator, "{s}/{s}/{s}", .{ project_root, self.modules_dir, spec.name })
+        else if (!is_floating)
+            try std.fmt.allocPrint(self.allocator, "{s}/packages/zig/{s}/{s}", .{ self.data_dir, spec.name, exact_ver })
+        else
+            null;
+        defer if (base_install_dir) |d| self.allocator.free(d);
+
+        if (!options.force and !is_floating) {
+            if (base_install_dir) |dir_path| {
+                const stamp_path = try std.fmt.allocPrint(self.allocator, "{s}/.pantry-zig-version", .{dir_path});
+                defer self.allocator.free(stamp_path);
+                const zon_path = try std.fmt.allocPrint(self.allocator, "{s}/build.zig.zon", .{dir_path});
+                defer self.allocator.free(zon_path);
+                if (io_helper.readFileAlloc(self.allocator, stamp_path, 256)) |stamp_bytes| {
+                    defer self.allocator.free(stamp_bytes);
+                    const stamped = std.mem.trim(u8, stamp_bytes, " \t\r\n");
+                    const has_zon = blk: {
+                        io_helper.accessAbsolute(zon_path, .{}) catch break :blk false;
+                        break :blk true;
+                    };
+                    if (has_zon and std.mem.eql(u8, stamped, exact_ver)) {
+                        const end_ts_ = io_helper.clockGettime();
+                        const end_time = @as(i64, @intCast(end_ts_.sec)) * 1000 + @divFloor(@as(i64, @intCast(end_ts_.nsec)), 1_000_000);
+                        return InstallResult{
+                            .name = try self.allocator.dupe(u8, spec.name),
+                            .version = try self.allocator.dupe(u8, exact_ver),
+                            .install_path = try self.allocator.dupe(u8, dir_path),
+                            .from_cache = true,
+                            .install_time_ms = @intCast(end_time - start_time),
+                        };
+                    }
+                } else |_| {}
+            }
+        }
+
+        const meta_url = if (is_floating)
+            try std.fmt.allocPrint(self.allocator, "{s}/zig/packages/{s}", .{ registry, spec.name })
+        else
+            try std.fmt.allocPrint(self.allocator, "{s}/zig/packages/{s}/{s}", .{ registry, spec.name, exact_ver });
+        defer self.allocator.free(meta_url);
+
+        if (options.verbose) {
+            std.debug.print("[verbose:zig] fetching metadata: {s}\n", .{meta_url});
+        }
+
+        const meta_body = io_helper.httpGetTimeout(self.allocator, meta_url, &.{}, 30_000) catch {
+            if (!options.quiet) {
+                style.print("  ✗ Failed to resolve Zig package metadata: {s}\n", .{meta_url});
+            }
+            return error.PackageNotFound;
+        };
+        defer self.allocator.free(meta_body);
+
+        const parsed = std.json.parseFromSlice(std.json.Value, self.allocator, meta_body, .{ .ignore_unknown_fields = true }) catch {
+            return error.InvalidRegistryResponse;
+        };
+        defer parsed.deinit();
+
+        if (parsed.value != .object) return error.InvalidRegistryResponse;
+        const ver_val = parsed.value.object.get("version") orelse return error.PackageNotFound;
+        if (ver_val != .string or ver_val.string.len == 0) return error.InvalidRegistryResponse;
+        const resolved_version = try self.allocator.dupe(u8, ver_val.string);
+        errdefer self.allocator.free(resolved_version);
+
+        const tarball_url = if (parsed.value.object.get("tarballUrl")) |u| blk: {
+            if (u == .string and u.string.len > 0) break :blk try self.allocator.dupe(u8, u.string);
+            break :blk try std.fmt.allocPrint(self.allocator, "{s}/zig/packages/{s}/{s}/tarball", .{ registry, spec.name, resolved_version });
+        } else try std.fmt.allocPrint(self.allocator, "{s}/zig/packages/{s}/{s}/tarball", .{ registry, spec.name, resolved_version });
+        defer self.allocator.free(tarball_url);
+
+        if (!std.mem.startsWith(u8, tarball_url, "https://") and !std.mem.startsWith(u8, tarball_url, "http://")) {
+            return error.InvalidUrlScheme;
+        }
+
+        const expected_sha256: ?[]const u8 = if (parsed.value.object.get("artifactSha256")) |s|
+            if (s == .string and s.string.len == 64) s.string else null
+        else
+            null;
+        const zig_hash: ?[]const u8 = if (parsed.value.object.get("hash")) |h|
+            if (h == .string and h.string.len > 0) h.string else null
+        else
+            null;
+
+        const install_dir = if (options.project_root) |project_root|
+            try std.fmt.allocPrint(self.allocator, "{s}/{s}/{s}", .{ project_root, self.modules_dir, spec.name })
+        else
+            try std.fmt.allocPrint(self.allocator, "{s}/packages/zig/{s}/{s}", .{ self.data_dir, spec.name, resolved_version });
+        errdefer self.allocator.free(install_dir);
+
+        // Re-check cache after resolving floating version (e.g. latest / ^0.2.2)
+        if (!options.force) {
+            const stamp_path = try std.fmt.allocPrint(self.allocator, "{s}/.pantry-zig-version", .{install_dir});
+            defer self.allocator.free(stamp_path);
+            const zon_path = try std.fmt.allocPrint(self.allocator, "{s}/build.zig.zon", .{install_dir});
+            defer self.allocator.free(zon_path);
+            if (io_helper.readFileAlloc(self.allocator, stamp_path, 256)) |stamp_bytes| {
+                defer self.allocator.free(stamp_bytes);
+                const stamped = std.mem.trim(u8, stamp_bytes, " \t\r\n");
+                const has_zon = blk: {
+                    io_helper.accessAbsolute(zon_path, .{}) catch break :blk false;
+                    break :blk true;
+                };
+                if (has_zon and std.mem.eql(u8, stamped, resolved_version)) {
+                    const end_ts_ = io_helper.clockGettime();
+                    const end_time = @as(i64, @intCast(end_ts_.sec)) * 1000 + @divFloor(@as(i64, @intCast(end_ts_.nsec)), 1_000_000);
+                    return InstallResult{
+                        .name = try self.allocator.dupe(u8, spec.name),
+                        .version = resolved_version,
+                        .install_path = install_dir,
+                        .from_cache = true,
+                        .install_time_ms = @intCast(end_time - start_time),
+                    };
+                }
+            } else |_| {}
+        }
+
+        if (!options.quiet) {
+            style.print("  → Downloading Zig package {s}@{s} from {s}\n", .{ spec.name, resolved_version, tarball_url });
+        }
+
+        const tarball_data = io_helper.httpGetTimeout(self.allocator, tarball_url, &.{}, 120_000) catch {
+            if (!options.quiet) {
+                style.print("  ✗ Failed to download Zig package tarball: {s}\n", .{tarball_url});
+            }
+            return error.DownloadFailed;
+        };
+        defer self.allocator.free(tarball_data);
+
+        if (expected_sha256) |expected_hex| {
+            var digest: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash(tarball_data, &digest, .{});
+            const actual_hex = std.fmt.bytesToHex(digest, .lower);
+            if (!std.ascii.eqlIgnoreCase(&actual_hex, expected_hex)) {
+                if (!options.quiet) {
+                    style.print("  ✗ Checksum mismatch for {s}@{s}: expected {s}, got {s}\n", .{ spec.name, resolved_version, expected_hex, actual_hex });
+                }
+                return error.ChecksumMismatch;
+            }
+        }
+
+        if (std.fs.path.dirname(install_dir)) |parent| {
+            try io_helper.makePath(parent);
+        }
+
+        const staging_dir = try std.fmt.allocPrint(self.allocator, "{s}.pantry-zig-staging-{d}", .{ install_dir, start_time });
+        defer self.allocator.free(staging_dir);
+        io_helper.deleteTree(staging_dir) catch {};
+        errdefer io_helper.deleteTree(staging_dir) catch {};
+        try io_helper.makePath(staging_dir);
+
+        {
+            var dest = try io_helper.cwd().openDir(io_helper.io, staging_dir, .{});
+            defer dest.close(io_helper.io);
+
+            var input_reader: std.Io.Reader = .fixed(tarball_data);
+            var window_buf: [65536]u8 = undefined;
+            var decompressor: std.compress.flate.Decompress = .init(&input_reader, .gzip, &window_buf);
+            std.tar.pipeToFileSystem(io_helper.io, dest, &decompressor.reader, .{
+                .strip_components = 0,
+            }) catch |err| {
+                if (!options.quiet) {
+                    style.print("  ✗ Failed to extract Zig package tarball: {}\n", .{err});
+                }
+                return error.ExtractionFailed;
+            };
+        }
+
+        // Support both flat Pantry tarballs (build.zig.zon at root) and
+        // single-directory tarballs (<dir>/build.zig.zon).
+        var payload_root: []const u8 = staging_dir;
+        var promoted_subdir: ?[]u8 = null;
+        defer if (promoted_subdir) |p| self.allocator.free(p);
+
+        const root_zon = try std.fmt.allocPrint(self.allocator, "{s}/build.zig.zon", .{staging_dir});
+        defer self.allocator.free(root_zon);
+        const has_root_zon = blk: {
+            io_helper.accessAbsolute(root_zon, .{}) catch break :blk false;
+            break :blk true;
+        };
+        if (!has_root_zon) {
+            var stage_iter_dir = try io_helper.openDirForIteration(staging_dir);
+            defer stage_iter_dir.close();
+            var it = stage_iter_dir.iterate();
+            var single_dir: ?[]u8 = null;
+            var dir_count: usize = 0;
+            while (try it.next()) |entry| {
+                if (entry.kind == .directory) {
+                    dir_count += 1;
+                    if (dir_count == 1) single_dir = try self.allocator.dupe(u8, entry.name);
+                }
+            }
+            defer if (single_dir) |d| self.allocator.free(d);
+            if (dir_count == 1 and single_dir != null) {
+                const candidate = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ staging_dir, single_dir.? });
+                const cand_zon = try std.fmt.allocPrint(self.allocator, "{s}/build.zig.zon", .{candidate});
+                defer self.allocator.free(cand_zon);
+                if (io_helper.accessAbsolute(cand_zon, .{})) |_| {
+                    promoted_subdir = candidate;
+                    payload_root = candidate;
+                } else |_| {
+                    self.allocator.free(candidate);
+                }
+            }
+        }
+
+        // Write version/hash metadata stamps inside payload_root
+        {
+            const stamp_path = try std.fmt.allocPrint(self.allocator, "{s}/.pantry-zig-version", .{payload_root});
+            defer self.allocator.free(stamp_path);
+            const f = try io_helper.createFile(stamp_path, .{});
+            defer f.close(io_helper.io);
+            try io_helper.writeAllToFile(f, resolved_version);
+            try io_helper.writeAllToFile(f, "\n");
+        }
+        if (zig_hash) |h| {
+            const hash_path = try std.fmt.allocPrint(self.allocator, "{s}/.pantry-zig-hash", .{payload_root});
+            defer self.allocator.free(hash_path);
+            const f = try io_helper.createFile(hash_path, .{});
+            defer f.close(io_helper.io);
+            try io_helper.writeAllToFile(f, h);
+            try io_helper.writeAllToFile(f, "\n");
+        }
+
+        io_helper.deleteTree(install_dir) catch {};
+        try io_helper.rename(payload_root, install_dir);
+        if (promoted_subdir != null) {
+            io_helper.deleteTree(staging_dir) catch {};
+        }
+
+        const end_ts_ = io_helper.clockGettime();
+        const end_time = @as(i64, @intCast(end_ts_.sec)) * 1000 + @divFloor(@as(i64, @intCast(end_ts_.nsec)), 1_000_000);
+        return InstallResult{
+            .name = try self.allocator.dupe(u8, spec.name),
+            .version = resolved_version,
             .install_path = install_dir,
             .from_cache = false,
             .install_time_ms = @intCast(end_time - start_time),

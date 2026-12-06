@@ -621,6 +621,8 @@ pub fn normalizePackageName(name: []const u8) []const u8 {
         return name[5..];
     } else if (std.mem.startsWith(u8, name, "git:")) {
         return name[4..];
+    } else if (std.mem.startsWith(u8, name, "zig:")) {
+        return name[4..];
     }
     return name;
 }
@@ -647,6 +649,8 @@ pub fn stripDisplayPrefix(name: []const u8) []const u8 {
     } else if (std.mem.startsWith(u8, name, "http:")) {
         return name[5..];
     } else if (std.mem.startsWith(u8, name, "git:")) {
+        return name[4..];
+    } else if (std.mem.startsWith(u8, name, "zig:")) {
         return name[4..];
     }
     return name;
