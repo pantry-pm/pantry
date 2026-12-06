@@ -3,7 +3,7 @@
  *
  * @domain `changie.dev`
  * @programs `changie`
- * @version `1.24.0` (11 versions available)
+ * @version `1.27.0` (53 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install changie.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "changie"
  * console.log(pkg.description) // "Automated changelog tool for preparing releases..."
  * console.log(pkg.programs)    // ["changie"]
- * console.log(pkg.versions[0]) // "1.24.0" (latest)
+ * console.log(pkg.versions[0]) // "1.27.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/changie-dev.md
@@ -67,6 +67,7 @@ export const changiedevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.27.0',
     '1.26.0',
     '1.25.2',
     '1.25.1',
