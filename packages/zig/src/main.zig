@@ -1677,6 +1677,10 @@ fn releaseAction(ctx: *cli.BaseCommand.ParseContext) !void {
     const no_changelog = ctx.hasOption("no-changelog");
     const no_push = ctx.hasOption("no-push");
     const skip_token_check = ctx.hasOption("skip-token-check");
+    const publish = ctx.hasOption("publish");
+    const registry = ctx.getOption("registry") orelse "https://registry.pantry.dev";
+    const token = ctx.getOption("token");
+    const verify = !ctx.hasOption("no-readback");
 
     const options = lib.commands.ReleaseOptions{
         .release_type = release_type,
@@ -1687,6 +1691,10 @@ fn releaseAction(ctx: *cli.BaseCommand.ParseContext) !void {
         .no_changelog = no_changelog,
         .no_push = no_push,
         .skip_token_check = skip_token_check,
+        .publish = publish,
+        .registry = registry,
+        .token = token,
+        .verify = verify,
     };
 
     const result = try lib.commands.releaseCommand(allocator, options);
@@ -5360,6 +5368,18 @@ pub fn main() !void {
 
     const rel_skip_token_opt = cli.Option.init("skip-token-check", "skip-token-check", "Release even if CI looks unable to publish the result", .bool);
     _ = try release_cmd.addOption(rel_skip_token_opt);
+
+    const rel_publish_opt = cli.Option.init("publish", "publish", "Also publish the package directly to the Pantry registry after tagging/pushing", .bool);
+    _ = try release_cmd.addOption(rel_publish_opt);
+
+    const rel_registry_opt = cli.Option.init("registry", "registry", "Registry URL for --publish (default: https://registry.pantry.dev)", .string);
+    _ = try release_cmd.addOption(rel_registry_opt);
+
+    const rel_token_opt = cli.Option.init("token", "token", "Authentication token for --publish", .string);
+    _ = try release_cmd.addOption(rel_token_opt);
+
+    const rel_no_readback_opt = cli.Option.init("no-readback", "no-readback", "Skip read-back hash verification after --publish", .bool);
+    _ = try release_cmd.addOption(rel_no_readback_opt);
 
     _ = release_cmd.setAction(releaseAction);
     _ = try root.addCommand(release_cmd);

@@ -11,6 +11,7 @@
 const std = @import("std");
 const io_helper = @import("../../io_helper.zig");
 const style = @import("../style.zig");
+const publish_zig = @import("publish_zig.zig");
 
 pub const CommandResult = @import("common.zig").CommandResult;
 
@@ -33,6 +34,14 @@ pub const ReleaseOptions = struct {
     skip_token_check: bool = false,
     /// Custom tag name pattern (default: v{version})
     tag_name: ?[]const u8 = null,
+    /// Also publish the package directly to the Pantry registry after tagging/pushing.
+    publish: bool = false,
+    /// Registry URL used with --publish (default: https://registry.pantry.dev)
+    registry: []const u8 = "https://registry.pantry.dev",
+    /// Explicit auth token used with --publish
+    token: ?[]const u8 = null,
+    /// Verify the published artifact on read-back when --publish is set
+    verify: bool = true,
 };
 
 /// Find a binary in PATH or pantry's bin directories.
@@ -143,19 +152,8 @@ const SemVer = struct {
 fn readZonVersion(allocator: std.mem.Allocator) ?[]const u8 {
     const content = io_helper.readFileAlloc(allocator, "build.zig.zon", 1 << 20) catch return null;
     defer allocator.free(content);
-    const key = ".version";
-    const key_pos = std.mem.indexOf(u8, content, key) orelse return null;
-    var i = key_pos + key.len;
-    // skip to opening quote
-    while (i < content.len and content[i] != '"') : (i += 1) {
-        if (content[i] == '\n') return null;
-    }
-    if (i >= content.len) return null;
-    i += 1; // past opening quote
-    const start = i;
-    while (i < content.len and content[i] != '"') : (i += 1) {}
-    if (i >= content.len) return null;
-    return allocator.dupe(u8, content[start..i]) catch return null;
+    const span = findZonVersionSpan(content) orelse return null;
+    return allocator.dupe(u8, content[span.start..span.end]) catch return null;
 }
 
 /// Rewrite the `.version = "..."` value in build.zig.zon in CWD to `new_version`.
@@ -165,20 +163,10 @@ fn readZonVersion(allocator: std.mem.Allocator) ?[]const u8 {
 fn writeZonVersion(allocator: std.mem.Allocator, new_version: []const u8) bool {
     const content = io_helper.readFileAlloc(allocator, "build.zig.zon", 1 << 20) catch return false;
     defer allocator.free(content);
-    const key = ".version";
-    const key_pos = std.mem.indexOf(u8, content, key) orelse return false;
-    var i = key_pos + key.len;
-    while (i < content.len and content[i] != '"') : (i += 1) {
-        if (content[i] == '\n') return false;
-    }
-    if (i >= content.len) return false;
-    const val_start = i + 1; // first char inside quotes
-    var j = val_start;
-    while (j < content.len and content[j] != '"') : (j += 1) {}
-    if (j >= content.len) return false;
+    const span = findZonVersionSpan(content) orelse return false;
 
     const out = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{
-        content[0..val_start], new_version, content[j..],
+        content[0..span.start], new_version, content[span.end..],
     }) catch return false;
     defer allocator.free(out);
 
@@ -286,25 +274,34 @@ fn computeNewVersion(allocator: std.mem.Allocator, current: SemVer, release_type
 }
 
 /// Rewrite the `"version": "..."` value in package.json if present.
-fn writePackageJsonVersion(allocator: std.mem.Allocator, new_version: []const u8) void {
-    const content = io_helper.readFileAlloc(allocator, "package.json", 1 << 20) catch return;
+fn writePackageJsonVersion(allocator: std.mem.Allocator, new_version: []const u8) bool {
+    const content = io_helper.readFileAlloc(allocator, "package.json", 1 << 20) catch return false;
     defer allocator.free(content);
     const key = "\"version\"";
-    const key_pos = std.mem.indexOf(u8, content, key) orelse return;
+    const key_pos = std.mem.indexOf(u8, content, key) orelse return false;
     var i = key_pos + key.len;
     while (i < content.len and content[i] != '"') : (i += 1) {
-        if (content[i] == '{') return;
+        if (content[i] == '{') return false;
     }
-    if (i >= content.len) return;
+    if (i >= content.len) return false;
     const val_start = i + 1;
     var j = val_start;
     while (j < content.len and content[j] != '"') : (j += 1) {}
-    if (j >= content.len) return;
-    const out = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ content[0..val_start], new_version, content[j..] }) catch return;
+    if (j >= content.len) return false;
+    const out = std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ content[0..val_start], new_version, content[j..] }) catch return false;
     defer allocator.free(out);
-    const file = io_helper.createFile("package.json", .{}) catch return;
+    const file = io_helper.createFile("package.json", .{}) catch return false;
     defer io_helper.closeFile(file);
-    io_helper.writeAllToFile(file, out) catch return;
+    io_helper.writeAllToFile(file, out) catch return false;
+    return true;
+}
+
+fn gitTagExists(allocator: std.mem.Allocator, tag: []const u8) bool {
+    const ref = std.fmt.allocPrint(allocator, "refs/tags/{s}", .{tag}) catch return false;
+    defer allocator.free(ref);
+    const out = gitCapture(allocator, &.{ "git", "rev-parse", "--verify", "--quiet", ref }) orelse return false;
+    allocator.free(out);
+    return true;
 }
 
 fn gitRun(allocator: std.mem.Allocator, args: []const []const u8) bool {
@@ -585,22 +582,60 @@ pub fn releaseCommand(allocator: std.mem.Allocator, options: ReleaseOptions) !Co
     };
     defer allocator.free(new_version);
 
+    const tag = if (options.tag_name) |t| try allocator.dupe(u8, t) else try std.fmt.allocPrint(allocator, "v{s}", .{new_version});
+    defer allocator.free(tag);
+
+    if (gitTagExists(allocator, tag)) {
+        const msg = try std.fmt.allocPrint(allocator, "git tag '{s}' already exists — choose a newer version", .{tag});
+        return .{ .exit_code = 1, .message = msg };
+    }
+
     style.print("{s}>{s} {s} -> {s}{s}{s}\n", .{ style.dim, style.reset, current_str, style.green_bold, new_version, style.reset });
 
     if (options.dry_run) {
+        if (options.publish and publish_zig.isZigPackageDir(allocator, ".")) {
+            style.print("\n", .{});
+            var preview = try publish_zig.publishZigCommand(allocator, ".", .{
+                .registry = options.registry,
+                .token = options.token,
+                .dry_run = true,
+                .verify = false,
+            });
+            defer preview.deinit(allocator);
+            if (preview.message) |msg| style.print("{s}\n", .{msg});
+            if (preview.exit_code != 0) return .{ .exit_code = preview.exit_code, .message = null };
+        }
         style.print("  {s}(dry run — no changes applied){s}\n", .{ style.dim, style.reset });
         return .{ .exit_code = 0, .message = null };
     }
 
     // Apply the version to the config files.
-    _ = writeZonVersion(allocator, new_version);
-    writePackageJsonVersion(allocator, new_version);
+    const wrote_zon = writeZonVersion(allocator, new_version);
+    const wrote_pkg = writePackageJsonVersion(allocator, new_version);
 
     // Regenerate the changelog from git history.
-    if (!options.no_changelog) generateChangelog(allocator, new_version);
+    var wrote_changelog = false;
+    if (!options.no_changelog) {
+        generateChangelog(allocator, new_version);
+        wrote_changelog = true;
+    }
 
-    // Stage only the release-owned files.
-    _ = gitRun(allocator, &.{ "git", "add", "build.zig.zon", "package.json", "CHANGELOG.md" });
+    // Stage ONLY the release-owned files that were actually written so
+    // `git add` never fails with exit 128 on a missing optional manifest.
+    var add_args: std.ArrayList([]const u8) = .empty;
+    defer add_args.deinit(allocator);
+    try add_args.append(allocator, "git");
+    try add_args.append(allocator, "add");
+    try add_args.append(allocator, "--");
+    if (wrote_zon) try add_args.append(allocator, "build.zig.zon");
+    if (wrote_pkg) try add_args.append(allocator, "package.json");
+    if (wrote_changelog) try add_args.append(allocator, "CHANGELOG.md");
+    if (add_args.items.len <= 3) {
+        return CommandResult.err(allocator, "No release files were updated to commit");
+    }
+    if (!gitRun(allocator, add_args.items)) {
+        return CommandResult.err(allocator, "git add failed");
+    }
 
     const commit_msg = try std.fmt.allocPrint(allocator, "chore: release v{s}", .{new_version});
     defer allocator.free(commit_msg);
@@ -608,19 +643,37 @@ pub fn releaseCommand(allocator: std.mem.Allocator, options: ReleaseOptions) !Co
         return CommandResult.err(allocator, "git commit failed");
     }
 
-    const tag = if (options.tag_name) |t| try allocator.dupe(u8, t) else try std.fmt.allocPrint(allocator, "v{s}", .{new_version});
-    defer allocator.free(tag);
     if (!gitRun(allocator, &.{ "git", "tag", tag })) {
         return CommandResult.err(allocator, "git tag failed");
     }
 
     if (!options.no_push) {
-        _ = gitRun(allocator, &.{ "git", "push" });
-        _ = gitRun(allocator, &.{ "git", "push", "origin", tag });
+        if (!gitRun(allocator, &.{ "git", "push" })) {
+            return CommandResult.err(allocator, "git push failed");
+        }
+        if (!gitRun(allocator, &.{ "git", "push", "origin", tag })) {
+            return CommandResult.err(allocator, "git push tag failed");
+        }
     }
 
     style.print("\n{s}{s}{s} released {s}\n", .{ style.green, style.check, style.reset, tag });
-    if (!options.no_push) {
+
+    if (options.publish) {
+        if (publish_zig.isZigPackageDir(allocator, ".")) {
+            style.print("\n", .{});
+            var pub_res = try publish_zig.publishZigCommand(allocator, ".", .{
+                .registry = options.registry,
+                .token = options.token,
+                .dry_run = false,
+                .verify = options.verify,
+            });
+            defer pub_res.deinit(allocator);
+            if (pub_res.message) |msg| style.print("{s}\n", .{msg});
+            if (pub_res.exit_code != 0) return .{ .exit_code = pub_res.exit_code, .message = null };
+        } else {
+            style.print("  {s}Use `pantry publish` to publish non-Zig packages directly{s}\n", .{ style.dim, style.reset });
+        }
+    } else if (!options.no_push) {
         style.print("  {s}GitHub Action will create the release and publish to the registry{s}\n", .{ style.dim, style.reset });
     }
     return .{ .exit_code = 0, .message = null };
@@ -640,6 +693,49 @@ fn getPackageVersion(allocator: std.mem.Allocator) ?[]const u8 {
     while (i < content.len and content[i] != '"') : (i += 1) {}
     if (i >= content.len) return null;
     return allocator.dupe(u8, content[start..i]) catch null;
+}
+
+const VersionSpan = struct {
+    start: usize,
+    end: usize,
+};
+
+fn isZonIdentChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
+}
+
+/// Find the byte span inside the quotes of `.version = "..."` in a build.zig.zon,
+/// skipping `//` line comments and ignoring other fields like `.minimum_zig_version`.
+fn findZonVersionSpan(content: []const u8) ?VersionSpan {
+    const key = ".version";
+    var i: usize = 0;
+    while (i < content.len) {
+        if (i + 1 < content.len and content[i] == '/' and content[i + 1] == '/') {
+            const nl = std.mem.indexOfScalarPos(u8, content, i + 2, '\n') orelse return null;
+            i = nl + 1;
+            continue;
+        }
+        if (std.mem.startsWith(u8, content[i..], key)) {
+            const before_ok = i == 0 or (!isZonIdentChar(content[i - 1]) and content[i - 1] != '.');
+            const after = i + key.len;
+            const after_ok = after >= content.len or !isZonIdentChar(content[after]);
+            if (before_ok and after_ok) {
+                var p = after;
+                while (p < content.len and (content[p] == ' ' or content[p] == '\t')) : (p += 1) {}
+                if (p < content.len and content[p] == '=') {
+                    p += 1;
+                    while (p < content.len and (content[p] == ' ' or content[p] == '\t')) : (p += 1) {}
+                    if (p < content.len and content[p] == '"') {
+                        const val_start = p + 1;
+                        const val_end = std.mem.indexOfScalarPos(u8, content, val_start, '"') orelse return null;
+                        return .{ .start = val_start, .end = val_end };
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return null;
 }
 
 // ============================================================================
@@ -696,4 +792,17 @@ test "a workflow needing no pantry credential leaves nothing to ask GitHub about
     // An empty set is what keeps the preflight free for repositories that do
     // not publish to pantry: no names, no `gh` call, no network.
     try testing.expectEqual(@as(usize, 0), names.items.len);
+}
+
+test "findZonVersionSpan skips comments and minimum_zig_version" {
+    const zon =
+        \\.{
+        \\    .name = .zig_js,
+        \\    // .version = "9.9.9",
+        \\    .minimum_zig_version = "0.18.0-dev",
+        \\    .version = "0.0.1",
+        \\}
+    ;
+    const span = findZonVersionSpan(zon).?;
+    try testing.expectEqualStrings("0.0.1", zon[span.start..span.end]);
 }

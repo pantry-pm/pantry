@@ -71,16 +71,28 @@ fn skipSpace(text: []const u8, start: usize) usize {
     return i;
 }
 
-/// The first `.<field> = ` in `text`: index just past the `=` and spaces, and
-/// where the `.field` began. `\.field\s*=\s*` in the action's regexes.
+/// The first `.<field> = ` in `text` outside `//` line comments: index just
+/// past the `=` and spaces, and where the `.field` began.
 fn findField(text: []const u8, field: []const u8) ?struct { start: usize, value: usize } {
-    var from: usize = 0;
-    while (std.mem.indexOfPos(u8, text, from, field)) |at| {
-        from = at + 1;
-        const after = at + field.len;
-        const eq = skipSpace(text, after);
-        if (eq >= text.len or text[eq] != '=') continue;
-        return .{ .start = at, .value = skipSpace(text, eq + 1) };
+    var i: usize = 0;
+    while (i < text.len) {
+        if (i + 1 < text.len and text[i] == '/' and text[i + 1] == '/') {
+            const nl = std.mem.indexOfScalarPos(u8, text, i + 2, '\n') orelse return null;
+            i = nl + 1;
+            continue;
+        }
+        if (std.mem.startsWith(u8, text[i..], field)) {
+            const before_ok = i == 0 or (!isIdentChar(text[i - 1]) and text[i - 1] != '.');
+            const after = i + field.len;
+            const after_ok = after >= text.len or !isIdentChar(text[after]);
+            if (before_ok and after_ok) {
+                const eq = skipSpace(text, after);
+                if (eq < text.len and text[eq] == '=') {
+                    return .{ .start = i, .value = skipSpace(text, eq + 1) };
+                }
+            }
+        }
+        i += 1;
     }
     return null;
 }
@@ -462,18 +474,40 @@ fn verifyServed(allocator: std.mem.Allocator, registry: []const u8, name: []cons
 // Command
 // ---------------------------------------------------------------------------
 
-/// True when `dir` is a Zig package and not a JavaScript one, so `pantry
-/// publish` with no flags means this.
+/// Returns true when a `package.json` looks like a publishable JS package
+/// (has a non-empty top-level `"version"` and is not marked `"private": true`).
+/// Zig repos often keep a private docs/tooling `package.json` alongside
+/// `build.zig.zon`; that should not prevent `pantry publish` from publishing
+/// the Zig package.
+fn packageJsonIsPublishable(allocator: std.mem.Allocator, pkg_path: []const u8) bool {
+    const content = io_helper.readFileAlloc(allocator, pkg_path, 1 << 20) catch return false;
+    defer allocator.free(content);
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, content, .{}) catch return false;
+    defer parsed.deinit();
+    if (parsed.value != .object) return false;
+    const obj = parsed.value.object;
+    if (obj.get("private")) |priv| {
+        if (priv == .bool and priv.bool) return false;
+    }
+    const ver = obj.get("version") orelse return false;
+    return ver == .string and ver.string.len > 0;
+}
+
+/// True when `dir` is a Zig package and not a publishable JavaScript one, so
+/// `pantry publish` with no flags publishes the `build.zig.zon` package.
 pub fn isZigPackageDir(allocator: std.mem.Allocator, relative: []const u8) bool {
     const dir = io_helper.realpathAlloc(allocator, relative) catch return false;
     defer allocator.free(dir);
     const zon = std.fs.path.join(allocator, &.{ dir, "build.zig.zon" }) catch return false;
     defer allocator.free(zon);
-    const pkg = std.fs.path.join(allocator, &.{ dir, "package.json" }) catch return false;
-    defer allocator.free(pkg);
     const has_zon = if (io_helper.accessAbsolute(zon, .{})) |_| true else |_| false;
+    if (!has_zon) return false;
+
+    const pkg = std.fs.path.join(allocator, &.{ dir, "package.json" }) catch return true;
+    defer allocator.free(pkg);
     const has_pkg = if (io_helper.accessAbsolute(pkg, .{})) |_| true else |_| false;
-    return has_zon and !has_pkg;
+    if (!has_pkg) return true;
+    return !packageJsonIsPublishable(allocator, pkg);
 }
 
 fn fail(allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) !CommandResult {
@@ -607,6 +641,50 @@ test "zig publish: build.zig.zon name, version and paths read as the action read
 
     try std.testing.expectError(error.ZonNameMissing, parseManifest(a, ".{ .version = \"1.0.0\" }"));
     try std.testing.expectError(error.ZonVersionMissing, parseManifest(a, ".{ .name = .x }"));
+
+    // Commented-out fields must not shadow real fields.
+    const commented = try parseManifest(a,
+        \\.{
+        \\    // .name = .wrong_name,
+        \\    .name = .zig_js,
+        \\    // .version = "0.0.0",
+        \\    .version = "0.1.0",
+        \\    .paths = .{
+        \\        "build.zig",
+        \\        // Imported while compiling build.zig, including for module consumers.
+        \\        "bench/wasm_threads_comparison.js",
+        \\    },
+        \\}
+    );
+    defer commented.deinit(a);
+    try std.testing.expectEqualStrings("zig-js", commented.name);
+    try std.testing.expectEqualStrings("0.1.0", commented.version);
+    try std.testing.expectEqual(@as(usize, 2), commented.paths.len);
+    try std.testing.expectEqualStrings("bench/wasm_threads_comparison.js", commented.paths[1]);
+}
+
+test "zig publish: isZigPackageDir ignores private or unversioned docs package.json" {
+    const a = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io_helper.io, .{ .sub_path = "build.zig.zon", .data = ".{ .name = .zig_js, .version = \"0.1.0\" }\n" });
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const root = buf[0..try tmp.dir.realPath(io_helper.io, &buf)];
+
+    // Pure Zig repo
+    try std.testing.expect(isZigPackageDir(a, root));
+
+    // Zig repo with private docs package.json (no version)
+    try tmp.dir.writeFile(io_helper.io, .{ .sub_path = "package.json", .data = "{\"name\":\"zig-js-docs\",\"private\":true}\n" });
+    try std.testing.expect(isZigPackageDir(a, root));
+
+    // Zig repo with private package.json that has a version
+    try tmp.dir.writeFile(io_helper.io, .{ .sub_path = "package.json", .data = "{\"name\":\"zig-js-docs\",\"version\":\"0.0.1\",\"private\":true}\n" });
+    try std.testing.expect(isZigPackageDir(a, root));
+
+    // Dual repo with publishable JS package.json
+    try tmp.dir.writeFile(io_helper.io, .{ .sub_path = "package.json", .data = "{\"name\":\"zig-js\",\"version\":\"0.1.0\"}\n" });
+    try std.testing.expect(!isZigPackageDir(a, root));
 }
 
 test "zig publish: the response handling matches the action" {
