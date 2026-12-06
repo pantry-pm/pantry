@@ -3,7 +3,7 @@
  *
  * @domain `k9scli.io`
  * @programs `k9s`
- * @version `0.50.18` (64 versions available)
+ * @version `0.60.0` (52 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install k9scli.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "k9s"
  * console.log(pkg.description) // "🐶 Kubernetes CLI To Manage Your Clusters In St..."
  * console.log(pkg.programs)    // ["k9s"]
- * console.log(pkg.versions[0]) // "0.50.18" (latest)
+ * console.log(pkg.versions[0]) // "0.60.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/k9scli-io.md
@@ -68,6 +68,7 @@ export const k9scliioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.60.0',
     '0.51.0',
     '0.50.18',
     '0.50.17',
