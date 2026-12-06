@@ -1175,10 +1175,18 @@ async function publishZigPackage(registryUrl: string, token: string, cwd: string
 
   const zonContent = fs.readFileSync(zonPath, 'utf-8')
 
+  // Strip `//` line comments before extracting fields so comments inside
+  // `.paths` (including commas inside comments!) or commented-out `.version`
+  // lines never break parsing or `tar`.
+  const strippedZon = zonContent
+    .split('\n')
+    .map(line => line.replace(/\/\/.*$/, ''))
+    .join('\n')
+
   // Extract name and version from build.zig.zon
   // .name = .package_name or .name = .@"package-name" or .name = "package-name"
-  const nameMatch = zonContent.match(/\.name\s*=\s*(?:\.@"([^"]+)"|\.(\w+)|"([^"]+)")/)
-  const versionMatch = zonContent.match(/\.version\s*=\s*"([^"]+)"/)
+  const nameMatch = strippedZon.match(/(?<![\w.])\.name\s*=\s*(?:\.@"([^"]+)"|\.(\w+)|"([^"]+)")/)
+  const versionMatch = strippedZon.match(/(?<![\w.])\.version\s*=\s*"([^"]+)"/)
 
   if (!nameMatch) throw new Error('Could not parse .name from build.zig.zon')
   if (!versionMatch) throw new Error('Could not parse .version from build.zig.zon')
@@ -1194,8 +1202,8 @@ async function publishZigPackage(registryUrl: string, token: string, cwd: string
     core.info(`Normalized package name ${rawName} -> ${name}`)
   core.info(`Package: ${name}@${version}`)
 
-  // Collect paths from build.zig.zon .paths field
-  const pathsMatch = zonContent.match(/\.paths\s*=\s*\.?\{([^}]+)\}/)
+  // Collect paths from build.zig.zon .paths field (already comment-stripped)
+  const pathsMatch = strippedZon.match(/(?<![\w.])\.paths\s*=\s*\.?\{([^}]+)\}/)
   let includePaths: string[] = []
   if (pathsMatch) {
     includePaths = pathsMatch[1]
@@ -1213,15 +1221,16 @@ async function publishZigPackage(registryUrl: string, token: string, cwd: string
   let output = ''
   let stderr = ''
   let exitCode = 1
+  const tarEnv = { ...process.env, COPYFILE_DISABLE: '1' } as Record<string, string>
   try {
     if (includePaths.length > 0) {
       // Use explicit paths from build.zig.zon (`--` prevents leading `-` option injection)
       core.info(`Including: ${includePaths.join(', ')}`)
-      await exec.exec('tar', ['czf', tarballPath, '--', ...includePaths], { cwd })
+      await exec.exec('tar', ['czf', tarballPath, '--', ...includePaths], { cwd, env: tarEnv })
     }
     else {
       // Fallback: include common zig package files
-      await exec.exec('tar', ['czf', tarballPath, '--', 'build.zig', 'build.zig.zon', 'src'], { cwd })
+      await exec.exec('tar', ['czf', tarballPath, '--', 'build.zig', 'build.zig.zon', 'src'], { cwd, env: tarEnv })
     }
 
     if (!fs.existsSync(tarballPath)) {
