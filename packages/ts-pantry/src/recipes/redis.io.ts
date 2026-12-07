@@ -37,17 +37,14 @@ export const recipe: Recipe = {
       // edit is scoped to that one target so `module_tests:` itself and the
       // `test:` target keep working for anyone running them.
       "sed -i.bak 's/^\\(all:.*\\) module_tests$/\\1/' src/Makefile",
-      // PREFIX goes on the make COMMAND LINE, not in the environment. Redis
-      // 8.10.1's top-level Makefile ignores an environment PREFIX and installs
-      // to /usr/local/bin regardless. Locally that fails loudly with
-      // "mkdir: /usr/local/bin: Permission denied"; on a CI runner /usr/local
-      // IS writable, so `make install` exits 0 having put the binaries
-      // somewhere we never look, and the build fails one step later with
-      // "Build produced no files in /tmp/buildkit-install-redis.io" — with
-      // nothing in the log pointing at the cause. A command-line variable
-      // beats both the environment and any makefile assignment, so this cannot
-      // be overridden again.
-      'make install PREFIX={{prefix}}',
+      // Run `make -C src install` rather than top-level `make install`: Redis
+      // 8.12+ changed top-level `install` to delegate to `deploy` ->
+      // `scripts/build.sh`, which tries to compile bundled Stack modules
+      // (redisbloom, redisearch, redistimeseries) and fails when optional
+      // module toolchains are absent. Building from `src/` compiles and
+      // installs the core server, sentinel, cli, benchmark, and check tools
+      // cleanly with PREFIX on the command line (overriding Makefile defaults).
+      'make -C src install PREFIX={{prefix}}',
       {
         // Ship the OpenSSL 3 runtime alongside the binary, exactly as curl.se
         // does. BUILD_TLS=yes links libssl/libcrypto, and this recipe builds
