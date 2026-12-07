@@ -33,8 +33,8 @@
     // internet connectivity.
     .dependencies = .{
         .zig_anti_virus = .{
-            .url = "git+https://github.com/zig-utils/zig-anti-virus.git#v0.5.1",
-            .hash = "zig_anti_virus-0.5.1-4ZtxG5OfZwClEwfh72YB-xPyDEiVIqjNLwucsCllgIUD",
+            .url = "git+https://github.com/zig-utils/zig-anti-virus.git#4e6118015063e0c8fbc4a0de0983d85be62c74ff",
+            .hash = "zig_anti_virus-0.5.1-4ZtxG0ODaACAvY0YVG6HNHM9di1mU9ImAjYXYFHFASRx",
             .lazy = true,
         },
     },

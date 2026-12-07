@@ -5429,8 +5429,8 @@ pub fn flushAnalytics(allocator: std.mem.Allocator) void {
     analytics_events.clearRetainingCapacity();
     analytics_mutex.unlock();
 
-    // Send in a single detached thread
-    const thread = std.Thread.spawn(.{ .stack_size = 2 * 1024 * 1024 }, analyticsFlushWorker, .{ allocator, owned_items }) catch {
+    // Send in a single detached thread (use default stack size so static TLS never triggers EINVAL)
+    const thread = std.Thread.spawn(.{}, analyticsFlushWorker, .{ allocator, owned_items }) catch {
         for (owned_items) |ev| {
             allocator.free(ev.domain);
             allocator.free(ev.version);
