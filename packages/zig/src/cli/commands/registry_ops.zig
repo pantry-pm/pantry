@@ -389,8 +389,10 @@ const provision_script =
     \\MaxConnectionQueueLength 2048
     \\ZAV_CONF
     \\if [ ! -s /var/lib/zav/current.zavdb ]; then
-    \\  /usr/local/lib/zav/current/zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb || \
+    \\  /usr/local/lib/zav/current/zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb || true
+    \\  if [ ! -s /var/lib/zav/current.zavdb ]; then
     \\    /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
+    \\  fi
     \\fi
     \\zavd_unit_tmp=$(mktemp /etc/systemd/system/guardian-zavd.service.XXXXXX)
     \\cat > "$zavd_unit_tmp" <<'ZAVD_UNIT'

@@ -240,7 +240,8 @@ jobs:
             if [ ! -s /var/lib/zav/current.zavdb ]; then
               /usr/local/lib/zav/current/zav update \
                 --dir /var/lib/zav/feeds \
-                --db /var/lib/zav/current.zavdb || {
+                --db /var/lib/zav/current.zavdb || true
+              if [ ! -s /var/lib/zav/current.zavdb ]; then
                 shopt -s nullglob
                 existing_cvds=(/var/lib/clamav/*.cvd /var/lib/clamav/*.cld)
                 shopt -u nullglob
@@ -253,7 +254,7 @@ jobs:
                 else
                   /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
                 fi
-              }
+              fi
             fi
 
             # Large archive scans are intentionally CPU and I/O intensive. Run

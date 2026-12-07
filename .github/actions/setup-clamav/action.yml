@@ -45,11 +45,10 @@ runs:
         fi
         shopt -u nullglob
 
-        zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb || {
-          if [ ! -s /var/lib/zav/current.zavdb ]; then
-            zav compile --out /var/lib/zav/current.zavdb
-          fi
-        }
+        zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb || true
+        if [ ! -s /var/lib/zav/current.zavdb ]; then
+          zav compile --out /var/lib/zav/current.zavdb
+        fi
         cp -f /var/lib/zav/current.zavdb "$ZAV_CACHE_DIR/current.zavdb"
         shopt -s nullglob
         fresh_feeds=(/var/lib/zav/feeds/*.cvd /var/lib/zav/feeds/*.cld /var/lib/zav/feeds/*.json)
