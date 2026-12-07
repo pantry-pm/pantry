@@ -223,19 +223,18 @@ jobs:
             # MaxScanTime sits >= Registry's largest per-artifact budget
             # (MAX_SCAN_TIMEOUT_MS, 45 min), and MaxThreads tracks
             # DEFAULT_MAX_CONCURRENT_ISOLATED_SCANS (4).
-            cat > /etc/zav/clamd.conf <<'ZAV_CONF'
-            LocalSocket /run/zav/zavd.ctl
-            LocalSocketMode 0666
-            StreamMaxLength 2G
-            MaxScanSize 8G
-            MaxFileSize 2G
-            MaxRecursion 30
-            MaxFiles 1000000
-            MaxScanTime 2700000
-            MaxThreads 4
-            MaxConnectionQueueLength 2048
-            ZAV_CONF
-            sed -i 's/^[[:space:]]*//' /etc/zav/clamd.conf
+            printf '%s\n' \
+              'LocalSocket /run/zav/zavd.ctl' \
+              'LocalSocketMode 0666' \
+              'StreamMaxLength 2G' \
+              'MaxScanSize 8G' \
+              'MaxFileSize 2G' \
+              'MaxRecursion 30' \
+              'MaxFiles 1000000' \
+              'MaxScanTime 2700000' \
+              'MaxThreads 4' \
+              'MaxConnectionQueueLength 2048' \
+              > /etc/zav/clamd.conf
 
             # Ensure a compiled .zavdb exists before starting guardian-zavd.
             if [ ! -s /var/lib/zav/current.zavdb ]; then
