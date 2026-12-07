@@ -377,7 +377,8 @@ describe.skipIf(!binary)('source CLI companion workspace lifecycle', () => {
       const lock = JSON.parse(committed)
       expect(lock.workspaces[''].dependencies['@pantry-fixture/local']).toBe('workspace:*')
       expect(lock.workspaces['packages/local'].name).toBe('@pantry-fixture/local')
-      expect(realpathSync(join(root, 'pantry/@pantry-fixture/local'))).toBe(realpathSync(member))
+      expect(realpathSync(join(root, 'node_modules/@pantry-fixture/local'))).toBe(realpathSync(member))
+      expect(existsSync(join(root, 'pantry/@pantry-fixture/local'))).toBe(false)
       run(['install', '--frozen-lockfile'])
       expect(readFileSync(lockPath, 'utf8')).toBe(committed)
 

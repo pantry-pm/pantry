@@ -84,5 +84,17 @@ export function reassertVersionSpec(
   declaredVersion: string,
   resolvedVersions: ReadonlyMap<string, string>,
 ): string {
-  return resolvedVersions.get(domain) || declaredVersion
+  const resolved = resolvedVersions.get(domain)
+  if (!resolved)
+    return declaredVersion
+  if (
+    declaredVersion
+    && !isRollingVersionSpec(domain, declaredVersion)
+    && !versionSatisfiesSpec(
+      normalizeLockedVersion(domain, resolved),
+      normalizeLockedVersion(domain, declaredVersion),
+    )
+  )
+    return declaredVersion
+  return resolved
 }

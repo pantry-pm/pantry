@@ -130,9 +130,12 @@ describe('reassertVersionSpec', () => {
   test('reuses the concrete result of a rolling Zig install', () => {
     const resolved = new Map([
       ['ziglang.org', '0.17.0-dev.1476+91a29d707'],
+      ['bun.com', '1.4.4'],
     ])
     expect(reassertVersionSpec('ziglang.org', '0.17.0-dev', resolved))
       .toBe('0.17.0-dev.1476+91a29d707')
     expect(reassertVersionSpec('bun.sh', '1.3.14', resolved)).toBe('1.3.14')
+    expect(reassertVersionSpec('bun.com', '1.4.3', resolved)).toBe('1.4.3')
+    expect(reassertVersionSpec('bun.com', '^1.4.0', resolved)).toBe('1.4.4')
   })
 })

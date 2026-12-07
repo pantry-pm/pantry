@@ -959,9 +959,10 @@ export async function run(): Promise<void> {
     const resolvedSystemVersions = new Map<string, string>()
 
     // Bun is part of the action's baseline runtime contract even when callers
-    // provide an explicit package/service list. Keep downstream `bun` steps
-    // working without requiring every workflow to repeat `bun.sh`.
-    await installSystemPackages([requiredBunPackageSpec(extractSystemDeps())], pantryDir, lockedVersions, path.join(installDir, platform.binaryName), resolvedSystemVersions)
+    // provide an explicit package/service list. Prefer an explicit Bun pin from
+    // `packages` over the repository's default deps file so matrix tests (e.g.
+    // Bun 1.4.3 alongside a deps.yaml targeting 1.4.4) get the exact runtime asked for.
+    await installSystemPackages([requiredBunPackageSpec(systemDeps, extractSystemDeps())], pantryDir, lockedVersions, path.join(installDir, platform.binaryName), resolvedSystemVersions)
 
     // Put `pantry/.bin` on PATH ahead of `installDir` and `~/.pantry/bin`
     // (already prepended in lowest-to-highest order) before any install branch.

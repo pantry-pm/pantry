@@ -13,9 +13,10 @@ export interface BunRuntimeSetup {
   preserveExisting?: boolean
 }
 
-/** Setup-only bootstrap respects the project's Bun declaration without installing other roots. */
-export function requiredBunPackageSpec(specs: string[]): string {
-  return specs.find(spec => /^(?:bun|bun\.sh|bun\.com)(?:@|$)/.test(spec)) || 'bun.sh'
+/** Setup-only bootstrap respects explicit requested Bun packages before falling back to project deps. */
+export function requiredBunPackageSpec(specs: string[], fallbackSpecs: string[] = []): string {
+  const findBun = (list: string[]) => list.find(spec => /^(?:bun|bun\.sh|bun\.com)(?:@|$)/.test(spec))
+  return findBun(specs) || findBun(fallbackSpecs) || 'bun.sh'
 }
 
 /**

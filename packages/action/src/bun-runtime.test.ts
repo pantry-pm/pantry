@@ -21,6 +21,8 @@ describe('setup-only (install: false) Bun runtime', () => {
     expect(requiredBunPackageSpec(['bun.com@~1.4.3'])).toBe('bun.com@~1.4.3')
     expect(requiredBunPackageSpec(['bun@1.4.3'])).toBe('bun@1.4.3')
     expect(requiredBunPackageSpec(['bunpress.org@1'])).toBe('bun.sh')
+    expect(requiredBunPackageSpec(['bun.com@1.4.3', 'ziglang.org@0.17.1'], ['bun.com@1.4.4'])).toBe('bun.com@1.4.3')
+    expect(requiredBunPackageSpec(['ziglang.org@0.17.1'], ['bun.com@1.4.4'])).toBe('bun.com@1.4.4')
   })
 
   test.skipIf(process.platform === 'win32')('a later signing-only call preserves the compiler and executor selected by project setup', async () => {
