@@ -20,6 +20,7 @@ packages/pantry/test/clean-integration-*
 /binaries-test
 /packages/zig/.zig-cache
 /packages/zig/zig-out
+/packages/zig/zig-pkg
 /packages/zonfig/.zig-cache
 /packages/zig/pantry
 /packages/zig/no/

@@ -152,6 +152,9 @@ pub fn build(b: *std.Build) void {
     // Single-threaded mode for smaller binary (optional, off by default)
     const single_threaded = b.option(bool, "single-threaded", "Build in single-threaded mode for smaller binary") orelse false;
 
+    // In-process package malware scanning via zig-anti-virus (Guardian P12.09)
+    const enable_scan = b.option(bool, "scan", "Enable in-process package malware scanning via zig-anti-virus (default: true)") orelse true;
+
     // Get version from package.json
     const version = getPackageVersion(b) catch "0.1.0";
 
@@ -162,6 +165,15 @@ pub fn build(b: *std.Build) void {
     const version_options = b.addOptions();
     version_options.addOption([]const u8, "version", version);
     version_options.addOption([]const u8, "commit_hash", commit_hash);
+    version_options.addOption(bool, "enable_scan", enable_scan);
+
+    const zav_mod: ?*std.Build.Module = if (enable_scan)
+        (if (b.lazyDependency("zig_anti_virus", .{
+            .target = target,
+            .optimize = optimize,
+        })) |dep| dep.module("zav") else null)
+    else
+        null;
 
     // zig-config: import source directly to avoid cross-compilation issues
     // with the dependency's build.zig (which has .link_libc = true)
@@ -216,6 +228,7 @@ pub fn build(b: *std.Build) void {
     // Add version options module
     const version_mod = version_options.createModule();
     lib_mod.addImport("version", version_mod);
+    if (zav_mod) |zm| lib_mod.addImport("zav", zm);
 
     // Executable
     const exe = b.addExecutable(.{
@@ -267,6 +280,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "version", .module = version_mod },
         },
     });
+    if (zav_mod) |zm| lib_test_mod.addImport("zav", zm);
     const lib_tests = b.addTest(.{
         .root_module = lib_test_mod,
     });
@@ -493,6 +507,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "version", .module = version_mod },
         },
     });
+    if (zav_mod) |zm| token_test_mod.addImport("zav", zm);
     const token_tests = b.addTest(.{
         .root_module = token_test_mod,
     });
@@ -508,6 +523,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "version", .module = version_mod },
         },
     });
+    if (zav_mod) |zm| install_test_mod.addImport("zav", zm);
     const run_install_tests = b.addRunArtifact(b.addTest(.{ .root_module = install_test_mod }));
     const project_selection_step = b.step("test:project-selection", "Keep standalone projects separate from unrelated ancestor workspaces");
     const project_selection_tests = b.addTest(.{ .root_module = install_test_mod, .filters = &.{"workspace discovery:"} });
@@ -539,6 +555,9 @@ pub fn build(b: *std.Build) void {
     const private_staging_tests = b.addTest(.{ .root_module = lib_mod, .filters = &.{ "private staging", "verified execute-only archive", "legacy cache refusal and private preparation" } });
     const run_private_staging_tests = b.addRunArtifact(private_staging_tests);
     private_staging_step.dependOn(&run_private_staging_tests.step);
+    const malware_scan_step = b.step("test:malware-scan", "Scan downloaded packages with zig-anti-virus and cache clean verdicts");
+    const malware_scan_tests = b.addTest(.{ .root_module = lib_mod, .filters = &.{"package scanner:"} });
+    malware_scan_step.dependOn(&b.addRunArtifact(malware_scan_tests).step);
     const registry_archive_cache_step = b.step("test:registry-archive-cache", "Keep verified registry archives for the next project install");
     const registry_archive_cache_tests = b.addTest(.{ .root_module = lib_mod, .filters = &.{"a verified registry archive is kept"} });
     registry_archive_cache_step.dependOn(&b.addRunArtifact(registry_archive_cache_tests).step);
@@ -587,6 +606,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "version", .module = version_mod },
         },
     });
+    if (zav_mod) |zm| activation_test_mod.addImport("zav", zm);
     const activation_tests = b.addTest(.{ .root_module = activation_test_mod, .filters = &.{"native activation"} });
     const run_activation_tests = b.addRunArtifact(activation_tests);
     activation_test_step.dependOn(&run_activation_tests.step);
@@ -849,6 +869,14 @@ pub fn build(b: *std.Build) void {
 
         // Add version options module to cross-compiled library
         cross_lib_mod.addImport("version", version_mod);
+        if (enable_scan) {
+            if (b.lazyDependency("zig_anti_virus", .{
+                .target = resolved_target,
+                .optimize = std.builtin.OptimizeMode.ReleaseFast,
+            })) |dep| {
+                cross_lib_mod.addImport("zav", dep.module("zav"));
+            }
+        }
 
         const cross_exe = b.addExecutable(.{
             .name = "pantry",

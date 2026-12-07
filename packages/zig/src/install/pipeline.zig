@@ -1588,6 +1588,29 @@ const DownloadThreadCtx = struct {
                 }
             }
 
+            // Malware scan BEFORE caching or extraction. Clean verdicts are
+            // keyed by (sha256, db_identity) so cached packages skip rescanning.
+            @import("scanner.zig").scanPackageBytes(
+                ctx.installer.allocator,
+                pkg.name,
+                pkg.version,
+                tarball_bytes.?,
+                null,
+            ) catch |err| {
+                const em = std.fmt.allocPrint(
+                    ctx.installer.allocator,
+                    "{s}@{s}: malware scan refused package ({s})",
+                    .{ pkg.name, pkg.version, @errorName(err) },
+                ) catch null;
+                ctx.results[i] = .{
+                    .name = owned_name,
+                    .version = owned_version,
+                    .success = false,
+                    .error_msg = em,
+                };
+                continue;
+            };
+
             if (downloaded_fresh) {
                 var checksum: [32]u8 = undefined;
                 std.crypto.hash.sha2.Sha256.hash(tarball_bytes.?, &checksum, .{});
@@ -2095,6 +2118,11 @@ fn cacheBulkDownloadEntries(
                 continue;
             }
         }
+
+        @import("scanner.zig").scanPackageBytes(allocator, name, version, tarball_bytes, null) catch |err| {
+            if (verbose) std.debug.print("[verbose:pipeline:bulk-download] malware scan refused {s}@{s}: {s}\n", .{ name, version, @errorName(err) });
+            continue;
+        };
 
         var checksum: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(tarball_bytes, &checksum, .{});

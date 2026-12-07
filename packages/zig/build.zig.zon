@@ -31,7 +31,13 @@
     // `zig build --fetch` can be used to fetch all dependencies of a package, recursively.
     // Once all dependencies are fetched, `zig build` no longer requires
     // internet connectivity.
-    .dependencies = .{},
+    .dependencies = .{
+        .zig_anti_virus = .{
+            .url = "git+https://github.com/zig-utils/zig-anti-virus.git#v0.5.1",
+            .hash = "zig_anti_virus-0.5.1-4ZtxG5OfZwClEwfh72YB-xPyDEiVIqjNLwucsCllgIUD",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",

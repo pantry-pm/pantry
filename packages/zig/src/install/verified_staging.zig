@@ -4,6 +4,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const io_helper = @import("../io_helper.zig");
 const extractor = @import("extractor.zig");
+const scanner = @import("scanner.zig");
 
 pub const Extraction = struct {
     allocator: std.mem.Allocator,
@@ -31,12 +32,20 @@ pub const Extraction = struct {
 
     pub fn extractVerified(self: *Extraction, archive: []const u8, format: []const u8, url: ?[]const u8, verbose: bool) !void {
         self.verified = false;
+        const pkg_label = std.fs.path.basename(archive);
+        // Scan verified archive before unpacking anything onto disk.
+        try scanner.scanPackageArchivePath(self.allocator, pkg_label, "archive", archive);
         // A poisoned archive retry starts with a fresh payload in this same
         // exclusively created directory, not another install's temporary path.
         io_helper.deleteTree(self.payload) catch {};
         try io_helper.makePath(self.payload);
         try extractor.extractArchiveWithVerification(self.allocator, archive, self.payload, format, url, verbose);
         if (builtin.os.tag != .windows) try prepareTree(self.allocator, self.payload);
+        // Scan the extracted tree before marking verified or permitting promotion.
+        scanner.scanPackageTree(self.allocator, pkg_label, "staged", self.payload) catch |err| {
+            io_helper.deleteTree(self.payload) catch {};
+            return err;
+        };
         self.verified = true;
     }
 

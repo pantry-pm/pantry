@@ -1785,6 +1785,13 @@ pub const Installer = struct {
             }
         }
 
+        // Scan verified tarball bytes before caching or extraction. Clean verdicts
+        // are cached by (sha256, db_identity) so cached installs stay fast.
+        @import("scanner.zig").scanPackageBytes(self.allocator, spec.name, spec.version, tarball_bytes, null) catch |err| {
+            if (!options.quiet) style.print("  ✗ Malware scan refused {s}@{s} ({s})\n", .{ spec.name, spec.version, @errorName(err) });
+            return err;
+        };
+
         if (downloaded_fresh) {
             var checksum: [32]u8 = undefined;
             std.crypto.hash.sha2.Sha256.hash(tarball_bytes, &checksum, .{});
