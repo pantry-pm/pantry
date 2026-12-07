@@ -74,7 +74,7 @@ jobs:
           # Repository variables, so a fork deploys to its own box by setting
           # them rather than editing this file (see docs/self-hosting.md). The
           # host is public DNS, not a secret — it belongs in a variable.
-          REGISTRY_HOST: ${{ vars.REGISTRY_HOST || 'registry.pantry.dev' }}
+          REGISTRY_HOST: ${{ secrets.REGISTRY_HOST || vars.REGISTRY_HOST || 'registry.pantry.dev' }}
           REGISTRY_USER: ${{ vars.REGISTRY_USER || 'root' }}
           REGISTRY_PATH: ${{ vars.REGISTRY_PATH || '/opt/pantry-registry/repo' }}
           REGISTRY_SERVICE: ${{ vars.REGISTRY_SERVICE || 'pantry-registry' }}

@@ -47,7 +47,7 @@ jobs:
         continue-on-error: true
         env:
           SSH_PRIVATE_KEY: ${{ secrets.REGISTRY_SSH_KEY }}
-          REGISTRY_HOST: ${{ vars.REGISTRY_HOST || 'registry.pantry.dev' }}
+          REGISTRY_HOST: ${{ secrets.REGISTRY_HOST || vars.REGISTRY_HOST || 'registry.pantry.dev' }}
           REGISTRY_USER: ${{ vars.REGISTRY_USER || 'root' }}
           REGISTRY_SERVICE: ${{ vars.REGISTRY_SERVICE || 'pantry-registry' }}
           REGISTRY_PORT: ${{ vars.REGISTRY_PORT || '3001' }}
