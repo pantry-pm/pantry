@@ -6921,7 +6921,7 @@ async function handleBinaryProxy(
     : 'application/octet-stream'
 
   const cacheControl = isMetadata
-    ? 'public, max-age=300'
+    ? 'public, max-age=60, s-maxage=60, must-revalidate'
     : (isTarball || isChecksum)
       ? 'public, max-age=86400, immutable'
       : 'public, max-age=300'

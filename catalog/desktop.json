@@ -73,6 +73,36 @@
       "category": "Development"
     },
     {
+      "domain": "statushq.org",
+      "label": "StatusHQ",
+      "desc": "Native uptime monitoring, latency telemetry, and incident dashboard",
+      "category": "Development"
+    },
+    {
+      "domain": "bughq.org",
+      "label": "BugHQ",
+      "desc": "Native error tracking, stack trace inspection, and issue triage",
+      "category": "Development"
+    },
+    {
+      "domain": "analyticshq.org",
+      "label": "AnalyticsHQ",
+      "desc": "Native privacy-first web analytics and Core Web Vitals dashboard",
+      "category": "Development"
+    },
+    {
+      "domain": "loghq.org",
+      "label": "LogHQ",
+      "desc": "Native structured log explorer, live tail, and ingestion telemetry",
+      "category": "Development"
+    },
+    {
+      "domain": "commshq.org",
+      "label": "CommsHQ",
+      "desc": "Native email deliverability, sender domain trust, and quota dashboard",
+      "category": "Development"
+    },
+    {
       "domain": "firefox.org",
       "label": "Firefox",
       "desc": "Open-source web browser",

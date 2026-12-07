@@ -111,11 +111,11 @@ describe('e2e: binary proxy + analytics + dashboard', () => {
   // ==========================================
 
   describe('binary proxy: metadata', () => {
-    it('GET /binaries/{domain}/metadata.json returns JSON with 5min cache', async () => {
+    it('GET /binaries/{domain}/metadata.json returns JSON with 1min CDN/browser cache', async () => {
       const res = await fetch(`${baseUrl}/binaries/curl.se/metadata.json`)
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toBe('application/json')
-      expect(res.headers.get('cache-control')).toBe('public, max-age=300')
+      expect(res.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=60, must-revalidate')
 
       const body = await res.json() as any
       expect(body.name).toBe('curl.se')

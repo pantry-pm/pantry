@@ -72,6 +72,11 @@ export const recipe: Recipe = {
       // BUILD_TLS is read from the environment correctly (it lands in redis's
       // .make-settings), so it stays here.
       'BUILD_TLS': 'yes',
+      // Redis 8.x defaults `make install` to `make deploy` with bundled Stack
+      // modules (redisbloom, redisearch, redistimeseries), which require extra
+      // toolchains and fail on minimal Linux builders when not needed. Build
+      // the core server, sentinel, cli, and benchmark cleanly.
+      'BUILD_WITH_MODULES': 'no',
       // Pin it off rather than letting redis decide. `ifneq ($(USE_SYSTEMD),no)`
       // auto-detects libsystemd via pkg-config, and the ubuntu runner happens to
       // have libsystemd-dev, so the published 8.10.1 came out with
