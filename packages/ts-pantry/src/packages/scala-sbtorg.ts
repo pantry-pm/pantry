@@ -3,7 +3,7 @@
  *
  * @domain `scala-sbt.org`
  * @programs `sbt`
- * @version `2.1.2` (56 versions available)
+ * @version `2.1.2` (57 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install scala-sbt.org`
@@ -83,6 +83,7 @@ export const scalasbtorgPackage = {
     '2.0.2',
     '2.0.1',
     '2.0.0',
+    '1.13.2',
     '1.13.1',
     '1.13.0',
     '1.12.15',
