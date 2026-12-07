@@ -1,78 +1,127 @@
-name: Set up isolated ClamAV
-description: Install and start a bounded local clamd for malware-scanning workflows
+name: Set up isolated zavd scanner
+description: Install and start a bounded local zavd (clamd-compatible) for malware-scanning workflows
 
 runs:
   using: composite
   steps:
     - uses: actions/cache@v5
       with:
-        path: ${{ runner.temp }}/clamav-db
+        path: ${{ runner.temp }}/zav-db
         # The first completed matrix job seeds an immutable cache for the
         # remaining jobs in this run. Every run still refreshes signatures.
-        key: pantry-clamav-${{ runner.os }}-${{ github.run_id }}
+        key: pantry-zav-${{ runner.os }}-${{ github.run_id }}
     - shell: bash
       env:
-        CLAMAV_CACHE_DIR: ${{ runner.temp }}/clamav-db
+        ZAV_CACHE_DIR: ${{ runner.temp }}/zav-db
+        ZAV_VERSION: 0.5.1
       run: |
         set -euo pipefail
-        mkdir -p "$CLAMAV_CACHE_DIR"
-        sudo systemctl stop clamav-freshclam clamav-daemon 2>/dev/null || true
-        sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
-        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-          clamav clamav-daemon clamav-freshclam >/dev/null
-        sudo systemctl stop clamav-freshclam clamav-daemon 2>/dev/null || true
-        sudo mkdir -p /var/lib/clamav
+        mkdir -p "$ZAV_CACHE_DIR"
+        case "$(uname -m)" in
+          x86_64|amd64) ZAV_SLUG="linux-x64" ;;
+          aarch64|arm64) ZAV_SLUG="linux-arm64" ;;
+          *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+        esac
+
+        ZAV_BIN_DIR="${RUNNER_TEMP}/zav-bin"
+        mkdir -p "$ZAV_BIN_DIR"
+        if [ ! -x "$ZAV_BIN_DIR/zavd" ]; then
+          ZAV_URL="https://github.com/zig-utils/zig-anti-virus/releases/download/v${ZAV_VERSION}/zav-${ZAV_SLUG}.tar.gz"
+          curl -fsSL "$ZAV_URL" | tar -xz -C "$ZAV_BIN_DIR"
+          chmod 0755 "$ZAV_BIN_DIR/zav" "$ZAV_BIN_DIR/zavd"
+        fi
+        sudo install -m 0755 "$ZAV_BIN_DIR/zav" /usr/local/bin/zav
+        sudo install -m 0755 "$ZAV_BIN_DIR/zavd" /usr/local/bin/zavd
+
+        sudo mkdir -p /var/lib/zav/feeds /var/lib/zav/spill /etc/zav /run/clamav
+        sudo chown -R "$(id -u):$(id -g)" /var/lib/zav /run/clamav
+        if [ -s "$ZAV_CACHE_DIR/current.zavdb" ]; then
+          cp -f "$ZAV_CACHE_DIR/current.zavdb" /var/lib/zav/current.zavdb
+        fi
         shopt -s nullglob
-        cached_dbs=("$CLAMAV_CACHE_DIR"/*.cvd "$CLAMAV_CACHE_DIR"/*.cld "$CLAMAV_CACHE_DIR"/*.dat)
-        if [ "${#cached_dbs[@]}" -gt 0 ]; then
-          sudo cp -f "${cached_dbs[@]}" /var/lib/clamav/
-          sudo chown -R clamav:clamav /var/lib/clamav
+        cached_feeds=("$ZAV_CACHE_DIR"/*.cvd "$ZAV_CACHE_DIR"/*.cld "$ZAV_CACHE_DIR"/*.json)
+        if [ "${#cached_feeds[@]}" -gt 0 ]; then
+          cp -f "${cached_feeds[@]}" /var/lib/zav/feeds/
         fi
         shopt -u nullglob
-        sudo freshclam --stdout || {
-          test -s /var/lib/clamav/main.cvd -o -s /var/lib/clamav/main.cld
-        }
-        shopt -s nullglob
-        fresh_dbs=(/var/lib/clamav/*.cvd /var/lib/clamav/*.cld /var/lib/clamav/*.dat)
-        if [ "${#fresh_dbs[@]}" -gt 0 ]; then
-          sudo cp -f "${fresh_dbs[@]}" "$CLAMAV_CACHE_DIR/"
-          sudo chown -R "$(id -u):$(id -g)" "$CLAMAV_CACHE_DIR"
-        fi
-        shopt -u nullglob
-        set_clam() {
-          key="$1"
-          value="$2"
-          if sudo grep -Eq "^[#[:space:]]*${key}[[:space:]]+" /etc/clamav/clamd.conf; then
-            sudo sed -Ei "s|^[#[:space:]]*${key}[[:space:]]+.*|${key} ${value}|" /etc/clamav/clamd.conf
-          else
-            printf '%s %s\n' "$key" "$value" | sudo tee -a /etc/clamav/clamd.conf >/dev/null
+
+        zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb || {
+          if [ ! -s /var/lib/zav/current.zavdb ]; then
+            zav compile --out /var/lib/zav/current.zavdb
           fi
         }
-        set_clam LocalSocket /run/clamav/clamd.ctl
-        set_clam StreamMaxLength 2G
-        set_clam MaxScanSize 8G
-        set_clam MaxFileSize 2G
-        set_clam AlertExceedsMax yes
-        set_clam MaxRecursion 30
+        cp -f /var/lib/zav/current.zavdb "$ZAV_CACHE_DIR/current.zavdb"
+        shopt -s nullglob
+        fresh_feeds=(/var/lib/zav/feeds/*.cvd /var/lib/zav/feeds/*.cld /var/lib/zav/feeds/*.json)
+        if [ "${#fresh_feeds[@]}" -gt 0 ]; then
+          cp -f "${fresh_feeds[@]}" "$ZAV_CACHE_DIR/"
+        fi
+        shopt -u nullglob
+
+        sudo tee /etc/zav/clamd.conf >/dev/null <<'EOF'
+        LocalSocket /run/clamav/clamd.ctl
+        LocalSocketMode 0666
+        StreamMaxLength 2G
+        MaxScanSize 8G
+        MaxFileSize 2G
+        MaxRecursion 30
         # Historical package archives can legitimately contain vendored trees
         # above production's 100k-file ceiling. Hosted reconciliation runners
         # are ephemeral and remain bounded by MaxScanSize and MaxScanTime.
-        set_clam MaxFiles 1000000
-        set_clam MaxScanTime 1800000
-        set_clam MaxThreads 2
-        set_clam MaxQueue 4
-        sudo systemctl restart clamav-daemon.socket
-        sudo systemctl restart clamav-daemon
-        probe_file=$(mktemp)
-        trap 'rm -f "$probe_file"' EXIT
-        timeout 90 clamdscan \
-          --config-file=/etc/clamav/clamd.conf \
-          --ping 30:2 \
-          --wait \
-          --stream \
-          "$probe_file"
-        scanner_version=$(clamscan --version)
-        case "$scanner_version" in
-          */*) echo "PANTRY_BACKFILL_CLAMAV_VERSION=$scanner_version" >> "$GITHUB_ENV" ;;
-          *) echo "ClamAV did not report engine and database versions" >&2; exit 1 ;;
-        esac
+        MaxFiles 1000000
+        MaxScanTime 1800000
+        MaxThreads 2
+        MaxConnectionQueueLength 16
+        EOF
+
+        pkill -x zavd 2>/dev/null || true
+        rm -f /run/clamav/clamd.ctl
+        (
+          cd /var/lib/zav/spill
+          nohup zavd --db /var/lib/zav/current.zavdb --clamd-conf /etc/zav/clamd.conf --allow-unsigned \
+            >/tmp/zavd.log 2>&1 </dev/null &
+        )
+
+        # Wait for zavd socket and verify zPING, zINSTREAM, and zVERSION.
+        python3 - <<'PY'
+        import os, socket, struct, sys, time
+
+        sock_path = "/run/clamav/clamd.ctl"
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            if os.path.exists(sock_path):
+                try:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                        s.settimeout(5)
+                        s.connect(sock_path)
+                        s.sendall(b"zPING\x00")
+                        if s.recv(64).rstrip(b"\x00").strip() == b"PONG":
+                            break
+                except OSError:
+                    pass
+            time.sleep(0.5)
+        else:
+            sys.stderr.write("zavd did not answer PONG within 60s\n")
+            sys.exit(1)
+
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(10)
+            s.connect(sock_path)
+            s.sendall(b"zINSTREAM\x00" + struct.pack(">I", 4) + b"ok\n\n" + struct.pack(">I", 0))
+            resp = s.recv(128).rstrip(b"\x00").strip().decode()
+            if resp != "stream: OK":
+                sys.stderr.write(f"zavd probe returned unexpected response: {resp}\n")
+                sys.exit(1)
+
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(5)
+            s.connect(sock_path)
+            s.sendall(b"zVERSION\x00")
+            ver = s.recv(256).rstrip(b"\x00").strip().decode()
+            if "/" not in ver:
+                sys.stderr.write(f"zavd did not report engine and database versions: {ver}\n")
+                sys.exit(1)
+            with open(os.environ["GITHUB_ENV"], "a") as fh:
+                fh.write(f"PANTRY_BACKFILL_CLAMAV_VERSION={ver}\n")
+            print(f"zavd ready: {ver}")
+        PY

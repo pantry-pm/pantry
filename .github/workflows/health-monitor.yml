@@ -67,7 +67,7 @@ jobs:
             SERVICE="$1"
             PORT="$2"
             HOST="$3"
-            for unit in "$SERVICE" clamav-daemon rpx-gateway apt-daily-upgrade; do
+            for unit in "$SERVICE" guardian-zavd rpx-gateway apt-daily-upgrade; do
               echo "[$unit]"
               systemctl show "$unit" --no-pager \
                 --property=Id \

@@ -59,7 +59,7 @@ describe('first-party publication boundaries', () => {
     expect(workflow).toContain('CacheDirectoryMode=0700')
     expect(workflow).toContain('set_env PANTRY_ZIG_CACHE_DIR /var/cache/pantry-registry-zig')
     expect(workflow).toContain('set_env PANTRY_MALWARE_SCANNING required')
-    expect(workflow).toContain('set_env CLAMD_SOCKET /run/clamav/clamd.ctl')
+    expect(workflow).toContain('set_env CLAMD_SOCKET /run/zav/zavd.ctl')
     expect(workflow).toContain('set_env CLAMD_TIMEOUT_MS 240000')
     expect(workflow).toContain('set_env CLAMD_HEALTH_TIMEOUT_MS 5000')
     expect(workflow).toContain('set_env PANTRY_HTTP_IDLE_TIMEOUT_SECONDS 255')
@@ -77,33 +77,33 @@ describe('first-party publication boundaries', () => {
     // These move with DEFAULT_MAX_CONCURRENT_ISOLATED_SCANS or not at all:
     // extra worker slots against clamd's old two threads only relocate the
     // queue, where the wait surfaces as a timeout instead of as throughput.
-    expect(workflow).toContain('set_clam MaxThreads 4')
-    expect(workflow).toContain('set_clam MaxQueue 8')
+    expect(workflow).toContain('MaxThreads 4')
+    expect(workflow).toContain('MaxConnectionQueueLength 2048')
     // Must be at least Registry's largest per-artifact budget. Below it, the
     // engine aborts scans Registry is still waiting for - which is exactly
     // what capped the 183MB vitess package at 225s of engine time.
-    expect(workflow).toContain('set_clam MaxScanTime 2700000')
-    expect(workflow).toContain('set_clam MaxScanSize 8G')
-    expect(workflow).toContain('set_clam MaxFileSize 2G')
-    expect(workflow).toContain('set_clam AlertExceedsMax yes')
+    expect(workflow).toContain('MaxScanTime 2700000')
+    expect(workflow).toContain('MaxScanSize 8G')
+    expect(workflow).toContain('MaxFileSize 2G')
+    expect(workflow).toContain('MaxRecursion 30')
     // Production must not be stricter than the backfill's clamd, which scans
     // the same artifacts. At 100000 the publish path reported
     // Heuristics.Limits.Exceeded.MaxFiles for solr.apache.org and neo4j.com —
     // a fail-closed non-verdict, retried every sweep since June.
-    expect(workflow).toContain('set_clam MaxFiles 1000000')
+    expect(workflow).toContain('MaxFiles 1000000')
     // These three move together or not at all. The scanner refusing what the
     // publish path accepts is a fail-closed rejection of packages we already
-    // serve — flutter.dev is 2140 MB and llvm.org 1714 MB, both published long
+    // serve - flutter.dev is 2140 MB and llvm.org 1714 MB, both published long
     // before the 1 GiB cap started refusing their newer versions.
     expect(workflow).toContain('set_env CLAMD_MAX_BYTES 4294967296')
-    expect(workflow).toContain('set_clam StreamMaxLength 2G')
-    expect(workflow).toContain('set_clam ConcurrentDatabaseReload no')
+    expect(workflow).toContain('StreamMaxLength 2G')
+    expect(workflow).toContain('set_env CLAMD_SOCKET /run/zav/zavd.ctl')
     expect(workflow).toContain("LEGACY_RESCAN_MAX_BYTES: ${{ vars.PANTRY_LEGACY_RESCAN_MAX_BYTES || '8589934592' }}")
     expect(workflow).toContain('LEGACY_RESCAN_MAX_BYTES="$8"')
     expect(workflow).toContain('set_env PANTRY_LEGACY_RESCAN_MAX_BYTES "$LEGACY_RESCAN_MAX_BYTES"')
     expect(workflow).toContain("sed -i '/^PANTRY_LEGACY_RESCAN_MAX_BYTES=/d'")
-    expect(workflow).toContain('clamav-daemon clamav-freshclam jq util-linux')
-    expect(workflow).toContain('clamav-daemon.service.d')
+    expect(workflow).not.toContain('clamav-daemon clamav-freshclam')
+    expect(workflow).toContain('guardian-zavd.service')
     expect(workflow).toContain("'Nice=10'")
     // batch, never idle: SCHED_IDLE starves a large scan and voids Nice and
     // CPUWeight, which are CFS controls that do not apply to it.
@@ -112,15 +112,15 @@ describe('first-party publication boundaries', () => {
     expect(workflow).toContain("'CPUWeight=25'")
     expect(workflow).toContain("'IOSchedulingClass=idle'")
     expect(workflow).toContain("'IOWeight=25'")
-    expect(workflow).toContain("'MemoryHigh=55%'")
-    expect(workflow).toContain("'MemoryMax=65%'")
+    expect(workflow).toContain("'MemoryHigh=192M'")
+    expect(workflow).toContain("'MemoryMax=256M'")
     expect(workflow).toContain("'MemorySwapMax=0'")
     expect(workflow).toContain("'OOMScoreAdjust=250'")
     expect(workflow).toContain("printf 'CPUAffinity=1-%s")
-    expect(workflow).toContain('systemctl show clamav-daemon --property=CPUAffinity --value')
-    expect(workflow).toContain('systemctl show clamav-daemon --property=MemoryMax --value')
-    expect(workflow).toContain('systemctl show clamav-daemon --property=MemorySwapMax --value')
-    expect(workflow).toContain('systemctl restart clamav-daemon')
+    expect(workflow).toContain('systemctl show guardian-zavd --property=CPUAffinity --value')
+    expect(workflow).toContain('systemctl show guardian-zavd --property=MemoryMax --value')
+    expect(workflow).toContain('systemctl show guardian-zavd --property=MemorySwapMax --value')
+    expect(workflow).toContain('systemctl restart guardian-zavd.service')
     expect(workflow).toContain("ExecCondition=/bin/sh -c '! systemctl is-active --quiet apt-daily-upgrade.service'")
     // Recovery and deployment share one lock. A timer on an existing host
     // must first stop scheduling its old, unlocked recovery unit.
@@ -133,10 +133,8 @@ describe('first-party publication boundaries', () => {
     expect(workflow.indexOf('flock 9')).toBeGreaterThan(workflow.indexOf('systemctl stop "$RECOVERY_TIMER"'))
     expect(workflow.indexOf('flock 9')).toBeLessThan(workflow.indexOf('git reset --hard'))
     expect(workflow.indexOf('systemctl enable --now --quiet "$RECOVERY_TIMER"')).toBeLessThan(workflow.indexOf('trap - EXIT'))
-    // The recovery unit restarts BOTH services and reports the outcome. An
-    // earlier version only restarted the registry and exited silently, so a
-    // wedged clamd stayed wedged and the timer reported success either way.
-    expect(workflow).toContain('systemctl restart clamav-daemon.service; systemctl restart ${SERVICE}.service')
+    // The recovery unit restarts BOTH services and reports the outcome.
+    expect(workflow).toContain('systemctl restart guardian-zavd.service; systemctl restart ${SERVICE}.service')
     expect(workflow).toContain('[recover] STILL UNHEALTHY after restart')
     // Must exit non-zero when recovery fails, or the failure is invisible.
     expect(workflow).toContain('needs a human\\"; exit 1')
@@ -191,19 +189,18 @@ describe('first-party publication boundaries', () => {
     expect(workflow).toContain('PANTRY_BACKFILL_EXTERNAL_SCANNER:')
     expect(workflow).toContain('PANTRY_BACKFILL_CLAMD_SOCKET: /run/clamav/clamd.ctl')
     expect(workflow.match(/uses: \.\/\.github\/actions\/setup-clamav/g)).toHaveLength(2)
-    expect(setupClamav).toContain('set_clam LocalSocket /run/clamav/clamd.ctl')
-    expect(setupClamav).toContain('key: pantry-clamav-${{ runner.os }}-${{ github.run_id }}')
-    expect(setupClamav).toContain('--ping 30:2')
-    expect(setupClamav).toContain('probe_file=$(mktemp)')
+    expect(setupClamav).toContain('LocalSocket /run/clamav/clamd.ctl')
+    expect(setupClamav).toContain('key: pantry-zav-${{ runner.os }}-${{ github.run_id }}')
+    expect(setupClamav).toContain('zPING')
+    expect(setupClamav).toContain('zINSTREAM')
     expect(setupClamav).toContain('PANTRY_BACKFILL_CLAMAV_VERSION=')
-    expect(setupClamav).toContain('set_clam StreamMaxLength 2G')
-    expect(setupClamav).toContain('set_clam MaxScanSize 8G')
-    expect(setupClamav).toContain('set_clam MaxFileSize 2G')
-    expect(setupClamav).toContain('set_clam AlertExceedsMax yes')
-    expect(setupClamav).toContain('set_clam MaxRecursion 30')
-    expect(setupClamav).toContain('set_clam MaxFiles 1000000')
-    expect(setupClamav).toContain('set_clam MaxThreads 2')
-    expect(setupClamav).toContain('set_clam MaxScanTime 1800000')
+    expect(setupClamav).toContain('StreamMaxLength 2G')
+    expect(setupClamav).toContain('MaxScanSize 8G')
+    expect(setupClamav).toContain('MaxFileSize 2G')
+    expect(setupClamav).toContain('MaxRecursion 30')
+    expect(setupClamav).toContain('MaxFiles 1000000')
+    expect(setupClamav).toContain('MaxThreads 2')
+    expect(setupClamav).toContain('MaxScanTime 1800000')
     expect(backfill).toContain('timeoutMs: 35 * 60_000')
     expect(backfill).toContain('const ARTIFACT_CONCURRENCY = resolveArtifactConcurrency()')
     expect(backfill).toContain('socketPath: process.env.PANTRY_BACKFILL_CLAMD_SOCKET')
@@ -227,29 +224,29 @@ describe('first-party publication boundaries', () => {
 
   it('keeps CLI provisioning within the registry host resource budget', () => {
     const setup = source('packages/zig/src/cli/commands/registry_ops.zig')
-    expect(setup).toContain('set_clam MaxThreads 4')
-    expect(setup).toContain('set_clam MaxQueue 8')
-    expect(setup).toContain('set_clam MaxScanTime 2700000')
-    // Kept in step with deploy-registry.yml — the two provision the same box.
-    expect(setup).toContain('set_clam MaxFiles 1000000')
+    expect(setup).toContain('MaxThreads 4')
+    expect(setup).toContain('MaxConnectionQueueLength 2048')
+    expect(setup).toContain('MaxScanTime 2700000')
+    // Kept in step with deploy-registry.yml - the two provision the same box.
+    expect(setup).toContain('MaxFiles 1000000')
     expect(setup).toContain('set_env CLAMD_MAX_BYTES 4294967296')
-    expect(setup).toContain('set_clam StreamMaxLength 2G')
-    expect(setup).toContain('set_clam ConcurrentDatabaseReload no')
-    expect(setup).toContain('clamav-daemon clamav-freshclam util-linux')
-    expect(setup).toContain('clamav-daemon.service.d')
+    expect(setup).toContain('StreamMaxLength 2G')
+    expect(setup).toContain('set_env CLAMD_SOCKET /run/zav/zavd.ctl')
+    expect(setup).not.toContain('clamav-daemon clamav-freshclam')
+    expect(setup).toContain('guardian-zavd.service')
     expect(setup).toContain('Nice=10')
     expect(setup).toContain('CPUSchedulingPolicy=batch')
     expect(setup).toContain('CPUWeight=25')
     expect(setup).toContain('IOSchedulingClass=idle')
     expect(setup).toContain('IOWeight=25')
-    expect(setup).toContain('MemoryHigh=55%')
-    expect(setup).toContain('MemoryMax=65%')
+    expect(setup).toContain('MemoryHigh=192M')
+    expect(setup).toContain('MemoryMax=256M')
     expect(setup).toContain('MemorySwapMax=0')
     expect(setup).toContain('OOMScoreAdjust=250')
     expect(setup).toContain("printf 'CPUAffinity=1-%s")
-    expect(setup).toContain('systemctl show clamav-daemon --property=CPUAffinity --value')
-    expect(setup).toContain('systemctl show clamav-daemon --property=MemoryMax --value')
-    expect(setup).toContain('systemctl show clamav-daemon --property=MemorySwapMax --value')
+    expect(setup).toContain('systemctl show guardian-zavd --property=CPUAffinity --value')
+    expect(setup).toContain('systemctl show guardian-zavd --property=MemoryMax --value')
+    expect(setup).toContain('systemctl show guardian-zavd --property=MemorySwapMax --value')
     expect(setup).toContain('set_env CLAMD_TIMEOUT_MS 240000')
     expect(setup).toContain('set_env CLAMD_HEALTH_TIMEOUT_MS 5000')
     expect(setup).toContain('set_env PANTRY_HTTP_IDLE_TIMEOUT_SECONDS 255')

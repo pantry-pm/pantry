@@ -351,78 +351,93 @@ const provision_script =
     \\bun_bin="$(command -v bun || echo /root/.bun/bin/bun)"
     \\echo "    Bun: $($bun_bin --version)"
     \\
-    \\if ! command -v clamdscan >/dev/null 2>&1 || ! command -v ionice >/dev/null 2>&1 || ! command -v systemd-run >/dev/null 2>&1; then
-    \\  command -v apt-get >/dev/null 2>&1 || { echo "Error: clamav-daemon is required and this host has no apt-get." >&2; exit 1; }
-    \\  echo "    Installing ClamAV publish-time scanner..."
+    \\if ! command -v ionice >/dev/null 2>&1 || ! command -v systemd-run >/dev/null 2>&1; then
+    \\  command -v apt-get >/dev/null 2>&1 || { echo "Error: util-linux is required and this host has no apt-get." >&2; exit 1; }
     \\  DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    \\  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq clamav-daemon clamav-freshclam util-linux >/dev/null
+    \\  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq util-linux >/dev/null
     \\fi
-    \\clam_conf=/etc/clamav/clamd.conf
-    \\[ -f "$clam_conf" ] || { echo "Error: $clam_conf was not installed." >&2; exit 1; }
-    \\set_clam() {
-    \\  key="$1"; value="$2"
-    \\  if grep -Eq "^[#[:space:]]*${key}[[:space:]]+" "$clam_conf"; then
-    \\    sed -Ei "s|^[#[:space:]]*${key}[[:space:]]+.*|${key} ${value}|" "$clam_conf"
-    \\  else
-    \\    printf '%s %s\n' "$key" "$value" >> "$clam_conf"
-    \\  fi
-    \\}
-    \\set_clam TCPAddr 127.0.0.1
-    \\set_clam TCPSocket 3310
-    \\set_clam StreamMaxLength 2G
-    \\set_clam MaxScanSize 8G
-    \\set_clam MaxFileSize 2G
-    \\set_clam AlertExceedsMax yes
-    \\set_clam MaxRecursion 30
-    \\# 100000 rejected our largest archives as
-    \\# Heuristics.Limits.Exceeded.MaxFiles. Matches setup-clamav, whose
-    \\# clamd scans those same artifacts.
-    \\set_clam MaxFiles 1000000
-    \\# Must not sit below Registry's largest per-artifact scan budget
-    \\# (MAX_SCAN_TIMEOUT_MS, 45 min), or the engine aborts scans Registry is
-    \\# still waiting for. This was 225s, sized against an HTTP timeout ladder
-    \\# that no longer applies now that a scan outlives its request.
-    \\set_clam MaxScanTime 2700000
-    \\# Moved together with DEFAULT_MAX_CONCURRENT_ISOLATED_SCANS (4); raising
-    \\# either alone only queues inside clamd.
-    \\set_clam MaxThreads 4
-    \\set_clam MaxQueue 8
-    \\set_clam ConcurrentDatabaseReload no
-    \\clam_capacity_dir=/etc/systemd/system/clamav-daemon.service.d
-    \\install -d -m 0755 "$clam_capacity_dir"
-    \\clam_capacity_tmp=$(mktemp "$clam_capacity_dir/pantry-registry-capacity.conf.XXXXXX")
-    \\cat > "$clam_capacity_tmp" <<'CLAMD_UNIT'
+    \\zav_version="0.5.1"
+    \\case "$(uname -m)" in
+    \\  x86_64|amd64) zav_slug="linux-x64" ;;
+    \\  aarch64|arm64) zav_slug="linux-arm64" ;;
+    \\  *) echo "Error: unsupported architecture for zavd: $(uname -m)" >&2; exit 1 ;;
+    \\esac
+    \\zav_release_dir="/usr/local/lib/zav/releases/${zav_version}"
+    \\if [ ! -x "${zav_release_dir}/zavd" ] || [ ! -x "${zav_release_dir}/zav" ]; then
+    \\  echo "    Installing Guardian publish-time scanner (zavd v${zav_version})..."
+    \\  install -d -m 0755 "$zav_release_dir"
+    \\  zav_tmp=$(mktemp -d)
+    \\  curl -fsSL "https://github.com/zig-utils/zig-anti-virus/releases/download/v${zav_version}/zav-${zav_slug}.tar.gz" | tar -xz -C "$zav_tmp"
+    \\  install -m 0755 "$zav_tmp/zav" "${zav_release_dir}/zav"
+    \\  install -m 0755 "$zav_tmp/zavd" "${zav_release_dir}/zavd"
+    \\  rm -rf "$zav_tmp"
+    \\fi
+    \\ln -sfn "$zav_release_dir" /usr/local/lib/zav/current
+    \\ln -sfn /usr/local/lib/zav/current/zav /usr/local/bin/zav
+    \\ln -sfn /usr/local/lib/zav/current/zavd /usr/local/bin/zavd
+    \\install -d -m 0755 /etc/zav /var/lib/zav /var/lib/zav/feeds /var/lib/zav/spill
+    \\cat > /etc/zav/clamd.conf <<'ZAV_CONF'
+    \\LocalSocket /run/zav/zavd.ctl
+    \\LocalSocketMode 0666
+    \\StreamMaxLength 2G
+    \\MaxScanSize 8G
+    \\MaxFileSize 2G
+    \\MaxRecursion 30
+    \\MaxFiles 1000000
+    \\MaxScanTime 2700000
+    \\MaxThreads 4
+    \\MaxConnectionQueueLength 2048
+    \\ZAV_CONF
+    \\if [ ! -s /var/lib/zav/current.zavdb ]; then
+    \\  /usr/local/lib/zav/current/zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb || \
+    \\    /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
+    \\fi
+    \\zavd_unit_tmp=$(mktemp /etc/systemd/system/guardian-zavd.service.XXXXXX)
+    \\cat > "$zavd_unit_tmp" <<'ZAVD_UNIT'
+    \\[Unit]
+    \\Description=Guardian Anti-Malware Daemon (zavd)
+    \\After=network.target
+    \\
     \\[Service]
+    \\Type=simple
+    \\UMask=0002
+    \\RuntimeDirectory=zav
+    \\RuntimeDirectoryMode=0755
+    \\StateDirectory=zav
+    \\WorkingDirectory=/var/lib/zav/spill
+    \\ExecStart=/usr/local/lib/zav/current/zavd --db /var/lib/zav/current.zavdb --clamd-conf /etc/zav/clamd.conf --allow-unsigned
     \\Nice=10
     \\CPUSchedulingPolicy=batch
     \\CPUWeight=25
     \\IOSchedulingClass=idle
     \\IOWeight=25
     \\MemoryAccounting=yes
-    \\MemoryHigh=55%
-    \\MemoryMax=65%
+    \\MemoryHigh=192M
+    \\MemoryMax=256M
     \\MemorySwapMax=0
     \\OOMScoreAdjust=250
-    \\CLAMD_UNIT
+    \\Restart=on-failure
+    \\RestartSec=2
+    \\ZAVD_UNIT
     \\clam_cpu_count=$(nproc)
     \\if [ "$clam_cpu_count" -gt 1 ]; then
-    \\  printf 'CPUAffinity=1-%s\n' "$((clam_cpu_count - 1))" >> "$clam_capacity_tmp"
+    \\  printf 'CPUAffinity=1-%s\n' "$((clam_cpu_count - 1))" >> "$zavd_unit_tmp"
     \\fi
-    \\mv -f "$clam_capacity_tmp" "$clam_capacity_dir/pantry-registry-capacity.conf"
+    \\printf '\n[Install]\nWantedBy=multi-user.target\n' >> "$zavd_unit_tmp"
+    \\mv -f "$zavd_unit_tmp" /etc/systemd/system/guardian-zavd.service
     \\systemctl daemon-reload
-    \\systemctl enable --quiet clamav-freshclam clamav-daemon
-    \\systemctl restart clamav-freshclam || true
-    \\systemctl restart clamav-daemon
-    \\systemctl is-active --quiet clamav-daemon || { echo "Error: clamav-daemon did not start." >&2; exit 1; }
-    \\clam_memory_max=$(systemctl show clamav-daemon --property=MemoryMax --value)
-    \\clam_swap_max=$(systemctl show clamav-daemon --property=MemorySwapMax --value)
-    \\case "$clam_memory_max" in ''|infinity) echo "Error: clamav-daemon memory limit was not applied." >&2; exit 1 ;; esac
-    \\[ "$clam_swap_max" = 0 ] || { echo "Error: clamav-daemon swap limit was not applied." >&2; exit 1; }
+    \\systemctl enable --quiet guardian-zavd
+    \\systemctl restart guardian-zavd
+    \\systemctl is-active --quiet guardian-zavd || { echo "Error: guardian-zavd did not start." >&2; exit 1; }
+    \\zavd_memory_max=$(systemctl show guardian-zavd --property=MemoryMax --value)
+    \\zavd_swap_max=$(systemctl show guardian-zavd --property=MemorySwapMax --value)
+    \\case "$zavd_memory_max" in ''|infinity) echo "Error: guardian-zavd memory limit was not applied." >&2; exit 1 ;; esac
+    \\[ "$zavd_swap_max" = 0 ] || { echo "Error: guardian-zavd swap limit was not applied." >&2; exit 1; }
     \\if [ "$clam_cpu_count" -gt 1 ]; then
-    \\  clam_effective_affinity=$(systemctl show clamav-daemon --property=CPUAffinity --value)
-    \\  [ -n "$clam_effective_affinity" ] || { echo "Error: clamav-daemon CPU affinity was not applied." >&2; exit 1; }
+    \\  zavd_effective_affinity=$(systemctl show guardian-zavd --property=CPUAffinity --value)
+    \\  [ -n "$zavd_effective_affinity" ] || { echo "Error: guardian-zavd CPU affinity was not applied." >&2; exit 1; }
     \\fi
-    \\echo "    clamd resources: cpus=$clam_cpu_count memory_max=$clam_memory_max swap_max=$clam_swap_max"
+    \\echo "    guardian-zavd resources: cpus=$clam_cpu_count memory_max=$zavd_memory_max swap_max=$zavd_swap_max"
     \\
     \\if [ -d "$repo_path/.git" ]; then
     \\  echo "    Updating checkout..."
@@ -461,7 +476,7 @@ const provision_script =
     \\set_env REGISTRY_VISIBILITY "$visibility"
     \\set_env PANTRY_MALWARE_SCANNING required
     \\set_env PANTRY_REQUIRE_MALWARE_SCAN_ATTESTATION true
-    \\set_env CLAMD_SOCKET /run/clamav/clamd.ctl
+    \\set_env CLAMD_SOCKET /run/zav/zavd.ctl
     \\set_env CLAMD_HOST 127.0.0.1
     \\set_env CLAMD_PORT 3310
     \\set_env CLAMD_TIMEOUT_MS 240000
@@ -494,8 +509,8 @@ const provision_script =
     \\cat > "/etc/systemd/system/${service}.service" <<UNIT
     \\[Unit]
     \\Description=Pantry Registry
-    \\Requires=clamav-daemon.service
-    \\After=network.target clamav-daemon.service
+    \\Requires=guardian-zavd.service
+    \\After=network.target guardian-zavd.service
     \\
     \\[Service]
     \\Type=simple

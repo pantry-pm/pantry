@@ -176,125 +176,153 @@ jobs:
             (cd packages/registry && NODE_ENV=production "$BUN" run build:server)
 
             # Publish-time scanning is part of Registry readiness. Provision
-            # clamd on existing hosts as well as fresh registry setups.
-            if ! command -v clamdscan >/dev/null 2>&1 ||
-              ! command -v ionice >/dev/null 2>&1 ||
+            # jq and util-linux on minimal hosts (no ClamAV apt packages).
+            if ! command -v ionice >/dev/null 2>&1 ||
               ! command -v jq >/dev/null 2>&1 ||
               ! command -v systemd-run >/dev/null 2>&1; then
               command -v apt-get >/dev/null 2>&1 || {
-                echo "clamav-daemon and jq are required and this host has no apt-get" >&2
+                echo "jq and util-linux are required and this host has no apt-get" >&2
                 exit 1
               }
               DEBIAN_FRONTEND=noninteractive apt-get update -qq
               DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-                clamav-daemon clamav-freshclam jq util-linux >/dev/null
+                jq util-linux >/dev/null
             fi
 
-            CLAM_CONF=/etc/clamav/clamd.conf
-            [ -f "$CLAM_CONF" ] || {
-              echo "$CLAM_CONF was not installed" >&2
-              exit 1
-            }
-            set_clam() {
-              key="$1"
-              value="$2"
-              if grep -Eq "^[#[:space:]]*${key}[[:space:]]+" "$CLAM_CONF"; then
-                sed -Ei "s|^[#[:space:]]*${key}[[:space:]]+.*|${key} ${value}|" "$CLAM_CONF"
-              else
-                printf '%s %s\n' "$key" "$value" >> "$CLAM_CONF"
-              fi
-            }
-            set_clam TCPAddr 127.0.0.1
-            set_clam TCPSocket 3310
+            # Record legacy clamav-daemon memory before cutover if still active.
+            if systemctl is-active --quiet clamav-daemon 2>/dev/null; then
+              LEGACY_CLAMD_MEM=$(systemctl show clamav-daemon --property=MemoryCurrent --value 2>/dev/null || echo unknown)
+              echo "legacy clamav-daemon memory_current before cutover: $LEGACY_CLAMD_MEM"
+            fi
+
+            # Install pinned zig-anti-virus (zav + zavd) release binaries.
+            ZAV_VERSION="0.5.1"
+            case "$(uname -m)" in
+              x86_64|amd64) ZAV_SLUG="linux-x64" ;;
+              aarch64|arm64) ZAV_SLUG="linux-arm64" ;;
+              *) echo "Unsupported architecture for zavd: $(uname -m)" >&2; exit 1 ;;
+            esac
+            ZAV_RELEASE_DIR="/usr/local/lib/zav/releases/${ZAV_VERSION}"
+            if [ ! -x "${ZAV_RELEASE_DIR}/zavd" ] || [ ! -x "${ZAV_RELEASE_DIR}/zav" ]; then
+              install -d -m 0755 "$ZAV_RELEASE_DIR"
+              ZAV_TMP=$(mktemp -d)
+              curl -fsSL "https://github.com/zig-utils/zig-anti-virus/releases/download/v${ZAV_VERSION}/zav-${ZAV_SLUG}.tar.gz" \
+                | tar -xz -C "$ZAV_TMP"
+              install -m 0755 "$ZAV_TMP/zav" "${ZAV_RELEASE_DIR}/zav"
+              install -m 0755 "$ZAV_TMP/zavd" "${ZAV_RELEASE_DIR}/zavd"
+              rm -rf "$ZAV_TMP"
+            fi
+            ln -sfn "$ZAV_RELEASE_DIR" /usr/local/lib/zav/current
+            ln -sfn /usr/local/lib/zav/current/zav /usr/local/bin/zav
+            ln -sfn /usr/local/lib/zav/current/zavd /usr/local/bin/zavd
+
+            install -d -m 0755 /etc/zav /var/lib/zav /var/lib/zav/feeds /var/lib/zav/spill
             # Must clear the largest single INSTREAM. An artifact at or above
             # OVERSIZED_ARCHIVE_BYTES is scanned member by member, so the
             # binding case is the largest whole archive below that threshold.
-            set_clam StreamMaxLength 2G
-            set_clam MaxScanSize 8G
-            set_clam MaxFileSize 2G
-            set_clam AlertExceedsMax yes
-            set_clam MaxRecursion 30
-            # 100000 was too low for our largest archives and, because
-            # AlertExceedsMax is on, clamd reported the shortfall as
-            # Heuristics.Limits.Exceeded.MaxFiles — a fail-closed non-verdict.
-            # solr.apache.org and neo4j.com have been unpublishable on that
-            # limit since June, each attempt spending ~15 minutes scanning
-            # before hitting it. 1000000 is the value the backfill workflow's
-            # clamd (.github/actions/setup-clamav) already uses to scan these
-            # same artifacts successfully.
-            set_clam MaxFiles 1000000
-            # This used to be 225s, sized to sit below every enclosing HTTP
-            # timeout (Registry 240s < Bun 255s < rpx 300s) so each layer had
-            # time to return a structured fail-closed response.
-            #
-            # That ladder assumed the scan runs inside the request that asked
-            # for it. It no longer does - Registry owns the scan and the caller
-            # polls - so this bound stopped protecting anything and instead
-            # became the hard cap on every scan: the 183MB vitess package was
-            # aborted here at 225s of engine time no matter how much budget
-            # Registry was willing to give it.
-            #
-            # The ordering that matters now is clamd >= Registry's largest
-            # per-artifact budget (MAX_SCAN_TIMEOUT_MS, 45 min), so the engine
-            # never abandons a scan Registry is still waiting for. Registry's
-            # size-derived budget remains the real per-artifact limit, and the
-            # response path keeps its own ladder: 120s response budget < Bun
-            # 255s < rpx 300s.
-            set_clam MaxScanTime 2700000
-            # Moved together with DEFAULT_MAX_CONCURRENT_ISOLATED_SCANS (4).
-            # Raising either alone is what made the earlier attempt useless:
-            # extra worker slots just queue inside clamd, where the wait shows
-            # up as a timeout rather than as throughput. A sweep measured 83%
-            # utilisation of the two old slots and lost 264 minutes to
-            # publishes shed while waiting.
-            set_clam MaxThreads 4
-            set_clam MaxQueue 8
-            set_clam ConcurrentDatabaseReload no
+            # MaxScanTime sits >= Registry's largest per-artifact budget
+            # (MAX_SCAN_TIMEOUT_MS, 45 min), and MaxThreads tracks
+            # DEFAULT_MAX_CONCURRENT_ISOLATED_SCANS (4).
+            cat > /etc/zav/clamd.conf <<'ZAV_CONF'
+            LocalSocket /run/zav/zavd.ctl
+            LocalSocketMode 0666
+            StreamMaxLength 2G
+            MaxScanSize 8G
+            MaxFileSize 2G
+            MaxRecursion 30
+            MaxFiles 1000000
+            MaxScanTime 2700000
+            MaxThreads 4
+            MaxConnectionQueueLength 2048
+            ZAV_CONF
+            sed -i 's/^[[:space:]]*//' /etc/zav/clamd.conf
+
+            # Ensure a compiled .zavdb exists before starting guardian-zavd.
+            if [ ! -s /var/lib/zav/current.zavdb ]; then
+              /usr/local/lib/zav/current/zav update \
+                --dir /var/lib/zav/feeds \
+                --db /var/lib/zav/current.zavdb || {
+                shopt -s nullglob
+                existing_cvds=(/var/lib/clamav/*.cvd /var/lib/clamav/*.cld)
+                shopt -u nullglob
+                if [ "${#existing_cvds[@]}" -gt 0 ]; then
+                  /usr/local/lib/zav/current/zav compile \
+                    --allow-unverified \
+                    --out /var/lib/zav/current.zavdb \
+                    "${existing_cvds[@]}" || \
+                    /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
+                else
+                  /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
+                fi
+              }
+            fi
 
             # Large archive scans are intentionally CPU and I/O intensive. Run
-            # clamd below the proxy and Registry so liveness, readiness, and
-            # unrelated package traffic remain responsive under scan load.
-            CLAMD_CAPACITY_DIR=/etc/systemd/system/clamav-daemon.service.d
-            # batch, NOT idle. CPUSchedulingPolicy=idle is SCHED_IDLE, which
-            # only runs when no other task on the CPU is runnable - on a box
-            # that serves traffic that means a large scan makes almost no
-            # progress. It also silently voids the two knobs below it: Nice and
-            # CPUWeight are CFS controls and do not apply to SCHED_IDLE tasks,
-            # so the intended "low priority" was really "starved".
-            #
-            # A 183MB package took the whole 45 minute ceiling without
-            # finishing, at about 0.185 MB/s, while a 97MB one managed 2 MB/s -
-            # a rate that moves with how busy the box is, which is exactly the
-            # signature of SCHED_IDLE rather than of a big archive.
-            #
-            # SCHED_BATCH keeps the protection and drops the starvation: still
-            # CFS, so Nice=10 and CPUWeight=25 now genuinely apply (a quarter
-            # of the default share under contention), but marked non-
-            # interactive so it never preempts the serving path on wakeup. IO
-            # stays idle-class and CPU 0 stays reserved.
-            install -d -m 0755 "$CLAMD_CAPACITY_DIR"
-            CLAMD_CAPACITY_TMP=$(mktemp "$CLAMD_CAPACITY_DIR/pantry-registry-capacity.conf.XXXXXX")
+            # zavd below the proxy and Registry under a small, bounded memory
+            # ceiling (vs ClamAV's multi-GB working set) with SCHED_BATCH and
+            # idle I/O so liveness, readiness, and package traffic stay fast.
+            ZAVD_UNIT_TMP=$(mktemp /etc/systemd/system/guardian-zavd.service.XXXXXX)
             printf '%s\n' \
+              '[Unit]' \
+              'Description=Guardian Anti-Malware Daemon (zavd)' \
+              'After=network.target' \
+              '' \
               '[Service]' \
+              'Type=simple' \
+              'UMask=0002' \
+              'RuntimeDirectory=zav' \
+              'RuntimeDirectoryMode=0755' \
+              'StateDirectory=zav' \
+              'WorkingDirectory=/var/lib/zav/spill' \
+              'ExecStart=/usr/local/lib/zav/current/zavd --db /var/lib/zav/current.zavdb --clamd-conf /etc/zav/clamd.conf --allow-unsigned' \
               'Nice=10' \
               'CPUSchedulingPolicy=batch' \
               'CPUWeight=25' \
               'IOSchedulingClass=idle' \
               'IOWeight=25' \
               'MemoryAccounting=yes' \
-              'MemoryHigh=55%' \
-              'MemoryMax=65%' \
+              'MemoryHigh=192M' \
+              'MemoryMax=256M' \
               'MemorySwapMax=0' \
               'OOMScoreAdjust=250' \
-              > "$CLAMD_CAPACITY_TMP"
+              'Restart=on-failure' \
+              'RestartSec=2' \
+              > "$ZAVD_UNIT_TMP"
             CLAMD_CPU_COUNT=$(nproc)
             if [ "$CLAMD_CPU_COUNT" -gt 1 ]; then
               # Keep CPU 0 available to rpx and the Registry. A saturated scan
               # may use every other CPU but cannot starve the serving path.
               printf 'CPUAffinity=1-%s\n' "$((CLAMD_CPU_COUNT - 1))" \
-                >> "$CLAMD_CAPACITY_TMP"
+                >> "$ZAVD_UNIT_TMP"
             fi
-            mv -f "$CLAMD_CAPACITY_TMP" "$CLAMD_CAPACITY_DIR/pantry-registry-capacity.conf"
+            printf '\n[Install]\nWantedBy=multi-user.target\n' >> "$ZAVD_UNIT_TMP"
+            mv -f "$ZAVD_UNIT_TMP" /etc/systemd/system/guardian-zavd.service
+
+            printf '%s\n' \
+              '[Unit]' \
+              'Description=Guardian out-of-process signature update and zavd reload' \
+              'After=network-online.target guardian-zavd.service' \
+              'Wants=network-online.target' \
+              '' \
+              '[Service]' \
+              'Type=oneshot' \
+              'MemoryHigh=256M' \
+              'MemoryMax=512M' \
+              'ExecStart=/usr/local/lib/zav/current/zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb --reload-socket /run/zav/zavd.ctl' \
+              > /etc/systemd/system/guardian-zav-update.service
+
+            printf '%s\n' \
+              '[Unit]' \
+              'Description=Schedule Guardian signature updates' \
+              '' \
+              '[Timer]' \
+              'OnCalendar=hourly' \
+              'RandomizedDelaySec=5m' \
+              'Persistent=true' \
+              '' \
+              '[Install]' \
+              'WantedBy=timers.target' \
+              > /etc/systemd/system/guardian-zav-update.timer
 
             # The Registry's own resource envelope, declared here rather than
             # typed on the box. The unit itself is written by `pantry registry
@@ -357,7 +385,7 @@ jobs:
               sed -i '/^PANTRY_LEGACY_SCAN_ATTESTATION_CUTOFF=/d' "$ENV_FILE"
               sed -i '/^PANTRY_LEGACY_RESCAN_MAX_BYTES=/d' "$ENV_FILE"
             fi
-            set_env CLAMD_SOCKET /run/clamav/clamd.ctl
+            set_env CLAMD_SOCKET /run/zav/zavd.ctl
             set_env CLAMD_HOST 127.0.0.1
             set_env CLAMD_PORT 3310
             set_env CLAMD_TIMEOUT_MS 240000
@@ -406,18 +434,16 @@ jobs:
             install -d -m 0755 "/etc/systemd/system/${SERVICE}.service.d"
             printf '%s\n' \
               '[Unit]' \
-              'Requires=clamav-daemon.service' \
-              'After=clamav-daemon.service' \
+              'Requires=guardian-zavd.service' \
+              'After=guardian-zavd.service' \
               '' \
               '[Service]' \
               "EnvironmentFile=$ENV_FILE" \
               > "/etc/systemd/system/${SERVICE}.service.d/malware-scanning.conf"
 
-            # Debian package maintenance explicitly stops clamd while replacing
-            # it. An explicit stop also suppresses Restart=always on dependent
-            # services, so recover both services after maintenance completes.
-            # The lifecycle lock also keeps recovery out of the publication
-            # rehearsal while an authorized deployment still owns the service.
+            # Recover guardian-zavd and the Registry together if either fails.
+            # The lifecycle lock keeps recovery out of the publication rehearsal
+            # while an authorized deployment still owns the service.
             printf '%s\n' \
               '[Unit]' \
               'Description=Recover Pantry Registry malware scanning services' \
@@ -426,7 +452,7 @@ jobs:
               '[Service]' \
               'Type=oneshot' \
               "ExecCondition=/bin/sh -c '! systemctl is-active --quiet apt-daily-upgrade.service'" \
-              "ExecStart=/usr/bin/flock -n -E 0 ${LIFECYCLE_LOCK} /bin/bash -c 'systemctl start clamav-daemon.service ${SERVICE}.service; probe() { for attempt in 1 2 3; do /usr/bin/curl -fsS --connect-timeout 3 --max-time 8 http://127.0.0.1:${PORT}/health >/dev/null && return 0; sleep 2; done; return 1; }; probe && exit 0; echo \"[recover] UNHEALTHY: :${PORT}/health failed 3 probes; restarting clamav-daemon + ${SERVICE}\"; systemctl restart clamav-daemon.service; systemctl restart ${SERVICE}.service; sleep 8; probe && { echo \"[recover] RECOVERED\"; exit 0; }; echo \"[recover] STILL UNHEALTHY after restart - needs a human\"; exit 1'" \
+              "ExecStart=/usr/bin/flock -n -E 0 ${LIFECYCLE_LOCK} /bin/bash -c 'systemctl start guardian-zavd.service ${SERVICE}.service; probe() { for attempt in 1 2 3; do /usr/bin/curl -fsS --connect-timeout 3 --max-time 8 http://127.0.0.1:${PORT}/health >/dev/null && return 0; sleep 2; done; return 1; }; probe && exit 0; echo \"[recover] UNHEALTHY: :${PORT}/health failed 3 probes; restarting guardian-zavd + ${SERVICE}\"; systemctl restart guardian-zavd.service; systemctl restart ${SERVICE}.service; sleep 8; probe && { echo \"[recover] RECOVERED\"; exit 0; }; echo \"[recover] STILL UNHEALTHY after restart - needs a human\"; exit 1'" \
               'SuccessExitStatus=0 1' \
               > "/etc/systemd/system/${SERVICE}-recovery.service"
             # OnCalendar, not OnBootSec+OnUnitActiveSec. systemd derives the next
@@ -450,37 +476,50 @@ jobs:
               'WantedBy=timers.target' \
               > "/etc/systemd/system/${SERVICE}-recovery.timer"
             systemctl daemon-reload
-            # Debian may runtime-mask ClamAV while packages are configured on
-            # low-memory hosts. Remove both persistent and /run masks so a
-            # subsequent deploy can recover the scanner without manual SSH.
-            systemctl unmask --runtime clamav-freshclam clamav-daemon clamav-daemon.socket
-            systemctl unmask clamav-freshclam clamav-daemon clamav-daemon.socket
-            systemctl enable --quiet clamav-freshclam clamav-daemon
+            systemctl enable --quiet guardian-zavd.service
+            systemctl enable --now --quiet guardian-zav-update.timer
             systemctl enable --now --quiet "$RECOVERY_TIMER"
             trap - EXIT
-            systemctl restart clamav-freshclam || true
-            systemctl restart clamav-daemon
-            systemctl is-active --quiet clamav-daemon
-            CLAMD_MEMORY_MAX=$(systemctl show clamav-daemon --property=MemoryMax --value)
-            CLAMD_SWAP_MAX=$(systemctl show clamav-daemon --property=MemorySwapMax --value)
-            case "$CLAMD_MEMORY_MAX" in
+            systemctl restart guardian-zavd.service
+            systemctl is-active --quiet guardian-zavd.service
+            ZAVD_READY=false
+            for attempt in $(seq 1 30); do
+              if [ -S /run/zav/zavd.ctl ] && python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(sys.argv[1]); s.sendall(b"zPING\x00"); r=s.recv(32); sys.exit(0 if r.startswith(b"PONG") else 1)' /run/zav/zavd.ctl 2>/dev/null; then
+                ZAVD_READY=true
+                break
+              fi
+              sleep 1
+            done
+            if [ "$ZAVD_READY" != true ]; then
+              systemctl status guardian-zavd --no-pager || true
+              journalctl -u guardian-zavd -n 100 --no-pager || true
+              exit 1
+            fi
+            ZAVD_MEMORY_CURRENT=$(systemctl show guardian-zavd --property=MemoryCurrent --value)
+            ZAVD_MEMORY_MAX=$(systemctl show guardian-zavd --property=MemoryMax --value)
+            ZAVD_SWAP_MAX=$(systemctl show guardian-zavd --property=MemorySwapMax --value)
+            case "$ZAVD_MEMORY_MAX" in
               ''|infinity)
-                echo "clamav-daemon memory limit was not applied" >&2
+                echo "guardian-zavd memory limit was not applied" >&2
                 exit 1
                 ;;
             esac
-            [ "$CLAMD_SWAP_MAX" = 0 ] || {
-              echo "clamav-daemon swap limit was not applied" >&2
+            [ "$ZAVD_SWAP_MAX" = 0 ] || {
+              echo "guardian-zavd swap limit was not applied" >&2
               exit 1
             }
             if [ "$CLAMD_CPU_COUNT" -gt 1 ]; then
-              CLAMD_EFFECTIVE_AFFINITY=$(systemctl show clamav-daemon --property=CPUAffinity --value)
-              [ -n "$CLAMD_EFFECTIVE_AFFINITY" ] || {
-                echo "clamav-daemon CPU affinity was not applied" >&2
+              ZAVD_EFFECTIVE_AFFINITY=$(systemctl show guardian-zavd --property=CPUAffinity --value)
+              [ -n "$ZAVD_EFFECTIVE_AFFINITY" ] || {
+                echo "guardian-zavd CPU affinity was not applied" >&2
                 exit 1
               }
             fi
-            echo "clamav-daemon resources: cpus=$CLAMD_CPU_COUNT memory_max=$CLAMD_MEMORY_MAX swap_max=$CLAMD_SWAP_MAX"
+            echo "guardian-zavd resources: cpus=$CLAMD_CPU_COUNT memory_current=$ZAVD_MEMORY_CURRENT memory_max=$ZAVD_MEMORY_MAX swap_max=$ZAVD_SWAP_MAX"
+
+            # Retire legacy ClamAV services once guardian-zavd is healthy.
+            rm -rf /etc/systemd/system/clamav-daemon.service.d
+            systemctl disable --now clamav-daemon.service clamav-daemon.socket clamav-freshclam.service 2>/dev/null || true
 
             # Build bunpress docs (served at /docs). Project-local bunpress finds
             # crosswind from the root node_modules.
@@ -506,13 +545,13 @@ jobs:
             if [ "$READY" != true ]; then
               systemctl status "$SERVICE" --no-pager || true
               journalctl -u "$SERVICE" -n 100 --no-pager || true
-              systemctl status clamav-daemon --no-pager || true
-              journalctl -u clamav-daemon -n 100 --no-pager || true
+              systemctl status guardian-zavd --no-pager || true
+              journalctl -u guardian-zavd -n 100 --no-pager || true
               ss -ltnp || true
               exit 1
             fi
 
-            # End-to-end production rehearsal: clamd must detect EICAR through
+            # End-to-end production rehearsal: zavd must detect EICAR through
             # the Registry publish route, and the API must reject it before any
             # package metadata or installable artifact can be written.
             REGISTRY_TOKEN=$(sed -n 's/^PANTRY_TOKEN=//p' "$ENV_FILE" | tail -n 1)
@@ -521,7 +560,7 @@ jobs:
               exit 1
             }
             REHEARSAL_DIR=$(mktemp -d)
-            CLAMD_SOCKET=/run/clamav/clamd.ctl
+            CLAMD_SOCKET=/run/zav/zavd.ctl
             CLAMD_HIDDEN_SOCKET="${CLAMD_SOCKET}.outage-rehearsal.$$"
             cleanup_rehearsal() {
               if [ -S "$CLAMD_HIDDEN_SOCKET" ] && [ ! -e "$CLAMD_SOCKET" ]; then
