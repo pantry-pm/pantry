@@ -4,6 +4,11 @@ export const recipe: Recipe = {
   domain: 'postgresql.org/libpq',
   name: 'libpq',
   programs: ['pg_config'],
+  versionSource: {
+    type: 'github-tags',
+    repo: 'postgres/postgres',
+    tagPattern: /^REL_(\d+)_(\d+)$/,
+  },
   publish: { include: ['bin/pg_config', 'include/**', 'lib/libpq*', 'lib64/libpq*', 'lib/libpgcommon*.a', 'lib/libpgport*.a', 'lib/pkgconfig/libpq.pc', 'lib64/pkgconfig/libpq.pc', 'share/licenses/**', 'share/doc/**', 'COPY*', 'LICENSE*'] },
   dependencies: {
     'kerberos.org': '*',

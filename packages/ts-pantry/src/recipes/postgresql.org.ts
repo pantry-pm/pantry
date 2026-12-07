@@ -30,6 +30,7 @@ export const recipe: Recipe = {
     'gnu.org/readline': '*',
     'zlib.net': '*',
     'lz4.org': '*',
+    'facebook.com/zstd': '^1',
     // PostgreSQL 17.6+ supports libxml2 2.14+; compile against the same
     // explicit library series as libxslt instead of loading two XML ABIs.
     'gnome.org/libxml2': '~2.15.1',
@@ -55,7 +56,7 @@ export const recipe: Recipe = {
       'CC': 'clang',
       'CXX': 'clang++',
       'LD': 'clang',
-      'ARGS': ['--prefix={{prefix}}', '--with-ssl=openssl', '--with-lz4', '--with-libxml', '--with-libxslt'],
+      'ARGS': ['--prefix={{prefix}}', '--with-ssl=openssl', '--with-lz4', '--with-zstd', '--with-libxml', '--with-libxslt'],
       'CFLAGS': '$CFLAGS -Wno-incompatible-function-pointer-types',
     },
   },

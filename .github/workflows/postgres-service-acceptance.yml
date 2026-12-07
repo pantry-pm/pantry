@@ -10,7 +10,7 @@ on:
         type: string
       postgres-version:
         description: Native PostgreSQL version or major range to qualify
-        default: '18.7'
+        default: '19.0'
         required: true
         type: string
 
@@ -33,7 +33,7 @@ jobs:
         with:
           version: ${{ inputs.version == 'source' && '0.11.185' || inputs.version }}
           install: 'false'
-          packages: bun.com@1.4.4
+          packages: bun.com@1.4.5
       - name: Install the managed source compiler
         if: inputs.version == 'source'
         uses: pantry-pm/pantry/packages/action@40edb8cd30b4e58a2be08352c6961722af58b47c # v0.11.185
