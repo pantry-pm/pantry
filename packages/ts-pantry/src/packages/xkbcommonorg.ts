@@ -3,7 +3,7 @@
  *
  * @domain `xkbcommon.org`
  * @programs `xkbcli`
- * @version `1.14.0-beta2` (24 versions available)
+ * @version `1.14.0-beta2` (25 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install xkbcommon.org`
@@ -80,6 +80,7 @@ export const xkbcommonorgPackage = {
   versions: [
     '1.14.0-beta2',
     '1.14.0-beta1',
+    '1.13.3',
     '1.13.2',
     '1.13.1',
     '1.13.0',

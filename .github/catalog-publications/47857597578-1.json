@@ -1,0 +1,23 @@
+{
+  "id": "47857597578-1",
+  "domains": [
+    "digitalocean.com/doctl",
+    "getmonero.org",
+    "github.com/ggerganov/llama.cpp",
+    "juju.is",
+    "lavinmq.com",
+    "lima-vm.io",
+    "meilisearch.com",
+    "mise.jdx.dev",
+    "pipenv.pypa.io",
+    "projen.io",
+    "railway.app",
+    "rebar3.org",
+    "rucio.cern.ch/rucio-client",
+    "sqlite.org",
+    "squawkhq.com",
+    "traefik.io",
+    "xkbcommon.org",
+    "xpra.org"
+  ]
+}

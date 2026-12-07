@@ -51,6 +51,7 @@ export const meilisearchcomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.60.0',
     '1.59.0',
     '1.58.0',
     '1.57.0',

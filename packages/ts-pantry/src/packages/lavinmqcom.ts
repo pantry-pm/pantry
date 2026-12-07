@@ -3,7 +3,7 @@
  *
  * @domain `lavinmq.com`
  * @programs `lavinmq`, `lavinmqctl`, `lavinmqperf`
- * @version `2.12.0` (58 versions available)
+ * @version `2.12.1` (60 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install lavinmq.com`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "lavinmq"
  * console.log(pkg.description) // "Lightweight and fast AMQP (0-9-1) server"
  * console.log(pkg.programs)    // ["lavinmq", "lavinmqctl", ...]
- * console.log(pkg.versions[0]) // "2.12.0" (latest)
+ * console.log(pkg.versions[0]) // "2.12.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/lavinmq-com.md
@@ -82,7 +82,9 @@ export const lavinmqcomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.12.1',
     '2.12.0',
+    '2.11.3',
     '2.11.2',
     '2.11.1',
     '2.11.0',
