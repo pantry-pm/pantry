@@ -356,7 +356,7 @@ const provision_script =
     \\  DEBIAN_FRONTEND=noninteractive apt-get update -qq
     \\  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq util-linux >/dev/null
     \\fi
-    \\zav_version="0.5.1"
+    \\zav_version="0.5.3"
     \\case "$(uname -m)" in
     \\  x86_64|amd64) zav_slug="linux-x64" ;;
     \\  aarch64|arm64) zav_slug="linux-arm64" ;;
@@ -375,10 +375,13 @@ const provision_script =
     \\ln -sfn "$zav_release_dir" /usr/local/lib/zav/current
     \\ln -sfn /usr/local/lib/zav/current/zav /usr/local/bin/zav
     \\ln -sfn /usr/local/lib/zav/current/zavd /usr/local/bin/zavd
-    \\install -d -m 0755 /etc/zav /var/lib/zav /var/lib/zav/feeds /var/lib/zav/spill
+    \\if ! getent group zav >/dev/null 2>&1; then groupadd --system zav; fi
+    \\if ! id -u zav >/dev/null 2>&1; then useradd --system --gid zav --home-dir /var/lib/zav --no-create-home --shell /usr/sbin/nologin zav; fi
+    \\install -d -m 0755 /etc/zav
+    \\install -d -m 0750 -o zav -g zav /var/lib/zav /var/lib/zav/feeds /var/lib/zav/spill
     \\cat > /etc/zav/clamd.conf <<'ZAV_CONF'
-    \\LocalSocket /run/zav/zavd.ctl
-    \\LocalSocketMode 0666
+    \\LocalSocket /run/zav/zavd.sock
+    \\LocalSocketMode 0660
     \\StreamMaxLength 2G
     \\MaxScanSize 8G
     \\MaxFileSize 2G
@@ -402,9 +405,11 @@ const provision_script =
     \\
     \\[Service]
     \\Type=simple
-    \\UMask=0002
+    \\User=zav
+    \\Group=zav
+    \\UMask=0007
     \\RuntimeDirectory=zav
-    \\RuntimeDirectoryMode=0755
+    \\RuntimeDirectoryMode=0750
     \\StateDirectory=zav
     \\WorkingDirectory=/var/lib/zav/spill
     \\ExecStart=/usr/local/lib/zav/current/zavd --db /var/lib/zav/current.zavdb --clamd-conf /etc/zav/clamd.conf --allow-unsigned
@@ -478,7 +483,7 @@ const provision_script =
     \\set_env REGISTRY_VISIBILITY "$visibility"
     \\set_env PANTRY_MALWARE_SCANNING required
     \\set_env PANTRY_REQUIRE_MALWARE_SCAN_ATTESTATION true
-    \\set_env CLAMD_SOCKET /run/zav/zavd.ctl
+    \\set_env CLAMD_SOCKET /run/zav/zavd.sock
     \\set_env CLAMD_HOST 127.0.0.1
     \\set_env CLAMD_PORT 3310
     \\set_env CLAMD_TIMEOUT_MS 240000

@@ -13,7 +13,7 @@ runs:
     - shell: bash
       env:
         ZAV_CACHE_DIR: ${{ runner.temp }}/zav-db
-        ZAV_VERSION: 0.5.1
+        ZAV_VERSION: 0.5.3
       run: |
         set -euo pipefail
         mkdir -p "$ZAV_CACHE_DIR"

@@ -196,7 +196,7 @@ jobs:
             fi
 
             # Install pinned zig-anti-virus (zav + zavd) release binaries.
-            ZAV_VERSION="0.5.1"
+            ZAV_VERSION="0.5.3"
             case "$(uname -m)" in
               x86_64|amd64) ZAV_SLUG="linux-x64" ;;
               aarch64|arm64) ZAV_SLUG="linux-arm64" ;;
@@ -216,16 +216,24 @@ jobs:
             ln -sfn /usr/local/lib/zav/current/zav /usr/local/bin/zav
             ln -sfn /usr/local/lib/zav/current/zavd /usr/local/bin/zavd
 
-            install -d -m 0755 /etc/zav /var/lib/zav /var/lib/zav/feeds /var/lib/zav/spill
+            if ! getent group zav >/dev/null 2>&1; then
+              groupadd --system zav
+            fi
+            if ! id -u zav >/dev/null 2>&1; then
+              useradd --system --gid zav --home-dir /var/lib/zav --no-create-home --shell /usr/sbin/nologin zav
+            fi
+            install -d -m 0755 /etc/zav
+            install -d -m 0750 -o zav -g zav /var/lib/zav /var/lib/zav/feeds /var/lib/zav/spill
             # Must clear the largest single INSTREAM. An artifact at or above
             # OVERSIZED_ARCHIVE_BYTES is scanned member by member, so the
             # binding case is the largest whole archive below that threshold.
             # MaxScanTime sits >= Registry's largest per-artifact budget
             # (MAX_SCAN_TIMEOUT_MS, 45 min), and MaxThreads tracks
             # DEFAULT_MAX_CONCURRENT_ISOLATED_SCANS (4).
+            # Shared with mail.service on /run/zav/zavd.sock (0660 zav:zav).
             printf '%s\n' \
-              'LocalSocket /run/zav/zavd.ctl' \
-              'LocalSocketMode 0666' \
+              'LocalSocket /run/zav/zavd.sock' \
+              'LocalSocketMode 0660' \
               'StreamMaxLength 2G' \
               'MaxScanSize 8G' \
               'MaxFileSize 2G' \
@@ -235,27 +243,41 @@ jobs:
               'MaxThreads 4' \
               'MaxConnectionQueueLength 2048' \
               > /etc/zav/clamd.conf
+            chown root:zav /etc/zav/clamd.conf
+            chmod 0640 /etc/zav/clamd.conf
 
-            # Ensure a compiled .zavdb exists before starting guardian-zavd.
-            if [ ! -s /var/lib/zav/current.zavdb ]; then
+            # Ensure a compiled .zavdb exists (and upgrade a tiny builtin fallback
+            # when local ClamAV CVD/CLD feeds are present on disk).
+            ZAVDB_SIZE=0
+            if [ -f /var/lib/zav/current.zavdb ]; then
+              ZAVDB_SIZE=$(stat -c %s /var/lib/zav/current.zavdb 2>/dev/null || echo 0)
+            fi
+            if [ "$ZAVDB_SIZE" -lt 5242880 ]; then
               /usr/local/lib/zav/current/zav update \
                 --dir /var/lib/zav/feeds \
                 --db /var/lib/zav/current.zavdb || true
-              if [ ! -s /var/lib/zav/current.zavdb ]; then
+              ZAVDB_SIZE=$(stat -c %s /var/lib/zav/current.zavdb 2>/dev/null || echo 0)
+              if [ "$ZAVDB_SIZE" -lt 5242880 ]; then
                 shopt -s nullglob
                 existing_cvds=(/var/lib/clamav/*.cvd /var/lib/clamav/*.cld)
                 shopt -u nullglob
                 if [ "${#existing_cvds[@]}" -gt 0 ]; then
-                  /usr/local/lib/zav/current/zav compile \
+                  if /usr/local/lib/zav/current/zav compile \
                     --allow-unverified \
-                    --out /var/lib/zav/current.zavdb \
-                    "${existing_cvds[@]}" || \
-                    /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
-                else
+                    --out /var/lib/zav/current.zavdb.tmp \
+                    "${existing_cvds[@]}"; then
+                    mv -f /var/lib/zav/current.zavdb.tmp /var/lib/zav/current.zavdb
+                  else
+                    rm -f /var/lib/zav/current.zavdb.tmp
+                    [ -s /var/lib/zav/current.zavdb ] || /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
+                  fi
+                elif [ ! -s /var/lib/zav/current.zavdb ]; then
                   /usr/local/lib/zav/current/zav compile --out /var/lib/zav/current.zavdb
                 fi
               fi
             fi
+            chown -R zav:zav /var/lib/zav
+            chmod 0640 /var/lib/zav/current.zavdb
 
             # Large archive scans are intentionally CPU and I/O intensive. Run
             # zavd below the proxy and Registry under a small, bounded memory
@@ -269,9 +291,11 @@ jobs:
               '' \
               '[Service]' \
               'Type=simple' \
-              'UMask=0002' \
+              'User=zav' \
+              'Group=zav' \
+              'UMask=0007' \
               'RuntimeDirectory=zav' \
-              'RuntimeDirectoryMode=0755' \
+              'RuntimeDirectoryMode=0750' \
               'StateDirectory=zav' \
               'WorkingDirectory=/var/lib/zav/spill' \
               'ExecStart=/usr/local/lib/zav/current/zavd --db /var/lib/zav/current.zavdb --clamd-conf /etc/zav/clamd.conf --allow-unsigned' \
@@ -306,9 +330,11 @@ jobs:
               '' \
               '[Service]' \
               'Type=oneshot' \
+              'User=zav' \
+              'Group=zav' \
               'MemoryHigh=256M' \
               'MemoryMax=512M' \
-              'ExecStart=/usr/local/lib/zav/current/zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb --reload-socket /run/zav/zavd.ctl' \
+              'ExecStart=/usr/local/lib/zav/current/zav update --dir /var/lib/zav/feeds --db /var/lib/zav/current.zavdb --reload-socket /run/zav/zavd.sock' \
               > /etc/systemd/system/guardian-zav-update.service
 
             printf '%s\n' \
@@ -385,7 +411,7 @@ jobs:
               sed -i '/^PANTRY_LEGACY_SCAN_ATTESTATION_CUTOFF=/d' "$ENV_FILE"
               sed -i '/^PANTRY_LEGACY_RESCAN_MAX_BYTES=/d' "$ENV_FILE"
             fi
-            set_env CLAMD_SOCKET /run/zav/zavd.ctl
+            set_env CLAMD_SOCKET /run/zav/zavd.sock
             set_env CLAMD_HOST 127.0.0.1
             set_env CLAMD_PORT 3310
             set_env CLAMD_TIMEOUT_MS 240000
@@ -484,7 +510,7 @@ jobs:
             systemctl is-active --quiet guardian-zavd.service
             ZAVD_READY=false
             for attempt in $(seq 1 30); do
-              if [ -S /run/zav/zavd.ctl ] && python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(sys.argv[1]); s.sendall(b"zPING\x00"); r=s.recv(32); sys.exit(0 if r.startswith(b"PONG") else 1)' /run/zav/zavd.ctl 2>/dev/null; then
+              if [ -S /run/zav/zavd.sock ] && python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(sys.argv[1]); s.sendall(b"zPING\x00"); r=s.recv(32); sys.exit(0 if r.startswith(b"PONG") else 1)' /run/zav/zavd.sock 2>/dev/null; then
                 ZAVD_READY=true
                 break
               fi
@@ -560,7 +586,7 @@ jobs:
               exit 1
             }
             REHEARSAL_DIR=$(mktemp -d)
-            CLAMD_SOCKET=/run/zav/zavd.ctl
+            CLAMD_SOCKET=/run/zav/zavd.sock
             CLAMD_HIDDEN_SOCKET="${CLAMD_SOCKET}.outage-rehearsal.$$"
             cleanup_rehearsal() {
               if [ -S "$CLAMD_HIDDEN_SOCKET" ] && [ ! -e "$CLAMD_SOCKET" ]; then
