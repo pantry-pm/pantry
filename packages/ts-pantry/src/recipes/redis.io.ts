@@ -64,6 +64,14 @@ export const recipe: Recipe = {
         ],
         if: 'linux',
       },
+      {
+        run: [
+          'mkdir -p {{prefix}}/lib',
+          'cp -L {{deps.openssl.org.prefix}}/lib/libssl.3.dylib {{prefix}}/lib/',
+          'cp -L {{deps.openssl.org.prefix}}/lib/libcrypto.3.dylib {{prefix}}/lib/',
+        ],
+        if: 'darwin',
+      },
     ],
     env: {
       // BUILD_TLS is read from the environment correctly (it lands in redis's
