@@ -1653,6 +1653,8 @@ import { tursotechPackage } from './tursotech'
 import { tuxpaintorgPackage } from './tuxpaintorg'
 import { typescriptlangorgPackage } from './typescriptlangorg'
 import { typesenseorgPackage } from './typesenseorg'
+import { dragonflydbioPackage } from './dragonflydbio'
+import { githubcomaxboeliburingPackage } from './githubcomaxboeliburing'
 import { typstappPackage } from './typstapp'
 import { unboundnetPackage } from './unboundnet'
 import { unicodeorgPackage } from './unicodeorg'
@@ -4525,6 +4527,8 @@ export interface Pantry {
   tuxpaintorg: typeof tuxpaintorgPackage
   typescriptlangorg: typeof typescriptlangorgPackage
   typesenseorg: typeof typesenseorgPackage
+  dragonflydbio: typeof dragonflydbioPackage
+  githubcomaxboeliburing: typeof githubcomaxboeliburingPackage
   typstapp: typeof typstappPackage
   unboundnet: typeof unboundnetPackage
   unicodeorg: typeof unicodeorgPackage
@@ -6320,6 +6324,9 @@ export interface Pantry {
   tuxpaint: typeof tuxpaintorgPackage
   twine: typeof twinePackage
   typesense: typeof typesenseorgPackage
+  dragonfly: typeof dragonflydbioPackage
+  dragonflydb: typeof dragonflydbioPackage
+  liburing: typeof githubcomaxboeliburingPackage
   typing_extensions: typeof pythonorgtyping_extensionsPackage
   typos: typeof cratesiotyposPackage
   typst: typeof typstappPackage
@@ -9262,6 +9269,8 @@ export const pantry: Pantry = {
   tuxpaintorg: tuxpaintorgPackage,
   typescriptlangorg: typescriptlangorgPackage,
   typesenseorg: typesenseorgPackage,
+  dragonflydbio: dragonflydbioPackage,
+  githubcomaxboeliburing: githubcomaxboeliburingPackage,
   typstapp: typstappPackage,
   unboundnet: unboundnetPackage,
   unicodeorg: unicodeorgPackage,
@@ -11057,6 +11066,9 @@ export const pantry: Pantry = {
   tuxpaint: tuxpaintorgPackage,
   twine: twinePackage,
   typesense: typesenseorgPackage,
+  dragonfly: dragonflydbioPackage,
+  dragonflydb: dragonflydbioPackage,
+  liburing: githubcomaxboeliburingPackage,
   typing_extensions: pythonorgtyping_extensionsPackage,
   typos: cratesiotyposPackage,
   typst: typstappPackage,
