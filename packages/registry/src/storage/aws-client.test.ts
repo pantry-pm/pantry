@@ -101,7 +101,7 @@ describe('idempotent S3 writes', () => {
       calls++
       return calls === 1
         ? new Response('<Error><Code>InternalError</Code><Message>Copy interrupted</Message></Error>', { status: 200 })
-        : new Response('<CopyObjectResult><ETag>"abc"</ETag></CopyObjectResult>', { status: 200 })
+        : new Response('<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LastModified>2026-12-08T02:10:22.029Z</LastModified><ETag>&quot;abc&quot;</ETag></CopyObjectResult>', { status: 200 })
     })
     await client().copyObject('registry', 'staged/a', 'published/a')
     expect(calls).toBe(2)

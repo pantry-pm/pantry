@@ -284,8 +284,8 @@ export class S3Client {
           // Per S3 CopyObject spec, servers may send HTTP 200 headers before the
           // copy completes and report a failure in an XML <Error> body.
           const text = await response.text().catch(() => '')
-          const hasError = /<(?:[\w.-]+:)?Error>/.test(text)
-          if (hasError || (text.trim().length > 0 && !/<(?:[\w.-]+:)?CopyObjectResult>/.test(text))) {
+          const hasError = /<(?:[\w.-]+:)?Error(?:\s|>|\/)/.test(text)
+          if (hasError || (text.trim().length > 0 && !/<(?:[\w.-]+:)?CopyObjectResult(?:\s|>|\/)/.test(text))) {
             if (attempt === attempts - 1)
               throw new Error(`S3 COPY failed (HTTP 200 error body): ${text.slice(0, 500)}`)
             await Bun.sleep(Math.random() * 250 * 2 ** attempt)
