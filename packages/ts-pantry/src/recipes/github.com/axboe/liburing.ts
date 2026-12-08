@@ -20,7 +20,7 @@ export const recipe: Recipe = {
     script: [
       {
         run: [
-          './configure --prefix={{prefix}}',
+          './configure --prefix={{prefix}} --use-libc',
           'make -C src --jobs {{hw.concurrency}}',
           'make -C src install PREFIX={{prefix}}',
           'make install-pkgconfig PREFIX={{prefix}} 2>/dev/null || true',

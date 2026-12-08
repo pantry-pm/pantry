@@ -18,7 +18,9 @@ export const dragonflydbioPackage = {
     'dragonfly',
   ] as const,
   companions: [] as const,
-  dependencies: [] as const,
+  dependencies: [
+    'zlib.net',
+  ] as const,
   buildDependencies: [] as const,
   versions: [
     '2.1',

@@ -8,6 +8,9 @@ export const recipe: Recipe = {
   github: 'dragonflydb/dragonfly',
   programs: ['dragonfly'],
   platforms: ['linux/aarch64', 'linux/x86-64'],
+  dependencies: {
+    'zlib.net': '^1',
+  },
 
   versionSource: {
     type: 'github-releases',
