@@ -36,6 +36,10 @@ export const recipe: Recipe = {
     'gnome.org/libxml2': '~2.15.1',
     'gnome.org/libxslt': '*',
     'unicode.org': '^73',
+    linux: {
+      // Unlocks PostgreSQL 18+/19 native io_method = 'io_uring' on Linux.
+      'github.com/axboe/liburing': '^2',
+    },
   },
   buildDependencies: {
     'gnu.org/bison': '*',
@@ -53,6 +57,9 @@ export const recipe: Recipe = {
     ],
     env: {
       darwin: { MACOSX_DEPLOYMENT_TARGET: '14.0' },
+      linux: {
+        ARGS: ['--prefix={{prefix}}', '--with-ssl=openssl', '--with-lz4', '--with-zstd', '--with-libxml', '--with-libxslt', '--with-liburing'],
+      },
       'CC': 'clang',
       'CXX': 'clang++',
       'LD': 'clang',
