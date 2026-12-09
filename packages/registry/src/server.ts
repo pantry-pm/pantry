@@ -1773,6 +1773,43 @@ export function createHandler(
         return handleDashboard(path, req, url, analyticsStorage, corsHeaders)
       }
 
+      // Batch publication verification — confirms up to 500 (name, version)
+      // records in one roundtrip while enforcing per-package visibility rules.
+      if (path === '/api/v1/packages/verify-batch' && req.method === 'POST') {
+        let body: { packages?: Array<{ name?: unknown, version?: unknown }> }
+        try {
+          body = await readBoundedJson<typeof body>(req, 256 * 1024)
+        }
+        catch {
+          return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers: corsHeaders })
+        }
+        if (!Array.isArray(body?.packages) || body.packages.length > 500) {
+          return Response.json({ error: 'Expected packages array (max 500)' }, { status: 400, headers: corsHeaders })
+        }
+        const results = await Promise.all(body.packages.map(async (entry) => {
+          const name = typeof entry?.name === 'string' ? entry.name : ''
+          const version = typeof entry?.version === 'string' ? entry.version : ''
+          if (!name || !version || name.includes('..') || /[\x00-\x1f]/.test(name) || /[\x00-\x1f]/.test(version)) {
+            return { name, version, found: false }
+          }
+          const exposure = await packageExposure(req, registry, name)
+          if (deniesMetadata(exposure)) {
+            return { name, version, found: false }
+          }
+          const metadata = await registry.getPackage(name, version)
+          if (!metadata) {
+            return { name, version, found: false }
+          }
+          return {
+            name: metadata.name,
+            version: metadata.version,
+            found: true,
+            tarballUrl: (metadata as { tarballUrl?: string }).tarballUrl,
+          }
+        }))
+        return Response.json({ results }, { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } })
+      }
+
       // Package routes. A scoped name arrives as `@scope/name`, `%40scope%2Fname`
       // or `@scope%2Fname` (the spelling the CLI sends); the encoded slash is
       // part of the name, so it is matched first, before `@scope/name/...`

@@ -86,23 +86,6 @@ async function execPantryInstallOrThrow(
     throw new Error(`The process '${executable}' failed with exit code ${code}`)
 }
 
-async function installRequestedServicePackages(services: ServiceSpec[], pantryExecutable: string, platform: Platform): Promise<void> {
-  if (!services.length) return
-  if (platform.os === 'windows') throw new Error('Pantry Action services are not yet supported on Windows runners')
-
-  const specs = services.map(service => service.packageSpec)
-  core.startGroup(`Installing service packages through Pantry: ${specs.join(', ')}`)
-  try {
-    const exitCode = await execPantryInstall(pantryExecutable, ['install', ...specs, '--no-save'], {
-      env: { ...process.env, CI: 'true', NO_COLOR: '1' } as { [key: string]: string },
-    })
-    if (exitCode !== 0) throw new Error(`Pantry could not install service packages: ${specs.join(', ')}`)
-  }
-  finally {
-    core.endGroup()
-  }
-}
-
 function configureNativeRuntimeEnvironment(pantryBinDir: string, platform: Platform): Record<string, string> {
   const serviceEnvironment = nativeServiceEnvironment(pantryBinDir, platform.os)
   const libraryVariable = platform.os === 'darwin' ? 'DYLD_LIBRARY_PATH' : 'LD_LIBRARY_PATH'
@@ -381,9 +364,9 @@ async function installSystemPackages(
   resolvedVersions?: Map<string, string>,
   reuseResolved = false,
 ): Promise<void> {
-  const requests = []
-  for (const spec of specs)
-    requests.push(await resolveSystemPackageRequest(spec, lockedVersions, resolvedVersions, reuseResolved))
+  const requests = await Promise.all(
+    specs.map(spec => resolveSystemPackageRequest(spec, lockedVersions, resolvedVersions, reuseResolved)),
+  )
   const installed = await installResolvedSystemPackages(requests, {
     installDir: pantryDir,
     onRetry: message => core.warning(message),
@@ -985,11 +968,19 @@ export async function run(): Promise<void> {
     // (already prepended in lowest-to-highest order) before any install branch.
     core.addPath(pantryBinDir)
 
-    await installRequestedServicePackages(requestedServices, pantryBin, platform)
+    if (requestedServices.length && platform.os === 'windows')
+      throw new Error('Pantry Action services are not yet supported on Windows runners')
+
+    // Merge requested service packages and explicit system packages into one
+    // dependency plan so Pantry resolves and links them in a single invocation
+    // instead of running two separate full-tree `pantry install` passes.
+    const combinedSystemDeps = requestedServices.length
+      ? mergeServicePackages(systemDeps.join(' '), requestedServices).split(/\s+/).filter(Boolean)
+      : systemDeps
 
     // Keep every explicit native system root in the same dependency plan,
     // reusing already-resolved baseline versions (e.g. bun.sh) to avoid extra API calls.
-    await installRequiredSystemPackages(systemDeps, specs =>
+    await installRequiredSystemPackages(combinedSystemDeps, specs =>
       installSystemPackages(specs, pantryDir, lockedVersions, pantryBin, resolvedSystemVersions, true))
 
     // Even on cache hit, reconcile critical deps. A stale cache may lack

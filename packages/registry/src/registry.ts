@@ -357,7 +357,14 @@ export class Registry {
     // `tarballUrl` directly) can download it. `downloadTarball`
     // re-derives the storage key from name+version, staying decoupled
     // from this URL.
-    await this.tarballStorage.upload(key, tarball)
+    // Overlap CPU-bound manifest extraction and SHA-512 hashing with the
+    // network tarball upload.
+    const uploadPromise = this.tarballStorage.upload(key, tarball)
+    const install = { ...(packagedInstallManifest(tarball, metadata.name, metadata.version) ?? {}), integrity: artifactIntegrity(tarball) }
+    const existingRecordPromise = (publishedBy && publishedBy !== '_admin')
+      ? this.metadataStorage.getPackage(metadata.name).catch(() => null)
+      : Promise.resolve(null)
+    const [, existingRecord] = await Promise.all([uploadPromise, existingRecordPromise])
     const tarballUrl = `${this.config.baseUrl}/packages/${encodeURIComponent(metadata.name)}/${metadata.version}/tarball`
 
     // Store metadata
@@ -365,14 +372,14 @@ export class Registry {
       ...metadata,
       // From the published bytes, not the request: the package.json in the
       // tarball is what an installer extracts.
-      install: { ...(packagedInstallManifest(tarball, metadata.name, metadata.version) ?? {}), integrity: artifactIntegrity(tarball) },
+      install,
       tarballUrl,
       checksum,
       publishedAt: new Date().toISOString(),
       size: tarball.byteLength,
     }, { ifAbsent: true, settingsIfNew: options?.settingsIfNew })
 
-    if (publishedBy && publishedBy !== '_admin') {
+    if (publishedBy && publishedBy !== '_admin' && existingRecord?.publishedBy !== publishedBy) {
       await this.metadataStorage.setPackagePublisher(metadata.name, publishedBy)
     }
   }
