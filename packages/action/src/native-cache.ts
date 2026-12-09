@@ -44,10 +44,14 @@ export async function nativeArtifactCachePlan(
     if (locked) domains.get(domain)!.add(locked)
     return domain
   }
+  const nonSdkDomains = new Set<string>()
   for (const spec of specs) {
     const domain = add(spec)
-    if (isSupported(domain, sdkPlatform)) continue // SDK runtimes use their upstream versioned archives.
-    for (const dependency of await dependencies(domain)) add(dependency)
+    if (!isSupported(domain, sdkPlatform)) nonSdkDomains.add(domain)
+  }
+  const transitiveLists = await Promise.all([...nonSdkDomains].map(domain => dependencies(domain)))
+  for (const list of transitiveLists) {
+    for (const dependency of list) add(dependency)
   }
   const platformKey = `${platform.os}-${platform.arch === 'arm64' ? 'arm64' : 'x86-64'}`
   const artifacts = await Promise.all([...domains.keys()].sort().map(async (domain) => {

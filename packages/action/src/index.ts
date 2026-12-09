@@ -90,14 +90,13 @@ async function installRequestedServicePackages(services: ServiceSpec[], pantryEx
   if (!services.length) return
   if (platform.os === 'windows') throw new Error('Pantry Action services are not yet supported on Windows runners')
 
-  core.startGroup(`Installing service packages through Pantry: ${services.map(service => service.packageSpec).join(', ')}`)
+  const specs = services.map(service => service.packageSpec)
+  core.startGroup(`Installing service packages through Pantry: ${specs.join(', ')}`)
   try {
-    for (const service of services) {
-      const exitCode = await execPantryInstall(pantryExecutable, ['install', service.packageSpec, '--no-save'], {
-        env: { ...process.env, CI: 'true', NO_COLOR: '1' } as { [key: string]: string },
-      })
-      if (exitCode !== 0) throw new Error(`Pantry could not install service package ${service.packageSpec}`)
-    }
+    const exitCode = await execPantryInstall(pantryExecutable, ['install', ...specs, '--no-save'], {
+      env: { ...process.env, CI: 'true', NO_COLOR: '1' } as { [key: string]: string },
+    })
+    if (exitCode !== 0) throw new Error(`Pantry could not install service packages: ${specs.join(', ')}`)
   }
   finally {
     core.endGroup()
@@ -118,9 +117,9 @@ async function startRequestedServices(services: ServiceSpec[], pantryBinDir: str
   if (!services.length) return
   if (platform.os === 'windows') throw new Error('Pantry Action services are not yet supported on Windows runners')
   const nativeStates: NativeServiceState[] = []
-  for (const service of services) {
-    core.startGroup(`Starting Pantry ${service.name} service`)
-    try {
+  core.startGroup(`Starting Pantry services: ${services.map(service => service.name).join(', ')}`)
+  try {
+    const results = await Promise.allSettled(services.map(async (service) => {
       const started = await startNativeService(service, pantryBinDir, process.env.RUNNER_TEMP || os.tmpdir(), {
         maskSecret: core.setSecret,
         onState(state) {
@@ -128,6 +127,15 @@ async function startRequestedServices(services: ServiceSpec[], pantryBinDir: str
           core.saveState('native-services', JSON.stringify(nativeStates))
         },
       })
+      return { service, started }
+    }))
+    let firstError: unknown
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        if (firstError === undefined) firstError = result.reason
+        continue
+      }
+      const { service, started } = result.value
       for (const [key, value] of Object.entries(started.environment)) {
         if (/PASSWORD|API_KEY|REDISCLI_AUTH/.test(key)) core.setSecret(value)
         core.exportVariable(key, value)
@@ -137,7 +145,10 @@ async function startRequestedServices(services: ServiceSpec[], pantryBinDir: str
       core.setOutput(`${service.name}-version`, started.version)
       core.info(`${service.name} ${started.version} is healthy with private job data`)
     }
-    finally { core.endGroup() }
+    if (firstError !== undefined) throw firstError
+  }
+  finally {
+    core.endGroup()
   }
 }
 
@@ -906,10 +917,16 @@ export async function run(): Promise<void> {
     }
 
     // ── Install deps with caching ──
-    const lockfile = findLockfile()
-    const depsFileForKey = findDepsFile()
+    const installsWorkspace = shouldInstallWorkspace(inputs.packages, inputs.setupOnly)
+    const lockfile = installsWorkspace ? findLockfile() : null
+    const depsFileForKey = installsWorkspace ? findDepsFile() : null
     const resolvedVer = ver.trim().split(' ').pop()?.split('(')[0]?.trim() || resolvedVersion
-    const lockHash = lockfile ? hashFile(lockfile) : 'no-lock'
+    // When `install: false` (setupOnly) or explicit packages skip workspace
+    // installation, only native artifacts in `cacheDeps` enter the archive, and
+    // `artifactIdentity` already hashes every resolved version, lock pin, and
+    // tarball SHA-256. Excluding unrelated workspace `package.json`/`bun.lock`
+    // hashes avoids busting the multi-GB native cache on every version bump.
+    const lockHash = lockfile ? hashFile(lockfile) : (installsWorkspace ? 'no-lock' : 'setup-only')
     // Avoid hashing the same file twice when lockfile == depsFile
     const depsHash = (depsFileForKey && depsFileForKey !== lockfile) ? hashFile(depsFileForKey) : 'none'
     const systemDeps = selectSystemPackages(inputs.packages, inputs.setupOnly, extractSystemDeps)
