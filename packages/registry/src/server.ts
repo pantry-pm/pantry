@@ -1763,6 +1763,82 @@ export function createHandler(
         return new Response(null, { status: 302, headers: { ...corsHeaders, 'Location': location, ...redirectCache } })
       }
 
+      // Batch binary metadata lookup — resolves up to 250 domain manifests in
+      // one roundtrip using the same coalesced memo, pkgx augmentation, and
+      // clean-scan attestation filtering as GET /binaries/{domain}/metadata.json.
+      if (path === '/binaries/metadata/batch' && req.method === 'POST') {
+        let body: { domains?: unknown }
+        try {
+          body = await readBoundedJson<typeof body>(req, 128 * 1024)
+        }
+        catch {
+          return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers: corsHeaders })
+        }
+        if (!Array.isArray(body?.domains) || body.domains.length > 250) {
+          return Response.json({ error: 'Expected domains array (max 250)' }, { status: 400, headers: corsHeaders })
+        }
+        const binaryStore: BinaryStorage = binaryStorage || _defaultBinaryStorage || (() => {
+          const s3Bucket = process.env.S3_BUCKET || 'pantry-registry'
+          const s3 = createS3Client(resolveStorageProvider())
+          _defaultBinaryStorage = { getObject: (key: string) => s3.getObjectBuffer(s3Bucket, key) }
+          return _defaultBinaryStorage
+        })()
+        const uniqueDomains = Array.from(new Set(
+          body.domains.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0),
+        ))
+        const results: Record<string, unknown> = {}
+        const concurrency = 16
+        let cursor = 0
+        const worker = async (): Promise<void> => {
+          while (cursor < uniqueDomains.length) {
+            const domain = uniqueDomains[cursor++]!
+            if (domain.includes('..') || domain.startsWith('/') || domain.endsWith('/') || /[\x00-\x1f]/.test(domain)) {
+              results[domain] = null
+              continue
+            }
+            try {
+              if (binaryStorage) {
+                const raw = await binaryStore.getObject(`binaries/${domain}/metadata.json`)
+                results[domain] = JSON.parse(raw.toString('utf8'))
+              }
+              else {
+                let stored: Awaited<ReturnType<typeof augmentMetadataWithPkgx>> = null
+                try { stored = await loadBinaryMetadata(binaryStore, domain, true) }
+                catch (error) {
+                  if (!isS3ObjectNotFound(error)) throw error
+                }
+                const augmented = await augmentMetadataWithPkgx(domain, stored, [...(_knownVersions.get(domain) || [])])
+                if (!augmented) {
+                  results[domain] = null
+                  continue
+                }
+                const visible = binaryAttestationRequired()
+                  ? filterBinaryMetadataForCleanScans(
+                      augmented as any,
+                      (d, version, platform) => isPendingMaterialize(d, version, platform),
+                    )
+                  : augmented
+                results[domain] = publicBinaryMetadata(visible as any)
+              }
+            }
+            catch (error) {
+              if (isS3ObjectNotFound(error)) {
+                results[domain] = null
+              }
+              else {
+                console.error(`Batch binary metadata error for ${domain}:`, error)
+                results[domain] = null
+              }
+            }
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(concurrency, uniqueDomains.length) }, worker))
+        return Response.json(
+          { results },
+          { headers: { ...corsHeaders, 'Cache-Control': 'public, max-age=60, s-maxage=60, must-revalidate' } },
+        )
+      }
+
       // Binary proxy routes — proxy pantry binary tarballs from S3
       if (path.startsWith('/binaries/')) {
         return handleBinaryProxy(path, req, analyticsStorage, corsHeaders, binaryStorage, getBinaryPublisher)

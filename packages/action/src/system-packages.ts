@@ -19,7 +19,7 @@ export async function installResolvedSystemPackages(
 ): Promise<Map<string, string>> {
   const versions = new Map<string, string>()
   const native = new Map<string, string>()
-  for (const { domain, version } of requests) {
+  const resolvedEntries = await Promise.all(requests.map(async ({ domain, version }) => {
     if (installer.isSupported(domain, options.platform)) {
       const installed = await installer.installPackage(domain, version, {
         installDir: options.installDir,
@@ -28,17 +28,23 @@ export async function installResolvedSystemPackages(
         onRetry: options.onRetry,
         onWarn: options.onWarn,
       })
-      versions.set(domain, installed.version)
-      continue
+      return { kind: 'sdk' as const, domain, version: installed.version }
     }
     const resolved = await installer.resolvePackageVersion(domain, version, options.platform, {
       onRetry: options.onRetry,
       onWarn: options.onWarn,
     })
-    const previous = native.get(domain)
-    if (previous && previous !== resolved)
-      throw new Error(`Conflicting required versions for ${domain}: ${previous} and ${resolved}`)
-    native.set(domain, resolved)
+    return { kind: 'native' as const, domain, version: resolved }
+  }))
+  for (const entry of resolvedEntries) {
+    if (entry.kind === 'sdk') {
+      versions.set(entry.domain, entry.version)
+      continue
+    }
+    const previous = native.get(entry.domain)
+    if (previous && previous !== entry.version)
+      throw new Error(`Conflicting required versions for ${entry.domain}: ${previous} and ${entry.version}`)
+    native.set(entry.domain, entry.version)
   }
   const specs = [...native].map(([domain, version]) => `${domain}@${version}`)
   if (specs.length) {

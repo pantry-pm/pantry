@@ -129,6 +129,20 @@ describe('e2e: binary proxy + analytics + dashboard', () => {
       const body = await res.json() as any
       expect(body.error).toBe('Not found')
     })
+
+    it('POST /binaries/metadata/batch resolves multiple domains in one roundtrip and rejects traversal', async () => {
+      const res = await fetch(`${baseUrl}/binaries/metadata/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domains: ['curl.se', 'nonexistent.org', '../secret', 'curl.se'] }),
+      })
+      expect(res.status).toBe(200)
+      expect(res.headers.get('cache-control')).toBe('public, max-age=60, s-maxage=60, must-revalidate')
+      const body = await res.json() as { results: Record<string, any> }
+      expect(body.results['curl.se']?.name).toBe('curl.se')
+      expect(body.results['nonexistent.org']).toBeNull()
+      expect(body.results['../secret']).toBeNull()
+    })
   })
 
   describe('package API: binary metadata fallback', () => {

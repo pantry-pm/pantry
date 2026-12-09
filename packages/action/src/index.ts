@@ -290,23 +290,31 @@ function getBinName(dep: string): string {
  * caller falls back to resolving the channel rather than assuming a pin is
  * gone. A registry hiccup must never turn into a wrong version.
  */
+const _publishedRegistryVersionsCache = new Map<string, Promise<string[] | undefined>>()
+
 async function publishedRegistryVersions(
   installer: typeof import('../../ts-pantry/src/installer'),
   domain: string,
 ): Promise<string[] | undefined> {
-  try {
-    const platform = installer.detectPlatform()
-    const response = await fetch(
-      `https://registry.pantry.dev/binaries/${encodeURI(domain)}/metadata.json`,
-      { signal: AbortSignal.timeout(15_000) },
-    )
-    if (!response.ok)
+  const cached = _publishedRegistryVersionsCache.get(domain)
+  if (cached) return cached
+  const pending = (async () => {
+    try {
+      const platform = installer.detectPlatform()
+      const response = await fetch(
+        `https://registry.pantry.dev/binaries/${encodeURI(domain)}/metadata.json`,
+        { signal: AbortSignal.timeout(15_000) },
+      )
+      if (!response.ok)
+        return undefined
+      return installer.registryVersionsForPlatform(await response.json() as never, platform)
+    }
+    catch {
       return undefined
-    return installer.registryVersionsForPlatform(await response.json() as never, platform)
-  }
-  catch {
-    return undefined
-  }
+    }
+  })()
+  _publishedRegistryVersionsCache.set(domain, pending)
+  return pending
 }
 
 async function resolveSystemPackageRequest(
@@ -1961,7 +1969,8 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     digests: precomputedSha256,
   })
   writeReleaseManifest(manifestPath, manifest)
-  if (!files.some(file => path.basename(file) === 'release-manifest.json'))
+  const notesOnlyFinalize = requestedFilePatterns !== null && requestedFilePatterns.length === 0
+  if (!notesOnlyFinalize && !files.some(file => path.basename(file) === 'release-manifest.json'))
     files.push(manifestPath)
   core.setOutput('release-manifest', manifestPath)
   core.info(`Generated release-manifest.json for ${manifest.assets.length} artifact(s)`)
@@ -1971,11 +1980,14 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   let releaseUrl = ''
   let publishCreatedDraft = false
   // `release-changelog: auto` generates this release's notes from git history
-  // with logsmith (no pre-committed CHANGELOG.md needed); any other value is a
-  // path to extract the tag's section from. Both fall back to `release-notes`.
+  // with logsmith (no pre-committed CHANGELOG.md needed); `none` preserves an
+  // existing draft's body without re-running logsmith; any other value is a
+  // path to extract the tag's section from. All fall back to `release-notes`.
   const body = (inputs.releaseChangelog === 'auto'
     ? await generateReleaseNotes(tag, true)
-    : extractChangelogForVersion(inputs.releaseChangelog, tag)) || inputs.releaseNotes
+    : inputs.releaseChangelog === 'none'
+      ? ''
+      : extractChangelogForVersion(inputs.releaseChangelog, tag)) || inputs.releaseNotes
   if (inputs.releaseDryRun) {
     await runReleaseTargets({
       inputs,
@@ -2091,7 +2103,17 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     }
   }
 
-  // Upload assets
+  // Start tag listing concurrently with asset uploads when semantic `make_latest`
+  // needs the repository's tag list; skip entirely for explicit true/false/legacy.
+  const repositoryTagsPromise = makeLatestMode === 'auto' && !inputs.releasePrerelease
+    ? retryGitHubReleaseOperation(
+        'Repository tag listing',
+        () => octokit.paginate(octokit.rest.repos.listTags, { owner, repo, per_page: 100 }),
+        { onRetry: message => core.warning(message) },
+      )
+    : Promise.resolve([] as Array<{ name: string }>)
+
+  // Upload assets concurrently (bounded to 4 in flight to avoid GitHub rate limits)
   const uploadFailures: string[] = []
   const uploadFile = async (file: string): Promise<void> => {
     const name = path.basename(file)
@@ -2142,9 +2164,15 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
       core.error(`Failed to upload ${name}: ${msg}`)
     }
   }
-  for (const file of files) {
-    await uploadFile(file)
-  }
+  let uploadCursor = 0
+  await Promise.all(
+    Array.from({ length: Math.min(4, files.length) }, async () => {
+      while (uploadCursor < files.length) {
+        const file = files[uploadCursor++]!
+        await uploadFile(file)
+      }
+    }),
+  )
 
   if (uploadFailures.length > 0)
     throw new Error(`Failed to upload ${uploadFailures.length} release asset(s): ${uploadFailures.join('; ')}`)
@@ -2167,11 +2195,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   if (uploadFailures.length > 0)
     throw new Error(`Failed to upload ${uploadFailures.length} release receipt(s): ${uploadFailures.join('; ')}`)
 
-  const repositoryTags = await retryGitHubReleaseOperation(
-    'Repository tag listing',
-    () => octokit.paginate(octokit.rest.repos.listTags, { owner, repo, per_page: 100 }),
-    { onRetry: message => core.warning(message) },
-  )
+  const repositoryTags = await repositoryTagsPromise
   const makeLatest = resolveSemanticMakeLatest(
     tag,
     repositoryTags.map(repositoryTag => repositoryTag.name),
@@ -2179,7 +2203,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     inputs.releasePrerelease,
   )
 
-  if (publishCreatedDraft) {
+  if (publishCreatedDraft || (existingRelease?.draft && !inputs.releaseDraft && !existingImmutable)) {
     await retryGitHubReleaseOperation(
       `Publication of release ${tag}`,
       () => octokit.rest.repos.updateRelease({

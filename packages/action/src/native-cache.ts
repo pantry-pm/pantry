@@ -11,19 +11,46 @@ export interface NativeArtifactCachePlan {
   prefixes: CachedNativePrefix[]
 }
 
+/** Fetch binary metadata for many domains in one registry round-trip when supported. */
+async function fetchRegistryMetadataBatch(domains: string[]): Promise<Map<string, RegistryMetadata>> {
+  const found = new Map<string, RegistryMetadata>()
+  if (!domains.length) return found
+  const base = (process.env.PANTRY_REGISTRY_URL || 'https://registry.pantry.dev').replace(/\/$/, '')
+  try {
+    const response = await fetch(`${base}/binaries/metadata/batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ domains }),
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) return found
+    const payload = await response.json() as { results?: Record<string, RegistryMetadata | null> }
+    if (!payload?.results || typeof payload.results !== 'object') return found
+    for (const [domain, metadata] of Object.entries(payload.results)) {
+      if (metadata && typeof metadata === 'object' && metadata.versions)
+        found.set(domain, metadata)
+    }
+  }
+  catch {
+    // Older registries or transient failures fall back to per-domain GETs.
+  }
+  return found
+}
+
 /** Registry artifacts and their selected prefixes describe one cache payload. */
 export async function nativeArtifactCachePlan(
   specs: string[],
   platform: Platform,
-  readMetadata: (domain: string) => Promise<RegistryMetadata> = async (domain) => {
-    const metadata = await registryMetadata(domain, { maxAttempts: 3, retryDelayMs: 500 })
-    if (!metadata) throw new Error(`${domain}: registry returned 404`)
-    return metadata
-  },
+  readMetadata?: (domain: string) => Promise<RegistryMetadata>,
   dependencies: (domain: string) => Promise<string[]> = async domain =>
     (await resolveTransitiveDependencies(domain, { targetOs: platform.os, targetArch: platform.arch })).map(dep => `${dep.name}@${dep.constraint.replace(/^@/, '')}`),
   lockedVersions: Map<string, string> = new Map(),
 ): Promise<NativeArtifactCachePlan> {
+  const defaultReadMetadata = async (domain: string): Promise<RegistryMetadata> => {
+    const metadata = await registryMetadata(domain, { maxAttempts: 3, retryDelayMs: 500 })
+    if (!metadata) throw new Error(`${domain}: registry returned 404`)
+    return metadata
+  }
   const sdkPlatform = { os: platform.os, arch: platform.arch === 'arm64' ? 'aarch64' as const : 'x86_64' as const }
   const domains = new Map<string, Set<string>>()
   // SDK runtime archives are upstream-versioned. Their version directories may
@@ -54,8 +81,11 @@ export async function nativeArtifactCachePlan(
     for (const dependency of list) add(dependency)
   }
   const platformKey = `${platform.os}-${platform.arch === 'arm64' ? 'arm64' : 'x86-64'}`
-  const artifacts = await Promise.all([...domains.keys()].sort().map(async (domain) => {
-    const metadata = await readMetadata(domain)
+  const sortedDomains = [...domains.keys()].sort()
+  const batchedMetadata = readMetadata ? undefined : await fetchRegistryMetadataBatch(sortedDomains)
+  const resolveMeta = readMetadata ?? (async (domain: string) => batchedMetadata?.get(domain) ?? defaultReadMetadata(domain))
+  const artifacts = await Promise.all(sortedDomains.map(async (domain) => {
+    const metadata = await resolveMeta(domain)
     const candidates = Object.keys(metadata.versions || {}).filter(version => metadata.versions![version].platforms?.[platformKey])
     // Use the same constraint evaluator as the installer. A historical version
     // with no digest must not disable caching of a verified current selection.
