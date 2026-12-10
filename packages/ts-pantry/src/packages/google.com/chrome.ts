@@ -3,7 +3,7 @@
  *
  * @domain `google.com/chrome`
  * @programs `google-chrome-stable`
- * @version `158.0.8127.107` (11 versions available)
+ * @version `160.0.8195.19` (12 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install google.com/chrome`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "chrome-for-testing"
  * console.log(pkg.description) // "Versioned Chrome for server browser automation"
  * console.log(pkg.programs)    // ["google-chrome-stable"]
- * console.log(pkg.versions[0]) // "158.0.8127.107" (latest)
+ * console.log(pkg.versions[0]) // "160.0.8195.19" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/google-com/chrome.md
@@ -95,6 +95,7 @@ export const googlecomchromePackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '160.0.8195.19',
     '158.0.8127.107',
     '158.0.8127.88',
     '157.0.8103.78',

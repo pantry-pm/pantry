@@ -3,7 +3,7 @@
  *
  * @domain `telegram.org`
  * @programs `telegram`
- * @version `13.4.0` (11 versions available)
+ * @version `13.5.0` (12 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install telegram.org`
@@ -22,6 +22,7 @@ export const telegramorgPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '13.5.0',
     '13.4.0',
     '13.3.0',
     '13.2.0',

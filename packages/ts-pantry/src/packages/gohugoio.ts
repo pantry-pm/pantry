@@ -3,7 +3,7 @@
  *
  * @domain `gohugo.io`
  * @programs `hugo`
- * @version `0.171.1` (72 versions available)
+ * @version `0.172.0` (74 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install gohugo.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "hugo"
  * console.log(pkg.description) // "The world’s fastest framework for building webs..."
  * console.log(pkg.programs)    // ["hugo"]
- * console.log(pkg.versions[0]) // "0.171.1" (latest)
+ * console.log(pkg.versions[0]) // "0.172.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/gohugo-io.md
@@ -67,6 +67,8 @@ export const gohugoioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.172.0',
+    '0.171.2',
     '0.171.1',
     '0.171.0',
     '0.170.1',

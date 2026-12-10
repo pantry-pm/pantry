@@ -3,7 +3,7 @@
  *
  * @domain `pulumi.io`
  * @programs `pulumi`, `pulumi-language-bun`, `pulumi-language-dotnet`, `pulumi-language-go`, `pulumi-language-nodejs`, ... (+6 more)
- * @version `3.279.0` (102 versions available)
+ * @version `3.280.0` (103 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pulumi.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "pulumi"
  * console.log(pkg.description) // "Pulumi - Infrastructure as Code in any programm..."
  * console.log(pkg.programs)    // ["pulumi", "pulumi-language-bun", ...]
- * console.log(pkg.versions[0]) // "3.279.0" (latest)
+ * console.log(pkg.versions[0]) // "3.280.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/pulumi-io.md
@@ -77,6 +77,7 @@ export const pulumiioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.280.0',
     '3.279.0',
     '3.278.0',
     '3.277.0',

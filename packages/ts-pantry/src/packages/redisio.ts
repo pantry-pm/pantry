@@ -3,7 +3,7 @@
  *
  * @domain `redis.io`
  * @programs `redis-server`, `redis-cli`, `redis-benchmark`
- * @version `8.12.1` (81 versions available)
+ * @version `8.12.2` (85 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install redis.io`
@@ -23,7 +23,7 @@
  * console.log(pkg.name)        // "redis"
  * console.log(pkg.description) // "Redis is an in-memory database that persists on..."
  * console.log(pkg.programs)    // ["redis-server", "redis-cli", ...]
- * console.log(pkg.versions[0]) // "8.12.1" (latest)
+ * console.log(pkg.versions[0]) // "8.12.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/redis-io.md
@@ -74,19 +74,23 @@ export const redisPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '8.12.2',
     '8.12.1',
     '8.12.0',
+    '8.10.5',
     '8.10.4',
     '8.10.3',
     '8.10.2',
     '8.10.1',
     '8.10.0',
+    '8.8.6',
     '8.8.5',
     '8.8.4',
     '8.8.3',
     '8.8.2',
     '8.8.1',
     '8.8.0',
+    '8.6.10',
     '8.6.9',
     '8.6.8',
     '8.6.7',

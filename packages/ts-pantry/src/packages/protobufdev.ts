@@ -3,7 +3,7 @@
  *
  * @domain `protobuf.dev`
  * @programs `protoc`
- * @version `36.2` (52 versions available)
+ * @version `37.0` (53 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install protobuf.dev`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "Protocol Buffers"
  * console.log(pkg.description) // "Protocol Buffers - Google's data interchange fo..."
  * console.log(pkg.programs)    // ["protoc"]
- * console.log(pkg.versions[0]) // "36.2" (latest)
+ * console.log(pkg.versions[0]) // "37.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/protobuf-dev.md
@@ -76,6 +76,7 @@ export const protobufdevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '37.0',
     '36.2',
     '36.1',
     '36.0',

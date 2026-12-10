@@ -3,7 +3,7 @@
  *
  * @domain `talos.dev`
  * @programs `talosctl`
- * @version `1.14.7` (55 versions available)
+ * @version `1.14.8` (56 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install talos.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "talosctl"
  * console.log(pkg.description) // "CLI for out-of-band management of Kubernetes no..."
  * console.log(pkg.programs)    // ["talosctl"]
- * console.log(pkg.versions[0]) // "1.14.7" (latest)
+ * console.log(pkg.versions[0]) // "1.14.8" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/talos-dev.md
@@ -70,6 +70,7 @@ export const talosdevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.14.8',
     '1.14.7',
     '1.14.6',
     '1.14.5',

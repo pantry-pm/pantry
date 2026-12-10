@@ -3,7 +3,7 @@
  *
  * @domain `steampipe.io`
  * @programs `steampipe`
- * @version `2.5.5` (44 versions available)
+ * @version `2.6.0` (45 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install steampipe.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "steampipe"
  * console.log(pkg.description) // "Zero-ETL, infinite possibilities. Live query AP..."
  * console.log(pkg.programs)    // ["steampipe"]
- * console.log(pkg.versions[0]) // "2.5.5" (latest)
+ * console.log(pkg.versions[0]) // "2.6.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/steampipe-io.md
@@ -68,6 +68,7 @@ export const steampipeioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.6.0',
     '2.5.5',
     '2.5.3',
     '2.5.2',

@@ -3,7 +3,7 @@
  *
  * @domain `python-poetry.org`
  * @programs `poetry`
- * @version `2.5.2` (36 versions available)
+ * @version `2.5.3` (37 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install python-poetry.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "poetry"
  * console.log(pkg.description) // "Python packaging and dependency management made..."
  * console.log(pkg.programs)    // ["poetry"]
- * console.log(pkg.versions[0]) // "2.5.2" (latest)
+ * console.log(pkg.versions[0]) // "2.5.3" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/python-poetry-org.md
@@ -75,6 +75,7 @@ export const pythonpoetryorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.5.3',
     '2.5.2',
     '2.5.1',
     '2.5.0',

@@ -3,7 +3,7 @@
  *
  * @domain `cgal.org`
  * @programs `cgal_create_CMakeLists`, `cgal_create_cmake_script`, `cgal_make_macosx_app`
- * @version `6.2.1` (47 versions available)
+ * @version `releases/CGAL-5.0.3` (48 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install cgal.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "cgal"
  * console.log(pkg.description) // "The public CGAL repository, see the README below"
  * console.log(pkg.programs)    // ["cgal_create_CMakeLists", "cgal_create_cmake_script", ...]
- * console.log(pkg.versions[0]) // "6.2.1" (latest)
+ * console.log(pkg.versions[0]) // "releases/CGAL-5.0.3" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/cgal-org.md
@@ -83,8 +83,12 @@ export const cgalorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    'releases/CGAL-5.0.3',
+    'releases/CGAL-5.0.2',
+    'releases/CGAL-4.14.3',
     '6.2.1',
     '6.2',
+    '6.1.4',
     '6.1.3',
     '6.1.2',
     '6.1.1',
@@ -127,9 +131,6 @@ export const cgalorgPackage = {
     '5.1.1',
     '5.1',
     '5.0.4',
-    'releases/CGAL-5.0.3',
-    'releases/CGAL-5.0.2',
-    'releases/CGAL-4.14.3',
   ] as const,
   aliases: [] as const,
 }

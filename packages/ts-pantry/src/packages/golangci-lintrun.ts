@@ -3,7 +3,7 @@
  *
  * @domain `golangci-lint.run`
  * @programs `golangci-lint`
- * @version `2.15.0` (82 versions available)
+ * @version `2.16.0` (83 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install golangci-lint.run`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "golangci-lint"
  * console.log(pkg.description) // "Fast linters runner for Go"
  * console.log(pkg.programs)    // ["golangci-lint"]
- * console.log(pkg.versions[0]) // "2.15.0" (latest)
+ * console.log(pkg.versions[0]) // "2.16.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/golangci-lint-run.md
@@ -67,6 +67,7 @@ export const golangcilintrunPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.16.0',
     '2.15.0',
     '2.14.0',
     '2.13.2',

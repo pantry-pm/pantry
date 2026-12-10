@@ -3,7 +3,7 @@
  *
  * @domain `openpmix.github.io`
  * @programs `palloc`, `pattrs`, `pctrl`, `pevent`, `plookup`, ... (+4 more)
- * @version `6.1.0` (12 versions available)
+ * @version `6.1.0` (44 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install openpmix.github.io`
@@ -86,6 +86,7 @@ export const openpmixgithubioPackage = {
   versions: [
     '6.1.0',
     '6.0.0',
+    '5.0.12',
     '5.0.11',
     '5.0.10',
     '5.0.9',

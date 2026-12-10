@@ -3,7 +3,7 @@
  *
  * @domain `rubygems.org`
  * @programs `bundle`, `bundler`, `gem`
- * @version `4.1.1` (65 versions available)
+ * @version `bundler-v4.0.8` (66 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install rubygems.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "rubygems"
  * console.log(pkg.description) // "Powerful, clean, object-oriented scripting lang..."
  * console.log(pkg.programs)    // ["bundle", "bundler", ...]
- * console.log(pkg.versions[0]) // "4.1.1" (latest)
+ * console.log(pkg.versions[0]) // "bundler-v4.0.8" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/rubygems-org.md
@@ -69,6 +69,30 @@ export const rubygemsorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    'bundler-v4.0.8',
+    'bundler-v4.0.7',
+    'bundler-v4.0.6',
+    'bundler-v4.0.5',
+    'bundler-v4.0.4',
+    'bundler-v4.0.3',
+    'bundler-v4.0.2',
+    'bundler-v4.0.1',
+    'bundler-v4.0.0',
+    'bundler-v2.7.2',
+    'bundler-v2.7.1',
+    'bundler-v2.7.0',
+    'bundler-v2.6.9',
+    'bundler-v2.6.8',
+    'bundler-v2.6.7',
+    'bundler-v2.6.6',
+    'bundler-v2.6.5',
+    'bundler-v2.6.4',
+    'bundler-v2.6.3',
+    'bundler-v2.6.2',
+    'bundler-v2.6.1',
+    'bundler-v2.6.0',
+    'bundler-v2.5.23',
+    '4.1.2',
     '4.1.1',
     '4.1.0',
     '4.0.25',
@@ -111,29 +135,6 @@ export const rubygemsorgPackage = {
     '3.6.1',
     '3.6.0',
     '3.5.23',
-    'bundler-v4.0.8',
-    'bundler-v4.0.7',
-    'bundler-v4.0.6',
-    'bundler-v4.0.5',
-    'bundler-v4.0.4',
-    'bundler-v4.0.3',
-    'bundler-v4.0.2',
-    'bundler-v4.0.1',
-    'bundler-v4.0.0',
-    'bundler-v2.7.2',
-    'bundler-v2.7.1',
-    'bundler-v2.7.0',
-    'bundler-v2.6.9',
-    'bundler-v2.6.8',
-    'bundler-v2.6.7',
-    'bundler-v2.6.6',
-    'bundler-v2.6.5',
-    'bundler-v2.6.4',
-    'bundler-v2.6.3',
-    'bundler-v2.6.2',
-    'bundler-v2.6.1',
-    'bundler-v2.6.0',
-    'bundler-v2.5.23',
   ] as const,
   aliases: [] as const,
 }

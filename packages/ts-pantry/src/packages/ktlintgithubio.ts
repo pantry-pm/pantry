@@ -3,7 +3,7 @@
  *
  * @domain `ktlint.github.io`
  * @programs `ktlint`
- * @version `1.8.0` (13 versions available)
+ * @version `2.0.0` (49 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install ktlint.github.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "ktlint"
  * console.log(pkg.description) // "An anti-bikeshedding Kotlin linter with built-i..."
  * console.log(pkg.programs)    // ["ktlint"]
- * console.log(pkg.versions[0]) // "1.8.0" (latest)
+ * console.log(pkg.versions[0]) // "2.0.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/ktlint-github-io.md
@@ -67,6 +67,7 @@ export const ktlintgithubioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.0.0',
     '1.8.0',
     '1.7.1',
     '1.7.0',

@@ -2,7 +2,7 @@
  * **psycopg3** - New generation PostgreSQL database adapter for the Python programming language
  *
  * @domain `psycopg.org/psycopg3`
- * @version `3.3.9` (69 versions available)
+ * @version `3.3.10` (70 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install psycopg.org/psycopg3`
@@ -16,7 +16,7 @@
  * const pkg = pantry.psycopgorgpsycopg3
  * console.log(pkg.name)        // "psycopg3"
  * console.log(pkg.description) // "New generation PostgreSQL database adapter for ..."
- * console.log(pkg.versions[0]) // "3.3.9" (latest)
+ * console.log(pkg.versions[0]) // "3.3.10" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/psycopg-org/psycopg3.md
@@ -60,6 +60,7 @@ export const psycopgorgpsycopg3Package = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.3.10',
     '3.3.9',
     '3.3.8',
     '3.3.7',
@@ -69,8 +70,8 @@ export const psycopgorgpsycopg3Package = {
     '3.3.3',
     '3.3.2',
     '3.3.1',
-    '3.3.0',
     '3.3.0.dev1',
+    '3.3.0',
     '3.2.13',
     '3.2.12',
     '3.2.11',
@@ -106,6 +107,10 @@ export const psycopgorgpsycopg3Package = {
     '3.1.2',
     '3.1.1',
     '3.1',
+    '3.0.dev2',
+    '3.0.dev1',
+    '3.0.dev0',
+    '3.0.beta1',
     '3.0.18',
     '3.0.17',
     '3.0.16',
@@ -125,10 +130,6 @@ export const psycopgorgpsycopg3Package = {
     '3.0.2',
     '3.0.1',
     '3.0',
-    '3.0.dev2',
-    '3.0.dev1',
-    '3.0.dev0',
-    '3.0.beta1',
   ] as const,
   aliases: [] as const,
 }

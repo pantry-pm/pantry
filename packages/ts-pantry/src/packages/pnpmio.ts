@@ -3,7 +3,7 @@
  *
  * @domain `pnpm.io`
  * @programs `pnpm`, `pnpx`
- * @version `12.27.0` (142 versions available)
+ * @version `12.29.0` (144 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pnpm.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "pnp"
  * console.log(pkg.description) // "Fast, disk space efficient package manager"
  * console.log(pkg.programs)    // ["pnpm", "pnpx"]
- * console.log(pkg.versions[0]) // "12.27.0" (latest)
+ * console.log(pkg.versions[0]) // "12.29.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/pnpm-io.md
@@ -68,6 +68,8 @@ export const pnpmioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '12.29.0',
+    '12.28.0',
     '12.27.0',
     '12.26.0',
     '12.25.1',

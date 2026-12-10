@@ -3,7 +3,7 @@
  *
  * @domain `cnquery.io`
  * @programs `cnquery`
- * @version `14.17.0` (128 versions available)
+ * @version `14.20.0` (131 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install cnquery.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "cnquery"
  * console.log(pkg.description) // "open source, cloud-native, graph-based asset in..."
  * console.log(pkg.programs)    // ["cnquery"]
- * console.log(pkg.versions[0]) // "14.17.0" (latest)
+ * console.log(pkg.versions[0]) // "14.20.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/cnquery-io.md
@@ -67,6 +67,9 @@ export const cnqueryioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '14.20.0',
+    '14.19.0',
+    '14.18.0',
     '14.17.0',
     '14.16.0',
     '14.15.0',

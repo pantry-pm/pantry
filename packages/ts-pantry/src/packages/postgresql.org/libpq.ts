@@ -2,7 +2,7 @@
  * **libpq** - pkgx package
  *
  * @domain `postgresql.org/libpq`
- * @version `18.0.0` (5 versions available)
+ * @version `19.0` (25 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install postgresql.org/libpq`
@@ -15,7 +15,7 @@
  *
  * const pkg = pantry.postgresqlorglibpq
  * console.log(pkg.name)        // "libpq"
- * console.log(pkg.versions[0]) // "18.0.0" (latest)
+ * console.log(pkg.versions[0]) // "19.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/postgresql-org/libpq.md
@@ -68,7 +68,27 @@ export const postgresqlorglibpqPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '19.0',
+    '18.7',
+    '18.6',
+    '18.4',
+    '18.3',
+    '18.2',
+    '18.1',
+    '18.0',
     '18.0.0',
+    '17.12',
+    '17.11',
+    '17.10',
+    '17.9',
+    '17.8',
+    '17.7',
+    '17.6',
+    '17.5',
+    '17.4',
+    '17.3',
+    '17.2',
+    '17.1',
     '17.0.0',
     '16.1.0',
     '16.0.0',

@@ -3,7 +3,7 @@
  *
  * @domain `pip.pypa.io`
  * @programs `pip`, `pip3.8`, `pip3.9`, `pip3.10`, `pip3.11`
- * @version `26.3` (117 versions available)
+ * @version `26.3.1` (118 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pip.pypa.io`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "pip"
  * console.log(pkg.description) // "The Python package installer"
  * console.log(pkg.programs)    // ["pip", "pip3.8", ...]
- * console.log(pkg.versions[0]) // "26.3" (latest)
+ * console.log(pkg.versions[0]) // "26.3.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/pip-pypa-io.md
@@ -79,6 +79,7 @@ export const pippypaioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '26.3.1',
     '26.3',
     '26.2.2',
     '26.2.1',
@@ -104,11 +105,11 @@ export const pippypaioPackage = {
     '24.3.0',
     '24.2',
     '24.2.0',
+    '24.1b2',
+    '24.1b1',
     '24.1.2',
     '24.1.1',
     '24.1',
-    '24.1b2',
-    '24.1b1',
     '24.1.0',
     '24.0',
     '24.0.0',
@@ -132,10 +133,10 @@ export const pippypaioPackage = {
     '22.2.2',
     '22.2.1',
     '22.2',
+    '22.1b1',
     '22.1.2',
     '22.1.1',
     '22.1',
-    '22.1b1',
     '22.0.4',
     '22.0.3',
     '22.0.2',
@@ -154,21 +155,21 @@ export const pippypaioPackage = {
     '21.1',
     '21.0.1',
     '21.0',
+    '20.3b1',
     '20.3.4',
     '20.3.3',
     '20.3.2',
     '20.3.1',
     '20.3',
-    '20.3b1',
+    '20.2b1',
     '20.2.4',
     '20.2.3',
     '20.2.2',
     '20.2.1',
     '20.2',
-    '20.2b1',
+    '20.1b1',
     '20.1.1',
     '20.1',
-    '20.1b1',
     '20.0.2',
     '20.0.1',
     '20.0',
@@ -188,9 +189,9 @@ export const pippypaioPackage = {
     '18.1.0',
     '18.0',
     '10.0.1',
-    '10.0.0',
     '10.0.0b2',
     '10.0.0b1',
+    '10.0.0',
     '9.0.3',
     '9.0.2',
     '9.0.1',

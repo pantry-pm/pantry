@@ -3,7 +3,7 @@
  *
  * @domain `firefox.org`
  * @programs `firefox`
- * @version `161.0.1` (7 versions available)
+ * @version `162.0` (8 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install firefox.org`
@@ -22,6 +22,7 @@ export const firefoxorgPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '162.0',
     '161.0.1',
     '161.0',
     '160.0',

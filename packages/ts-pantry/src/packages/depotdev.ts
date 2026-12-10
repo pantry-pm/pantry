@@ -3,7 +3,7 @@
  *
  * @domain `depot.dev`
  * @programs `depot`
- * @version `2.103.37` (163 versions available)
+ * @version `2.103.44` (170 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install depot.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "depot"
  * console.log(pkg.description) // "🖥️ Depot CLI, build your Docker images in the ..."
  * console.log(pkg.programs)    // ["depot"]
- * console.log(pkg.versions[0]) // "2.103.37" (latest)
+ * console.log(pkg.versions[0]) // "2.103.44" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/depot-dev.md
@@ -68,6 +68,13 @@ export const depotdevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.103.44',
+    '2.103.43',
+    '2.103.42',
+    '2.103.41',
+    '2.103.40',
+    '2.103.39',
+    '2.103.38',
     '2.103.37',
     '2.103.36',
     '2.103.35',

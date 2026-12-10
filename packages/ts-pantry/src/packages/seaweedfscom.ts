@@ -3,7 +3,7 @@
  *
  * @domain `seaweedfs.com`
  * @programs `weed`
- * @version `4.56` (101 versions available)
+ * @version `4.57` (102 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install seaweedfs.com`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "SeaweedFS"
  * console.log(pkg.description) // "SeaweedFS is a fast distributed storage system ..."
  * console.log(pkg.programs)    // ["weed"]
- * console.log(pkg.versions[0]) // "4.56" (latest)
+ * console.log(pkg.versions[0]) // "4.57" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/seaweedfs-com.md
@@ -67,6 +67,7 @@ export const seaweedfscomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '4.57',
     '4.56',
     '4.55',
     '4.54',

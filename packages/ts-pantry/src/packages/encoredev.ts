@@ -3,7 +3,7 @@
  *
  * @domain `encore.dev`
  * @programs `encore`, `git-remote-encore`
- * @version `1.58.11` (83 versions available)
+ * @version `2.0.6` (90 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install encore.dev`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "encore"
  * console.log(pkg.description) // "Open Source Development Platform for building r..."
  * console.log(pkg.programs)    // ["encore", "git-remote-encore"]
- * console.log(pkg.versions[0]) // "1.58.11" (latest)
+ * console.log(pkg.versions[0]) // "2.0.6" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/encore-dev.md
@@ -75,6 +75,13 @@ export const encoredevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.0.6',
+    '2.0.5',
+    '2.0.4',
+    '2.0.3',
+    '1.58.14',
+    '1.58.13',
+    '1.58.12',
     '1.58.11',
     '1.58.10',
     '1.58.9',
