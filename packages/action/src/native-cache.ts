@@ -14,7 +14,7 @@ export interface NativeArtifactCachePlan {
 /** Fetch binary metadata for many domains in one registry round-trip when supported. */
 async function fetchRegistryMetadataBatch(domains: string[]): Promise<Map<string, RegistryMetadata>> {
   const found = new Map<string, RegistryMetadata>()
-  if (!domains.length) return found
+  if (domains.length < 2) return found
   const base = (process.env.PANTRY_REGISTRY_URL || 'https://registry.pantry.dev').replace(/\/$/, '')
   try {
     const response = await fetch(`${base}/binaries/metadata/batch`, {
