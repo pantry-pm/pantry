@@ -196,7 +196,7 @@ jobs:
             fi
 
             # Install pinned zig-anti-virus (zav + zavd) release binaries.
-            ZAV_VERSION="0.5.3"
+            ZAV_VERSION="0.5.5"
             case "$(uname -m)" in
               x86_64|amd64) ZAV_SLUG="linux-x64" ;;
               aarch64|arm64) ZAV_SLUG="linux-arm64" ;;
@@ -209,7 +209,11 @@ jobs:
               curl -fsSL "https://github.com/zig-utils/zig-anti-virus/releases/download/v${ZAV_VERSION}/zav-${ZAV_SLUG}.tar.gz" \
                 | tar -xz -C "$ZAV_TMP"
               install -m 0755 "$ZAV_TMP/zav" "${ZAV_RELEASE_DIR}/zav"
-              install -m 0755 "$ZAV_TMP/zavd" "${ZAV_RELEASE_DIR}/zavd"
+              if [ -L "$ZAV_TMP/zavd" ]; then
+                ln -sfn zav "${ZAV_RELEASE_DIR}/zavd"
+              else
+                install -m 0755 "$ZAV_TMP/zavd" "${ZAV_RELEASE_DIR}/zavd"
+              fi
               rm -rf "$ZAV_TMP"
             fi
             ln -sfn "$ZAV_RELEASE_DIR" /usr/local/lib/zav/current

@@ -356,7 +356,7 @@ const provision_script =
     \\  DEBIAN_FRONTEND=noninteractive apt-get update -qq
     \\  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq util-linux >/dev/null
     \\fi
-    \\zav_version="0.5.3"
+    \\zav_version="0.5.5"
     \\case "$(uname -m)" in
     \\  x86_64|amd64) zav_slug="linux-x64" ;;
     \\  aarch64|arm64) zav_slug="linux-arm64" ;;
@@ -369,7 +369,11 @@ const provision_script =
     \\  zav_tmp=$(mktemp -d)
     \\  curl -fsSL "https://github.com/zig-utils/zig-anti-virus/releases/download/v${zav_version}/zav-${zav_slug}.tar.gz" | tar -xz -C "$zav_tmp"
     \\  install -m 0755 "$zav_tmp/zav" "${zav_release_dir}/zav"
-    \\  install -m 0755 "$zav_tmp/zavd" "${zav_release_dir}/zavd"
+    \\  if [ -L "$zav_tmp/zavd" ]; then
+    \\    ln -sfn zav "${zav_release_dir}/zavd"
+    \\  else
+    \\    install -m 0755 "$zav_tmp/zavd" "${zav_release_dir}/zavd"
+    \\  fi
     \\  rm -rf "$zav_tmp"
     \\fi
     \\ln -sfn "$zav_release_dir" /usr/local/lib/zav/current

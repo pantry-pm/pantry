@@ -13,7 +13,7 @@ runs:
     - shell: bash
       env:
         ZAV_CACHE_DIR: ${{ runner.temp }}/zav-db
-        ZAV_VERSION: 0.5.3
+        ZAV_VERSION: 0.5.5
       run: |
         set -euo pipefail
         mkdir -p "$ZAV_CACHE_DIR"
@@ -28,10 +28,15 @@ runs:
         if [ ! -x "$ZAV_BIN_DIR/zavd" ]; then
           ZAV_URL="https://github.com/zig-utils/zig-anti-virus/releases/download/v${ZAV_VERSION}/zav-${ZAV_SLUG}.tar.gz"
           curl -fsSL "$ZAV_URL" | tar -xz -C "$ZAV_BIN_DIR"
-          chmod 0755 "$ZAV_BIN_DIR/zav" "$ZAV_BIN_DIR/zavd"
+          chmod 0755 "$ZAV_BIN_DIR/zav"
+          [ -L "$ZAV_BIN_DIR/zavd" ] || chmod 0755 "$ZAV_BIN_DIR/zavd"
         fi
         sudo install -m 0755 "$ZAV_BIN_DIR/zav" /usr/local/bin/zav
-        sudo install -m 0755 "$ZAV_BIN_DIR/zavd" /usr/local/bin/zavd
+        if [ -L "$ZAV_BIN_DIR/zavd" ]; then
+          sudo ln -sfn zav /usr/local/bin/zavd
+        else
+          sudo install -m 0755 "$ZAV_BIN_DIR/zavd" /usr/local/bin/zavd
+        fi
 
         sudo mkdir -p /var/lib/zav/feeds /var/lib/zav/spill /etc/zav /run/clamav
         sudo chown -R "$(id -u):$(id -g)" /var/lib/zav /run/clamav
