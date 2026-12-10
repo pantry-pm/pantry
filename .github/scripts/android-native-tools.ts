@@ -59,7 +59,16 @@ try {
   const relocated = join(env.ANDROID_HOME, 'cmdline-tools/latest')
   await mkdir(dirname(relocated), { recursive: true })
   await cp(tools, relocated, { recursive: true })
-  await run('sdkmanager-build-tools', [join(bin, 'sdkmanager'), `--sdk_root=${env.ANDROID_HOME}`, 'build-tools;35.0.0'])
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await run('sdkmanager-build-tools', [join(bin, 'sdkmanager'), `--sdk_root=${env.ANDROID_HOME}`, 'build-tools;35.0.0'])
+      break
+    }
+    catch (error) {
+      if (attempt === 2) throw error
+      console.warn(`sdkmanager-build-tools attempt ${attempt} failed, retrying once:`, error)
+    }
+  }
   await run('apkanalyzer-help', [join(relocated, 'bin/apkanalyzer'), '--help'])
   proof.programs = recipe.programs
   proof.passed = true
