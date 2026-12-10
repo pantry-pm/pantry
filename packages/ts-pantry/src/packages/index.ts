@@ -392,6 +392,7 @@ import { dotnetmicrosoftcomPackage } from './dotnetmicrosoftcom'
 import { doxygennlPackage } from './doxygennl'
 import { dozzledevPackage } from './dozzledev'
 import { dprintdevPackage } from './dprintdev'
+import { dragonflydbioPackage } from './dragonflydbio'
 import { drifreedesktoporgPackage } from './drifreedesktoporg'
 import { duckdborgPackage } from './duckdborg'
 import { duktapeorgPackage } from './duktapeorg'
@@ -916,6 +917,7 @@ import { zshautosuggestionsPackage } from './github.com/zsh-users/zsh-autosugges
 import { zshcompletionsPackage } from './github.com/zsh-users/zsh-completions'
 import { zshsyntaxhighlightingPackage } from './github.com/zsh-users/zsh-syntax-highlighting'
 import { egetPackage } from './github.com/zyedidia/eget'
+import { githubcomaxboeliburingPackage } from './githubcomaxboeliburing'
 import { githubcomdesktopPackage } from './githubcomdesktop'
 import { gitlabcomaomediacodecsvtav1Package } from './gitlab.com/AOMediaCodec/SVT-AV1'
 import { gitlabcomoldmanprogrammerunixtreePackage } from './gitlab.com/OldManProgrammer/unix-tree'
@@ -1653,8 +1655,6 @@ import { tursotechPackage } from './tursotech'
 import { tuxpaintorgPackage } from './tuxpaintorg'
 import { typescriptlangorgPackage } from './typescriptlangorg'
 import { typesenseorgPackage } from './typesenseorg'
-import { dragonflydbioPackage } from './dragonflydbio'
-import { githubcomaxboeliburingPackage } from './githubcomaxboeliburing'
 import { typstappPackage } from './typstapp'
 import { unboundnetPackage } from './unboundnet'
 import { unicodeorgPackage } from './unicodeorg'
@@ -2406,6 +2406,7 @@ export interface Pantry {
   doxygennl: typeof doxygennlPackage
   dozzledev: typeof dozzledevPackage
   dprintdev: typeof dprintdevPackage
+  dragonflydbio: typeof dragonflydbioPackage
   drifreedesktoporg: typeof drifreedesktoporgPackage
   duckdborg: typeof duckdborgPackage
   duktapeorg: typeof duktapeorgPackage
@@ -3402,6 +3403,8 @@ export interface Pantry {
   githubcomzshusers2: typeof zshsyntaxhighlightingPackage
   eget: typeof egetPackage
   githubcomzyedidia: typeof egetPackage
+  githubcomaxboeliburing: typeof githubcomaxboeliburingPackage
+  githubcomaxboe: typeof githubcomaxboeliburingPackage
   githubcomdesktop: typeof githubcomdesktopPackage
   SVT_AV1: typeof gitlabcomaomediacodecsvtav1Package
   gitlabcomaomediacodec: typeof gitlabcomaomediacodecsvtav1Package
@@ -4527,8 +4530,6 @@ export interface Pantry {
   tuxpaintorg: typeof tuxpaintorgPackage
   typescriptlangorg: typeof typescriptlangorgPackage
   typesenseorg: typeof typesenseorgPackage
-  dragonflydbio: typeof dragonflydbioPackage
-  githubcomaxboeliburing: typeof githubcomaxboeliburingPackage
   typstapp: typeof typstappPackage
   unboundnet: typeof unboundnetPackage
   unicodeorg: typeof unicodeorgPackage
@@ -5064,6 +5065,8 @@ export interface Pantry {
   doxygen: typeof doxygennlPackage
   dozzle: typeof dozzledevPackage
   dprint: typeof dprintdevPackage
+  dragonfly: typeof dragonflydbioPackage
+  dragonflydb: typeof dragonflydbioPackage
   driftctl: typeof snykiodriftctlPackage
   drill: typeof cratesiodrillPackage
   dssim: typeof kornelskidssimPackage
@@ -5603,6 +5606,7 @@ export interface Pantry {
   libunibreak: typeof libunibreakPackage
   libunistring: typeof gnuorglibunistringPackage
   liburcu: typeof liburcuorgPackage
+  liburing: typeof githubcomaxboeliburingPackage
   'libusb-compat': typeof libusbinfocompatPackage
   libusbmuxd: typeof libimobiledeviceorglibusbmuxdPackage
   libuv: typeof libuvorgPackage
@@ -6324,9 +6328,6 @@ export interface Pantry {
   tuxpaint: typeof tuxpaintorgPackage
   twine: typeof twinePackage
   typesense: typeof typesenseorgPackage
-  dragonfly: typeof dragonflydbioPackage
-  dragonflydb: typeof dragonflydbioPackage
-  liburing: typeof githubcomaxboeliburingPackage
   typing_extensions: typeof pythonorgtyping_extensionsPackage
   typos: typeof cratesiotyposPackage
   typst: typeof typstappPackage
@@ -7148,6 +7149,7 @@ export const pantry: Pantry = {
   doxygennl: doxygennlPackage,
   dozzledev: dozzledevPackage,
   dprintdev: dprintdevPackage,
+  dragonflydbio: dragonflydbioPackage,
   drifreedesktoporg: drifreedesktoporgPackage,
   duckdborg: duckdborgPackage,
   duktapeorg: duktapeorgPackage,
@@ -8144,6 +8146,8 @@ export const pantry: Pantry = {
   githubcomzshusers2: zshsyntaxhighlightingPackage,
   eget: egetPackage,
   githubcomzyedidia: egetPackage,
+  githubcomaxboeliburing: githubcomaxboeliburingPackage,
+  githubcomaxboe: githubcomaxboeliburingPackage,
   githubcomdesktop: githubcomdesktopPackage,
   SVT_AV1: gitlabcomaomediacodecsvtav1Package,
   gitlabcomaomediacodec: gitlabcomaomediacodecsvtav1Package,
@@ -9269,8 +9273,6 @@ export const pantry: Pantry = {
   tuxpaintorg: tuxpaintorgPackage,
   typescriptlangorg: typescriptlangorgPackage,
   typesenseorg: typesenseorgPackage,
-  dragonflydbio: dragonflydbioPackage,
-  githubcomaxboeliburing: githubcomaxboeliburingPackage,
   typstapp: typstappPackage,
   unboundnet: unboundnetPackage,
   unicodeorg: unicodeorgPackage,
@@ -9806,6 +9808,8 @@ export const pantry: Pantry = {
   doxygen: doxygennlPackage,
   dozzle: dozzledevPackage,
   dprint: dprintdevPackage,
+  dragonfly: dragonflydbioPackage,
+  dragonflydb: dragonflydbioPackage,
   driftctl: snykiodriftctlPackage,
   drill: cratesiodrillPackage,
   dssim: kornelskidssimPackage,
@@ -10345,6 +10349,7 @@ export const pantry: Pantry = {
   libunibreak: libunibreakPackage,
   libunistring: gnuorglibunistringPackage,
   liburcu: liburcuorgPackage,
+  liburing: githubcomaxboeliburingPackage,
   'libusb-compat': libusbinfocompatPackage,
   libusbmuxd: libimobiledeviceorglibusbmuxdPackage,
   libuv: libuvorgPackage,
@@ -11066,9 +11071,6 @@ export const pantry: Pantry = {
   tuxpaint: tuxpaintorgPackage,
   twine: twinePackage,
   typesense: typesenseorgPackage,
-  dragonfly: dragonflydbioPackage,
-  dragonflydb: dragonflydbioPackage,
-  liburing: githubcomaxboeliburingPackage,
   typing_extensions: pythonorgtyping_extensionsPackage,
   typos: cratesiotyposPackage,
   typst: typstappPackage,
