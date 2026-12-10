@@ -259,6 +259,7 @@ async function main(): Promise<void> {
             latest: null,
             published: prev?.published ?? null,
             needsUpdate: false,
+            host: needsMacos(recipe) ? 'macos' : 'ubuntu',
             error: String(err),
           } satisfies Entry
         }

@@ -1,4 +1,4 @@
-import type { Recipe } from '../../../scripts/recipe-types'
+import type { Recipe } from '../../../../scripts/recipe-types'
 
 export const recipe: Recipe = {
   domain: 'github.com/axboe/liburing',
@@ -32,13 +32,8 @@ export const recipe: Recipe = {
   test: {
     required: true,
     script: [
-      {
-        run: [
-          'test -f {{prefix}}/include/liburing.h',
-          'test -f {{prefix}}/lib/liburing.so || test -f {{prefix}}/lib/liburing.a',
-        ],
-        if: 'linux',
-      },
+      'test "$(uname -s)" != Linux || test -f {{prefix}}/include/liburing.h',
+      'test "$(uname -s)" != Linux || test -f {{prefix}}/lib/liburing.so || test -f {{prefix}}/lib/liburing.a',
     ],
   },
 }

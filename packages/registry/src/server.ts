@@ -1869,7 +1869,7 @@ export function createHandler(
             return { name, version, found: false }
           }
           const exposure = await packageExposure(req, registry, name)
-          if (deniesMetadata(exposure)) {
+          if (deniesContents(exposure)) {
             return { name, version, found: false }
           }
           const metadata = await registry.getPackage(name, version)
