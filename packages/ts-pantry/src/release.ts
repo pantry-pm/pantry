@@ -97,6 +97,19 @@ function readZonVersion(zonPath: string): string | null {
   return m ? m[1] : null
 }
 
+/** Sync `ARG VERSION=...` lines in Dockerfile (if present) to `version`. */
+function syncDockerfileVersion(cwd: string, version: string): boolean {
+  const dockerfilePath = path.join(cwd, 'Dockerfile')
+  if (!fs.existsSync(dockerfilePath))
+    return false
+  const raw = fs.readFileSync(dockerfilePath, 'utf8')
+  const updated = raw.replace(/^(\s*ARG\s+VERSION=)[^\r\n]+/gm, `$1${version}`)
+  if (updated === raw)
+    return false
+  fs.writeFileSync(dockerfilePath, updated)
+  return true
+}
+
 /** Sync the `version` field in package.json (if present) to `version`. */
 function syncPackageJsonVersion(cwd: string, version: string): boolean {
   const pkgPath = path.join(cwd, 'package.json')
@@ -223,14 +236,18 @@ export async function runRelease(options: ReleaseOptions): Promise<ReleaseResult
     return { exitCode: 1 }
   }
 
-  // 8. Sync package.json version (if present).
+  // 8. Sync package.json and Dockerfile versions (if present).
   if (syncPackageJsonVersion(cwd, newVersion))
     ok(`package.json version → ${newVersion}`)
+  if (syncDockerfileVersion(cwd, newVersion))
+    ok(`Dockerfile VERSION → ${newVersion}`)
 
   // 9. Stage + commit the release.
   run('git', ['add', 'build.zig.zon'], cwd)
   if (fs.existsSync(path.join(cwd, 'package.json')))
     run('git', ['add', 'package.json'], cwd)
+  if (fs.existsSync(path.join(cwd, 'Dockerfile')))
+    run('git', ['add', 'Dockerfile'], cwd)
   if (fs.existsSync(path.join(cwd, 'CHANGELOG.md')))
     run('git', ['add', 'CHANGELOG.md'], cwd)
 

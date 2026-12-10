@@ -1681,6 +1681,10 @@ fn releaseAction(ctx: *cli.BaseCommand.ParseContext) !void {
     const registry = ctx.getOption("registry") orelse "https://registry.pantry.dev";
     const token = ctx.getOption("token");
     const verify = !ctx.hasOption("no-readback");
+    const package_artifacts = ctx.hasOption("package");
+    const artifacts_only = ctx.hasOption("artifacts-only");
+    const out_dir = ctx.getOption("out-dir") orelse "dist";
+    const build_release = !ctx.hasOption("no-build");
 
     const options = lib.commands.ReleaseOptions{
         .release_type = release_type,
@@ -1695,6 +1699,10 @@ fn releaseAction(ctx: *cli.BaseCommand.ParseContext) !void {
         .registry = registry,
         .token = token,
         .verify = verify,
+        .package_artifacts = package_artifacts,
+        .artifacts_only = artifacts_only,
+        .out_dir = out_dir,
+        .build_release = build_release,
     };
 
     const result = try lib.commands.releaseCommand(allocator, options);
@@ -5380,6 +5388,18 @@ pub fn main() !void {
 
     const rel_no_readback_opt = cli.Option.init("no-readback", "no-readback", "Skip read-back hash verification after --publish", .bool);
     _ = try release_cmd.addOption(rel_no_readback_opt);
+
+    const rel_package_opt = cli.Option.init("package", "package", "Build and package cross-platform release archives and SHA-256 checksums.txt", .bool);
+    _ = try release_cmd.addOption(rel_package_opt);
+
+    const rel_artifacts_only_opt = cli.Option.init("artifacts-only", "artifacts-only", "Package local release archives + checksums.txt without bumping or tagging", .bool);
+    _ = try release_cmd.addOption(rel_artifacts_only_opt);
+
+    const rel_out_dir_opt = cli.Option.init("out-dir", "out-dir", "Output directory for packaged release archives (default: dist)", .string);
+    _ = try release_cmd.addOption(rel_out_dir_opt);
+
+    const rel_no_build_opt = cli.Option.init("no-build", "no-build", "Skip running `zig build release` before packaging existing artifacts", .bool);
+    _ = try release_cmd.addOption(rel_no_build_opt);
 
     _ = release_cmd.setAction(releaseAction);
     _ = try root.addCommand(release_cmd);

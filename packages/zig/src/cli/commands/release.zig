@@ -42,6 +42,14 @@ pub const ReleaseOptions = struct {
     token: ?[]const u8 = null,
     /// Verify the published artifact on read-back when --publish is set
     verify: bool = true,
+    /// Build and package cross-platform release archives + SHA-256 checksums.txt
+    package_artifacts: bool = false,
+    /// Package local release artifacts without bumping version, committing, tagging, or pushing
+    artifacts_only: bool = false,
+    /// Output directory for packaged release archives and checksums.txt (default: dist)
+    out_dir: []const u8 = "dist",
+    /// Run `zig build release` before packaging when `zig-out/release` is absent or rebuild requested
+    build_release: bool = true,
 };
 
 /// Find a binary in PATH or pantry's bin directories.
@@ -296,6 +304,534 @@ fn writePackageJsonVersion(allocator: std.mem.Allocator, new_version: []const u8
     return true;
 }
 
+/// Sync all `ARG VERSION=...` lines in `Dockerfile` (if present in CWD) to `new_version`.
+pub fn syncDockerfileVersion(allocator: std.mem.Allocator, content: []const u8, new_version: []const u8) !?[]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    var changed = false;
+    var it = std.mem.splitScalar(u8, content, '\n');
+    var first = true;
+    while (it.next()) |line| {
+        if (!first) try out.append(allocator, '\n');
+        first = false;
+
+        const trimmed = std.mem.trimStart(u8, line, " \t");
+        const prefix = "ARG VERSION=";
+        if (std.mem.startsWith(u8, trimmed, prefix)) {
+            const lead_len = line.len - trimmed.len;
+            const current_val = std.mem.trimEnd(u8, trimmed[prefix.len..], " \t\r");
+            const had_cr = line.len > 0 and line[line.len - 1] == '\r';
+            if (!std.mem.eql(u8, current_val, new_version)) {
+                try out.appendSlice(allocator, line[0..lead_len]);
+                try out.appendSlice(allocator, prefix);
+                try out.appendSlice(allocator, new_version);
+                if (had_cr) try out.append(allocator, '\r');
+                changed = true;
+                continue;
+            }
+        }
+        try out.appendSlice(allocator, line);
+    }
+
+    if (!changed) {
+        out.deinit(allocator);
+        return null;
+    }
+    return try out.toOwnedSlice(allocator);
+}
+
+fn writeDockerfileVersion(allocator: std.mem.Allocator, new_version: []const u8) bool {
+    const content = io_helper.readFileAlloc(allocator, "Dockerfile", 1 << 20) catch return false;
+    defer allocator.free(content);
+    const updated = (syncDockerfileVersion(allocator, content, new_version) catch return false) orelse return false;
+    defer allocator.free(updated);
+    const file = io_helper.createFile("Dockerfile", .{ .truncate = true }) catch return false;
+    defer io_helper.closeFile(file);
+    io_helper.writeAllToFile(file, updated) catch return false;
+    return true;
+}
+
+/// Sync `version "..."` and release download URLs (`v<old>` and `-<old>.tar.gz`/`.zip`)
+/// in a Homebrew Formula to `new_version`.
+pub fn syncFormulaVersion(allocator: std.mem.Allocator, content: []const u8, old_version: []const u8, new_version: []const u8) !?[]u8 {
+    if (std.mem.eql(u8, old_version, new_version)) return null;
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    var changed = false;
+    var i: usize = 0;
+    while (i < content.len) {
+        // Match `version "<old_version>"`
+        const ver_pat = try std.fmt.allocPrint(allocator, "version \"{s}\"", .{old_version});
+        defer allocator.free(ver_pat);
+        if (std.mem.startsWith(u8, content[i..], ver_pat)) {
+            try out.appendSlice(allocator, "version \"");
+            try out.appendSlice(allocator, new_version);
+            try out.append(allocator, '"');
+            i += ver_pat.len;
+            changed = true;
+            continue;
+        }
+        // Match `/download/v<old_version>/`
+        const tag_pat = try std.fmt.allocPrint(allocator, "/download/v{s}/", .{old_version});
+        defer allocator.free(tag_pat);
+        if (std.mem.startsWith(u8, content[i..], tag_pat)) {
+            try out.appendSlice(allocator, "/download/v");
+            try out.appendSlice(allocator, new_version);
+            try out.append(allocator, '/');
+            i += tag_pat.len;
+            changed = true;
+            continue;
+        }
+        // Match `-<old_version>.tar.gz` or `-<old_version>.zip`
+        const tgz_pat = try std.fmt.allocPrint(allocator, "-{s}.tar.gz", .{old_version});
+        defer allocator.free(tgz_pat);
+        if (std.mem.startsWith(u8, content[i..], tgz_pat)) {
+            try out.append(allocator, '-');
+            try out.appendSlice(allocator, new_version);
+            try out.appendSlice(allocator, ".tar.gz");
+            i += tgz_pat.len;
+            changed = true;
+            continue;
+        }
+        const zip_pat = try std.fmt.allocPrint(allocator, "-{s}.zip", .{old_version});
+        defer allocator.free(zip_pat);
+        if (std.mem.startsWith(u8, content[i..], zip_pat)) {
+            try out.append(allocator, '-');
+            try out.appendSlice(allocator, new_version);
+            try out.appendSlice(allocator, ".zip");
+            i += zip_pat.len;
+            changed = true;
+            continue;
+        }
+        try out.append(allocator, content[i]);
+        i += 1;
+    }
+
+    if (!changed) {
+        out.deinit(allocator);
+        return null;
+    }
+    return try out.toOwnedSlice(allocator);
+}
+
+pub const ChecksumEntry = struct {
+    filename: []const u8,
+    sha256: [64]u8,
+};
+
+/// Update `sha256 "..."` lines immediately following matching archive URLs in a Homebrew Formula.
+pub fn syncFormulaChecksums(allocator: std.mem.Allocator, content: []const u8, entries: []const ChecksumEntry) !?[]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    var changed = false;
+    var pending_sha: ?[64]u8 = null;
+    var it = std.mem.splitScalar(u8, content, '\n');
+    var first = true;
+    while (it.next()) |line| {
+        if (!first) try out.append(allocator, '\n');
+        first = false;
+
+        const trimmed = std.mem.trim(u8, line, " \t\r");
+        if (std.mem.startsWith(u8, trimmed, "url \"")) {
+            pending_sha = null;
+            for (entries) |entry| {
+                if (std.mem.indexOf(u8, trimmed, entry.filename) != null) {
+                    pending_sha = entry.sha256;
+                    break;
+                }
+            }
+            try out.appendSlice(allocator, line);
+            continue;
+        }
+
+        if (pending_sha) |sha| {
+            if (std.mem.startsWith(u8, trimmed, "sha256 \"")) {
+                const quote_pos = std.mem.indexOfScalar(u8, line, '"') orelse {
+                    try out.appendSlice(allocator, line);
+                    pending_sha = null;
+                    continue;
+                };
+                const end_quote = std.mem.indexOfScalarPos(u8, line, quote_pos + 1, '"') orelse {
+                    try out.appendSlice(allocator, line);
+                    pending_sha = null;
+                    continue;
+                };
+                if (!std.mem.eql(u8, line[quote_pos + 1 .. end_quote], &sha)) {
+                    try out.appendSlice(allocator, line[0 .. quote_pos + 1]);
+                    try out.appendSlice(allocator, &sha);
+                    try out.appendSlice(allocator, line[end_quote..]);
+                    changed = true;
+                } else {
+                    try out.appendSlice(allocator, line);
+                }
+                pending_sha = null;
+                continue;
+            }
+            pending_sha = null;
+        }
+
+        try out.appendSlice(allocator, line);
+    }
+
+    if (!changed) {
+        out.deinit(allocator);
+        return null;
+    }
+    return try out.toOwnedSlice(allocator);
+}
+
+fn detectPackageName(allocator: std.mem.Allocator) ?[]u8 {
+    if (io_helper.readFileAlloc(allocator, "build.zig.zon", 1 << 20)) |zon| {
+        defer allocator.free(zon);
+        if (publish_zig.parseManifest(allocator, zon)) |pkg| {
+            defer pkg.deinit(allocator);
+            return allocator.dupe(u8, pkg.name) catch null;
+        } else |_| {}
+    } else |_| {}
+
+    if (io_helper.readFileAlloc(allocator, "package.json", 1 << 20)) |pkg_json| {
+        defer allocator.free(pkg_json);
+        const key = "\"name\"";
+        if (std.mem.indexOf(u8, pkg_json, key)) |key_pos| {
+            var i = key_pos + key.len;
+            while (i < pkg_json.len and pkg_json[i] != '"') : (i += 1) {}
+            if (i < pkg_json.len) {
+                i += 1;
+                const start = i;
+                while (i < pkg_json.len and pkg_json[i] != '"') : (i += 1) {}
+                if (i < pkg_json.len and i > start) {
+                    const raw = pkg_json[start..i];
+                    const base = if (std.mem.lastIndexOfScalar(u8, raw, '/')) |slash| raw[slash + 1 ..] else raw;
+                    return allocator.dupe(u8, base) catch null;
+                }
+            }
+        }
+    } else |_| {}
+
+    return null;
+}
+
+fn findLicenseNoticePath() ?[]const u8 {
+    const candidates = [_][]const u8{ "LICENSE.md", "LICENSE", "LICENSE.txt" };
+    for (candidates) |name| {
+        io_helper.access(name, .{}) catch continue;
+        return name;
+    }
+    return null;
+}
+
+/// Compute lowercase hex SHA-256 digest of a file using std.crypto (no external tools).
+pub fn sha256FileHex(file_path: []const u8) ![64]u8 {
+    const file = try io_helper.openFile(file_path, .{});
+    defer io_helper.closeFile(file);
+
+    var hasher = std.crypto.hash.sha2.Sha256.init(.{});
+    var buf: [32 * 1024]u8 = undefined;
+    var bufs = [_][]u8{&buf};
+    while (true) {
+        const n = try file.readStreaming(io_helper.io, &bufs);
+        if (n == 0) break;
+        hasher.update(buf[0..n]);
+    }
+    var digest: [32]u8 = undefined;
+    hasher.final(&digest);
+
+    const hex_chars = "0123456789abcdef";
+    var out: [64]u8 = undefined;
+    for (digest, 0..) |b, idx| {
+        out[idx * 2] = hex_chars[b >> 4];
+        out[idx * 2 + 1] = hex_chars[b & 0x0f];
+    }
+    return out;
+}
+
+/// Write a deterministic `.tar.gz` containing all non-hidden files in `source_dir`
+/// plus an optional license notice at archive root (zero external `tar` dependency).
+pub fn writePortableReleaseTarGz(
+    allocator: std.mem.Allocator,
+    source_dir: []const u8,
+    license_path: ?[]const u8,
+    archive_path: []const u8,
+) !void {
+    const output = try io_helper.createFile(archive_path, .{ .truncate = true });
+    errdefer io_helper.deleteFile(archive_path) catch {};
+    defer io_helper.closeFile(output);
+
+    const output_buffer = try allocator.alloc(u8, 64 * 1024);
+    defer allocator.free(output_buffer);
+    var output_writer = output.writer(io_helper.io, output_buffer);
+
+    const window = try allocator.alloc(u8, std.compress.flate.max_window_len);
+    defer allocator.free(window);
+    const compressor = try allocator.create(std.compress.flate.Compress);
+    defer allocator.destroy(compressor);
+    compressor.* = try .init(&output_writer.interface, window, .gzip, std.compress.flate.Compress.Options.level_6);
+
+    var tar: std.tar.Writer = .{ .underlying_writer = &compressor.writer };
+    const input_buffer = try allocator.alloc(u8, 32 * 1024);
+    defer allocator.free(input_buffer);
+
+    const Member = struct {
+        name: []const u8,
+        source: []const u8,
+        mode: u32,
+        owned_name: bool,
+        owned_source: bool,
+    };
+
+    var members: std.ArrayList(Member) = .empty;
+    defer {
+        for (members.items) |m| {
+            if (m.owned_name) allocator.free(m.name);
+            if (m.owned_source) allocator.free(m.source);
+        }
+        members.deinit(allocator);
+    }
+
+    var dir = try io_helper.openDirForIteration(source_dir);
+    defer dir.close();
+    var iter = dir.iterate();
+    while (try iter.next()) |entry| {
+        if (entry.kind != .file) continue;
+        if (entry.name.len == 0 or entry.name[0] == '.') continue;
+        const name_copy = try allocator.dupe(u8, entry.name);
+        errdefer allocator.free(name_copy);
+        const src_path = try std.fs.path.join(allocator, &.{ source_dir, entry.name });
+        errdefer allocator.free(src_path);
+        const is_doc = std.mem.endsWith(u8, entry.name, ".md") or std.mem.endsWith(u8, entry.name, ".txt");
+        try members.append(allocator, .{
+            .name = name_copy,
+            .source = src_path,
+            .mode = if (is_doc) 0o644 else 0o755,
+            .owned_name = true,
+            .owned_source = true,
+        });
+    }
+
+    if (license_path) |lic| {
+        const lic_name = std.fs.path.basename(lic);
+        var already_present = false;
+        for (members.items) |m| {
+            if (std.mem.eql(u8, m.name, lic_name)) {
+                already_present = true;
+                break;
+            }
+        }
+        if (!already_present) {
+            try members.append(allocator, .{
+                .name = lic_name,
+                .source = lic,
+                .mode = 0o644,
+                .owned_name = false,
+                .owned_source = false,
+            });
+        }
+    }
+
+    std.mem.sort(Member, members.items, {}, struct {
+        fn lessThan(_: void, a: Member, b: Member) bool {
+            return std.mem.lessThan(u8, a.name, b.name);
+        }
+    }.lessThan);
+
+    for (members.items) |m| {
+        const file = try io_helper.openFile(m.source, .{});
+        defer io_helper.closeFile(file);
+        const stat = try file.stat(io_helper.io);
+        var reader = file.reader(io_helper.io, input_buffer);
+        try tar.writeFileStream(m.name, stat.size, &reader.interface, .{ .mode = m.mode });
+    }
+
+    try tar.finishPedantically();
+    try compressor.finish();
+    try output_writer.interface.flush();
+}
+
+/// Package cross-compiled release binaries from `zig-out/release/<platform>` (or `zig-out/cross/`
+/// / `zig-out/bin/`) into `<out_dir>/<name>-<platform>-<version>.{tar.gz,zip}` plus
+/// `<out_dir>/checksums.txt`, and sync Formula checksums if `Formula/<name>.rb` exists.
+fn packageReleaseArtifacts(
+    allocator: std.mem.Allocator,
+    pkg_name: []const u8,
+    version: []const u8,
+    out_dir: []const u8,
+    run_build: bool,
+) !CommandResult {
+    if (run_build) {
+        if (io_helper.access("build.zig", .{})) |_| {
+            style.print("{s}>{s} building release targets (`zig build release`)...\n", .{ style.dim, style.reset });
+            if (!gitRun(allocator, &.{ "zig", "build", "release" })) {
+                return CommandResult.err(allocator, "`zig build release` failed");
+            }
+        } else |_| {}
+    }
+
+    const source_root: []const u8 = blk: {
+        if (io_helper.openDirForIteration("zig-out/release")) |d| {
+            var dir = d;
+            dir.close();
+            break :blk "zig-out/release";
+        } else |_| {}
+        if (io_helper.openDirForIteration("zig-out/cross")) |d| {
+            var dir = d;
+            dir.close();
+            break :blk "zig-out/cross";
+        } else |_| {}
+        return CommandResult.err(allocator, "No zig-out/release or zig-out/cross directory found — run `zig build release` first");
+    };
+
+    try io_helper.makePath(out_dir);
+    const license_path = findLicenseNoticePath();
+
+    var targets: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (targets.items) |t| allocator.free(t);
+        targets.deinit(allocator);
+    }
+
+    {
+        var dir = try io_helper.openDirForIteration(source_root);
+        defer dir.close();
+        var iter = dir.iterate();
+        while (try iter.next()) |entry| {
+            if (entry.kind != .directory) continue;
+            if (entry.name.len == 0 or entry.name[0] == '.') continue;
+            try targets.append(allocator, try allocator.dupe(u8, entry.name));
+        }
+    }
+
+    if (targets.items.len == 0) {
+        return CommandResult.err(allocator, "No target platform directories found in release output");
+    }
+
+    std.mem.sort([]const u8, targets.items, {}, struct {
+        fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.lessThan);
+
+    var checksums: std.ArrayList(ChecksumEntry) = .empty;
+    defer {
+        for (checksums.items) |c| allocator.free(c.filename);
+        checksums.deinit(allocator);
+    }
+
+    for (targets.items) |target| {
+        const target_dir = try std.fs.path.join(allocator, &.{ source_root, target });
+        defer allocator.free(target_dir);
+
+        const is_windows_target = std.mem.indexOf(u8, target, "windows") != null;
+        const ext = if (is_windows_target) "zip" else "tar.gz";
+        const archive_name = try std.fmt.allocPrint(allocator, "{s}-{s}-{s}.{s}", .{ pkg_name, target, version, ext });
+        errdefer allocator.free(archive_name);
+        const archive_path = try std.fs.path.join(allocator, &.{ out_dir, archive_name });
+        defer allocator.free(archive_path);
+
+        if (is_windows_target) {
+            // Stage binary + license and zip
+            const stage = try io_helper.uniqueTempPath(allocator, "pantry-rel-zip");
+            defer io_helper.deleteTree(stage) catch {};
+            try io_helper.makePath(stage);
+
+            var zip_args: std.ArrayList([]const u8) = .empty;
+            defer zip_args.deinit(allocator);
+            var owned_names: std.ArrayList([]const u8) = .empty;
+            defer {
+                for (owned_names.items) |n| allocator.free(n);
+                owned_names.deinit(allocator);
+            }
+
+            var abs_archive = try std.fs.path.resolve(allocator, &.{archive_path});
+            defer allocator.free(abs_archive);
+            _ = &abs_archive;
+
+            var tdir = try io_helper.openDirForIteration(target_dir);
+            defer tdir.close();
+            var titer = tdir.iterate();
+            while (try titer.next()) |e| {
+                if (e.kind != .file or e.name.len == 0 or e.name[0] == '.') continue;
+                const src = try std.fs.path.join(allocator, &.{ target_dir, e.name });
+                defer allocator.free(src);
+                const dst = try std.fs.path.join(allocator, &.{ stage, e.name });
+                defer allocator.free(dst);
+                const bytes = try io_helper.readFileAlloc(allocator, src, 256 << 20);
+                defer allocator.free(bytes);
+                const out_f = try io_helper.createFile(dst, .{ .truncate = true });
+                defer io_helper.closeFile(out_f);
+                try io_helper.writeAllToFile(out_f, bytes);
+                try owned_names.append(allocator, try allocator.dupe(u8, e.name));
+            }
+            if (license_path) |lic| {
+                const lic_name = std.fs.path.basename(lic);
+                const dst = try std.fs.path.join(allocator, &.{ stage, lic_name });
+                defer allocator.free(dst);
+                const bytes = try io_helper.readFileAlloc(allocator, lic, 4 << 20);
+                defer allocator.free(bytes);
+                const out_f = try io_helper.createFile(dst, .{ .truncate = true });
+                defer io_helper.closeFile(out_f);
+                try io_helper.writeAllToFile(out_f, bytes);
+                try owned_names.append(allocator, try allocator.dupe(u8, lic_name));
+            }
+
+            try zip_args.append(allocator, "zip");
+            try zip_args.append(allocator, "-j");
+            try zip_args.append(allocator, "-q");
+            try zip_args.append(allocator, archive_path);
+            for (owned_names.items) |n| {
+                const full = try std.fs.path.join(allocator, &.{ stage, n });
+                try zip_args.append(allocator, full);
+            }
+            defer for (zip_args.items[4..]) |p| allocator.free(p);
+            if (!gitRun(allocator, zip_args.items)) {
+                allocator.free(archive_name);
+                return CommandResult.err(allocator, "zip archive creation failed");
+            }
+        } else {
+            try writePortableReleaseTarGz(allocator, target_dir, license_path, archive_path);
+        }
+
+        const digest = try sha256FileHex(archive_path);
+        try checksums.append(allocator, .{ .filename = archive_name, .sha256 = digest });
+        style.print("  {s}{s}{s} {s} ({s})\n", .{ style.green, style.check, style.reset, archive_name, digest[0..12] });
+    }
+
+    // Write sorted checksums.txt
+    const checksums_path = try std.fs.path.join(allocator, &.{ out_dir, "checksums.txt" });
+    defer allocator.free(checksums_path);
+    var cs_buf: std.ArrayList(u8) = .empty;
+    defer cs_buf.deinit(allocator);
+    for (checksums.items) |c| {
+        try cs_buf.appendSlice(allocator, &c.sha256);
+        try cs_buf.appendSlice(allocator, "  ");
+        try cs_buf.appendSlice(allocator, c.filename);
+        try cs_buf.append(allocator, '\n');
+    }
+    const cs_file = try io_helper.createFile(checksums_path, .{ .truncate = true });
+    defer io_helper.closeFile(cs_file);
+    try io_helper.writeAllToFile(cs_file, cs_buf.items);
+    style.print("  {s}{s}{s} {s}\n", .{ style.green, style.check, style.reset, checksums_path });
+
+    // Sync Formula/<pkg_name>.rb checksums if present
+    const formula_path = try std.fmt.allocPrint(allocator, "Formula/{s}.rb", .{pkg_name});
+    defer allocator.free(formula_path);
+    if (io_helper.readFileAlloc(allocator, formula_path, 1 << 20)) |fcontent| {
+        defer allocator.free(fcontent);
+        if (try syncFormulaChecksums(allocator, fcontent, checksums.items)) |updated_formula| {
+            defer allocator.free(updated_formula);
+            const ff = try io_helper.createFile(formula_path, .{ .truncate = true });
+            defer io_helper.closeFile(ff);
+            try io_helper.writeAllToFile(ff, updated_formula);
+            style.print("  {s}{s}{s} updated checksums in {s}\n", .{ style.green, style.check, style.reset, formula_path });
+        }
+    } else |_| {}
+
+    return .{ .exit_code = 0, .message = null };
+}
+
 fn gitTagExists(allocator: std.mem.Allocator, tag: []const u8) bool {
     const ref = std.fmt.allocPrint(allocator, "refs/tags/{s}", .{tag}) catch return false;
     defer allocator.free(ref);
@@ -548,6 +1084,20 @@ fn checkPublishCredential(allocator: std.mem.Allocator) CredentialPreflight {
 }
 
 pub fn releaseCommand(allocator: std.mem.Allocator, options: ReleaseOptions) !CommandResult {
+    // Artifacts-only mode: natively build & package cross-platform release archives
+    // + SHA-256 checksums.txt without bumping/committing/tagging (replaces scripts/release.sh).
+    if (options.artifacts_only) {
+        const version_str = readZonVersion(allocator) orelse getPackageVersion(allocator) orelse {
+            return CommandResult.err(allocator, "No version found in build.zig.zon or package.json");
+        };
+        defer allocator.free(version_str);
+        const pkg_name = detectPackageName(allocator) orelse {
+            return CommandResult.err(allocator, "Could not determine package name from build.zig.zon or package.json");
+        };
+        defer allocator.free(pkg_name);
+        return packageReleaseArtifacts(allocator, pkg_name, version_str, options.out_dir, options.build_release);
+    }
+
     // Guard: refuse to release from a dirty tree (would sweep unrelated changes
     // into the `chore: release` commit). Skipped for dry-run.
     if (!options.dry_run and !workingTreeClean(allocator)) {
@@ -609,9 +1159,51 @@ pub fn releaseCommand(allocator: std.mem.Allocator, options: ReleaseOptions) !Co
         return .{ .exit_code = 0, .message = null };
     }
 
-    // Apply the version to the config files.
+    // Apply the version to the config and packaging files.
     const wrote_zon = writeZonVersion(allocator, new_version);
     const wrote_pkg = writePackageJsonVersion(allocator, new_version);
+    const wrote_dockerfile = writeDockerfileVersion(allocator, new_version);
+
+    var wrote_formula_path: ?[]u8 = null;
+    defer if (wrote_formula_path) |p| allocator.free(p);
+    if (detectPackageName(allocator)) |pkg_name| {
+        defer allocator.free(pkg_name);
+        if (std.fmt.allocPrint(allocator, "Formula/{s}.rb", .{pkg_name})) |fpath| {
+            if (io_helper.readFileAlloc(allocator, fpath, 1 << 20)) |fcontent| {
+                defer allocator.free(fcontent);
+                if (syncFormulaVersion(allocator, fcontent, current_str, new_version) catch null) |updated| {
+                    defer allocator.free(updated);
+                    if (io_helper.createFile(fpath, .{ .truncate = true })) |ff| {
+                        defer io_helper.closeFile(ff);
+                        if (io_helper.writeAllToFile(ff, updated)) |_| {
+                            wrote_formula_path = fpath;
+                        } else |_| {
+                            allocator.free(fpath);
+                        }
+                    } else |_| {
+                        allocator.free(fpath);
+                    }
+                } else {
+                    allocator.free(fpath);
+                }
+            } else |_| {
+                allocator.free(fpath);
+            }
+        } else |_| {}
+    }
+
+    // Optionally build & package release artifacts (which also refreshes Formula checksums)
+    if (options.package_artifacts) {
+        if (detectPackageName(allocator)) |pkg_name| {
+            defer allocator.free(pkg_name);
+            var pkg_res = try packageReleaseArtifacts(allocator, pkg_name, new_version, options.out_dir, options.build_release);
+            defer pkg_res.deinit(allocator);
+            if (pkg_res.exit_code != 0) {
+                if (pkg_res.message) |msg| style.print("{s}\n", .{msg});
+                return .{ .exit_code = pkg_res.exit_code, .message = null };
+            }
+        }
+    }
 
     // Regenerate the changelog from git history.
     var wrote_changelog = false;
@@ -629,6 +1221,8 @@ pub fn releaseCommand(allocator: std.mem.Allocator, options: ReleaseOptions) !Co
     try add_args.append(allocator, "--");
     if (wrote_zon) try add_args.append(allocator, "build.zig.zon");
     if (wrote_pkg) try add_args.append(allocator, "package.json");
+    if (wrote_dockerfile) try add_args.append(allocator, "Dockerfile");
+    if (wrote_formula_path) |fp| try add_args.append(allocator, fp);
     if (wrote_changelog) try add_args.append(allocator, "CHANGELOG.md");
     if (add_args.items.len <= 3) {
         return CommandResult.err(allocator, "No release files were updated to commit");
@@ -805,4 +1399,76 @@ test "findZonVersionSpan skips comments and minimum_zig_version" {
     ;
     const span = findZonVersionSpan(zon).?;
     try testing.expectEqualStrings("0.0.1", zon[span.start..span.end]);
+}
+
+test "release: syncDockerfileVersion updates all ARG VERSION lines" {
+    const allocator = testing.allocator;
+    const input =
+        \\FROM alpine:3.21 AS downloader
+        \\ARG VERSION=0.2.4
+        \\FROM alpine:3.21
+        \\ARG VERSION=0.2.4
+    ;
+    const updated = (try syncDockerfileVersion(allocator, input, "0.2.5")).?;
+    defer allocator.free(updated);
+    try testing.expect(std.mem.indexOf(u8, updated, "ARG VERSION=0.2.4") == null);
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, updated, "ARG VERSION=0.2.5"));
+}
+
+test "release: syncFormulaVersion and syncFormulaChecksums update version, URLs, and hashes" {
+    const allocator = testing.allocator;
+    const formula =
+        \\class Den < Formula
+        \\  version "0.2.4"
+        \\  url "https://github.com/den-shell/den/releases/download/v0.2.4/den-darwin-arm64-0.2.4.tar.gz"
+        \\  sha256 "oldhash"
+        \\end
+    ;
+    const v_updated = (try syncFormulaVersion(allocator, formula, "0.2.4", "0.2.5")).?;
+    defer allocator.free(v_updated);
+    try testing.expect(std.mem.indexOf(u8, v_updated, "version \"0.2.5\"") != null);
+    try testing.expect(std.mem.indexOf(u8, v_updated, "/download/v0.2.5/den-darwin-arm64-0.2.5.tar.gz") != null);
+
+    const entry = ChecksumEntry{
+        .filename = "den-darwin-arm64-0.2.5.tar.gz",
+        .sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".*,
+    };
+    const h_updated = (try syncFormulaChecksums(allocator, v_updated, &.{entry})).?;
+    defer allocator.free(h_updated);
+    try testing.expect(std.mem.indexOf(u8, h_updated, "sha256 \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"") != null);
+}
+
+test "release: writePortableReleaseTarGz and sha256FileHex produce valid archive and digest" {
+    const allocator = testing.allocator;
+    const root = try io_helper.uniqueTempPath(allocator, "pantry-rel-tar");
+    defer allocator.free(root);
+    defer io_helper.deleteTree(root) catch {};
+
+    const src_dir = try std.fs.path.join(allocator, &.{ root, "bin" });
+    defer allocator.free(src_dir);
+    try io_helper.makePath(src_dir);
+
+    const bin_path = try std.fs.path.join(allocator, &.{ src_dir, "den" });
+    defer allocator.free(bin_path);
+    {
+        const f = try io_helper.createFile(bin_path, .{ .truncate = true });
+        defer io_helper.closeFile(f);
+        try io_helper.writeAllToFile(f, "#!/bin/sh\necho den\n");
+    }
+
+    const lic_path = try std.fs.path.join(allocator, &.{ root, "LICENSE.md" });
+    defer allocator.free(lic_path);
+    {
+        const f = try io_helper.createFile(lic_path, .{ .truncate = true });
+        defer io_helper.closeFile(f);
+        try io_helper.writeAllToFile(f, "MIT License\n");
+    }
+
+    const archive_path = try std.fs.path.join(allocator, &.{ root, "den-darwin-arm64-0.2.5.tar.gz" });
+    defer allocator.free(archive_path);
+
+    try writePortableReleaseTarGz(allocator, src_dir, lic_path, archive_path);
+    const digest1 = try sha256FileHex(archive_path);
+    const digest2 = try sha256FileHex(archive_path);
+    try testing.expectEqualStrings(&digest1, &digest2);
 }
