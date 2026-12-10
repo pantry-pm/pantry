@@ -1,5 +1,15 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, test } from 'bun:test'
-import { preferArchivedReleaseAssets, rawAssetNamesForArchives, resolveReleaseFilePatterns } from './release-assets'
+import {
+  findLicenseFile,
+  preferArchivedReleaseAssets,
+  rawAssetNamesForArchives,
+  releaseArchiveFormat,
+  releaseArchiveName,
+  resolveReleaseFilePatterns,
+} from './release-assets'
 
 describe('resolveReleaseFilePatterns', () => {
   test('auto-packages when the input is empty or auto', () => {
@@ -68,5 +78,34 @@ describe('rawAssetNamesForArchives', () => {
       'buddy-windows-x64',
       'buddy-windows-x64.exe',
     ])
+  })
+})
+
+describe('releaseArchiveFormat and releaseArchiveName', () => {
+  test('uses tar.gz for Unix targets and zip for Windows targets', () => {
+    expect(releaseArchiveFormat('darwin-arm64')).toBe('tar.gz')
+    expect(releaseArchiveFormat('linux-x64')).toBe('tar.gz')
+    expect(releaseArchiveFormat('freebsd-arm64')).toBe('tar.gz')
+    expect(releaseArchiveFormat('windows-x64')).toBe('zip')
+    expect(releaseArchiveFormat('windows-arm64')).toBe('zip')
+  })
+
+  test('formats versioned and unversioned release archive filenames', () => {
+    expect(releaseArchiveName('den', 'darwin-arm64', 'v0.2.4')).toBe('den-darwin-arm64-0.2.4.tar.gz')
+    expect(releaseArchiveName('den', 'windows-x64', '0.2.4')).toBe('den-windows-x64-0.2.4.zip')
+    expect(releaseArchiveName('den', 'linux-x64')).toBe('den-linux-x64.tar.gz')
+  })
+
+  test('finds LICENSE.md / LICENSE at project root', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-license-test-'))
+    try {
+      expect(findLicenseFile(dir)).toBeNull()
+      const lic = path.join(dir, 'LICENSE.md')
+      fs.writeFileSync(lic, 'MIT')
+      expect(findLicenseFile(dir)).toBe(lic)
+    }
+    finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

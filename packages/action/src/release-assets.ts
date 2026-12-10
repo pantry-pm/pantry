@@ -1,6 +1,30 @@
+import fs from 'node:fs'
 import path from 'node:path'
 
 const archiveExtensions = ['.tar.gz', '.zip', '.tgz'] as const
+const licenseCandidates = ['LICENSE.md', 'LICENSE', 'LICENSE.txt'] as const
+
+/** Choose `.zip` for Windows targets and `.tar.gz` for Unix targets. */
+export function releaseArchiveFormat(target: string): 'zip' | 'tar.gz' {
+  return target.toLowerCase().includes('windows') ? 'zip' : 'tar.gz'
+}
+
+/** Build the canonical archive filename: `<name>-<target>[-<version>].<ext>`. */
+export function releaseArchiveName(baseName: string, target: string, version?: string): string {
+  const cleanVersion = version ? version.replace(/^v/, '').trim() : ''
+  const ext = releaseArchiveFormat(target)
+  return cleanVersion ? `${baseName}-${target}-${cleanVersion}.${ext}` : `${baseName}-${target}.${ext}`
+}
+
+/** Return the path to the repo's license notice file if one exists at `cwd`. */
+export function findLicenseFile(cwd: string): string | null {
+  for (const name of licenseCandidates) {
+    const candidate = path.join(cwd, name)
+    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile())
+      return candidate
+  }
+  return null
+}
 
 /**
  * Resolve the release-files input. `null` means auto-package build output,

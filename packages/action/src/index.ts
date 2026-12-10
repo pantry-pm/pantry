@@ -1,7 +1,14 @@
 import type { ActionInputs, Platform } from './types'
 import { boolInput } from './bool-input'
 import { resolveReleaseSourceRevision } from './release-source-revision'
-import { preferArchivedReleaseAssets, rawAssetNamesForArchives, resolveReleaseFilePatterns } from './release-assets'
+import {
+  findLicenseFile,
+  preferArchivedReleaseAssets,
+  rawAssetNamesForArchives,
+  releaseArchiveFormat,
+  releaseArchiveName,
+  resolveReleaseFilePatterns,
+} from './release-assets'
 import { normalizeReleaseMakeLatest, resolveSemanticMakeLatest } from './release-latest'
 import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
@@ -1460,7 +1467,44 @@ function extractChangelogForVersion(changelogPath: string, tag: string): string 
  *
  * Returns glob patterns for the packaged files.
  */
-async function packageBuildArtifacts(cwd: string): Promise<string[]> {
+async function createReleaseArchive(
+  sourceDir: string,
+  entries: string[],
+  archivePath: string,
+  format: 'zip' | 'tar.gz',
+  licensePath: string | null,
+): Promise<void> {
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-pkg-'))
+  try {
+    const stagedNames: string[] = []
+    for (const entry of entries) {
+      fs.cpSync(path.join(sourceDir, entry), path.join(stageDir, entry), { recursive: true })
+      stagedNames.push(entry)
+    }
+    if (licensePath) {
+      const licenseName = path.basename(licensePath)
+      if (!stagedNames.includes(licenseName)) {
+        fs.copyFileSync(licensePath, path.join(stageDir, licenseName))
+        stagedNames.push(licenseName)
+      }
+    }
+
+    if (format === 'zip') {
+      await exec.exec('zip', ['-r', archivePath, ...stagedNames], { cwd: stageDir })
+    }
+    else {
+      await exec.exec('tar', ['-czf', archivePath, ...stagedNames], {
+        cwd: stageDir,
+        env: { ...process.env, COPYFILE_DISABLE: '1' },
+      })
+    }
+  }
+  finally {
+    fs.rmSync(stageDir, { recursive: true, force: true })
+  }
+}
+
+async function packageBuildArtifacts(cwd: string, version?: string): Promise<string[]> {
   const distDir = path.join(cwd, 'dist')
   fs.mkdirSync(distDir, { recursive: true })
 
@@ -1471,46 +1515,47 @@ async function packageBuildArtifacts(cwd: string): Promise<string[]> {
   const zigOut = path.join(zigDir, 'zig-out')
 
   const packaged: string[] = []
-  // Detect the name from the zig project dir (where build.zig.zon is), NOT the repo
-  // root — a monorepo zig project (zon under packages/zig/) reads "unknown" at the
-  // root, mis-naming assets unknown-*.zip.
   const { name } = detectPackageInfo(zigDir)
-  const baseName = name.replace(/\.org$|\.com$|\.dev$|\.io$/, '').replace(/[^a-z0-9]/g, '')
+  const baseName = name.replace(/\.org$|\.com$|\.dev$|\.io$/, '').replace(/[^a-z0-9-]/g, '')
+  const licensePath = findLicenseFile(cwd) ?? findLicenseFile(zigDir)
 
-  // Package native binary
-  const nativeBin = path.join(zigOut, 'bin')
-  if (fs.existsSync(nativeBin)) {
-    const platform = detectPlatform()
-    const archStr = platform.arch === 'arm64' ? 'arm64' : 'x64'
-    const zipName = `${baseName}-${platform.os}-${archStr}.zip`
-    const zipPath = path.join(distDir, zipName)
+  // Package cross-compiled release layouts first (`zig-out/release/<target>` or `zig-out/cross/<target>`)
+  const multiTargetDirs = [path.join(zigOut, 'release'), path.join(zigOut, 'cross')]
+  let packagedMultiTarget = false
+  for (const multiDir of multiTargetDirs) {
+    if (!fs.existsSync(multiDir)) continue
+    for (const target of fs.readdirSync(multiDir).sort()) {
+      const targetDir = path.join(multiDir, target)
+      if (!fs.statSync(targetDir).isDirectory()) continue
 
-    const entries = fs.readdirSync(nativeBin).filter(f => !f.startsWith('.'))
-    if (entries.length > 0) {
-      await exec.exec('zip', ['-j', zipPath, ...entries.map(e => path.join(nativeBin, e))])
-      packaged.push(zipPath)
-      core.info(`Packaged: ${zipName}`)
+      const entries = fs.readdirSync(targetDir).filter(f => !f.startsWith('.'))
+      if (entries.length === 0) continue
+
+      const archiveName = releaseArchiveName(baseName, target, version)
+      const archivePath = path.join(distDir, archiveName)
+      const format = releaseArchiveFormat(target)
+      await createReleaseArchive(targetDir, entries, archivePath, format, licensePath)
+      packaged.push(archivePath)
+      packagedMultiTarget = true
+      core.info(`Packaged: ${archiveName}`)
     }
   }
 
-  // Package cross-compiled binaries
-  const crossDir = path.join(zigOut, 'cross')
-  if (fs.existsSync(crossDir)) {
-    for (const target of fs.readdirSync(crossDir)) {
-      const targetDir = path.join(crossDir, target)
-      if (!fs.statSync(targetDir).isDirectory()) continue
+  // Fall back to packaging the native binary in `zig-out/bin/` when no multi-target layout exists
+  const nativeBin = path.join(zigOut, 'bin')
+  if (!packagedMultiTarget && fs.existsSync(nativeBin)) {
+    const platform = detectPlatform()
+    const archStr = platform.arch === 'arm64' ? 'arm64' : 'x64'
+    const target = `${platform.os}-${archStr}`
+    const archiveName = releaseArchiveName(baseName, target, version)
+    const archivePath = path.join(distDir, archiveName)
+    const format = releaseArchiveFormat(target)
 
-      const zipName = `${baseName}-${target}.zip`
-      const zipPath = path.join(distDir, zipName)
-
-      const entries = fs.readdirSync(targetDir).filter(f => !f.startsWith('.'))
-      if (entries.length > 0) {
-        // Recurse so a library layout (lib/, include/) is preserved rather than
-        // flattened away; a flat single-binary target still zips cleanly.
-        await exec.exec('zip', ['-r', zipPath, ...entries], { cwd: targetDir })
-        packaged.push(zipPath)
-        core.info(`Packaged: ${zipName}`)
-      }
+    const entries = fs.readdirSync(nativeBin).filter(f => !f.startsWith('.'))
+    if (entries.length > 0) {
+      await createReleaseArchive(nativeBin, entries, archivePath, format, licensePath)
+      packaged.push(archivePath)
+      core.info(`Packaged: ${archiveName}`)
     }
   }
 
@@ -1917,8 +1962,9 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   if (requestedFilePatterns === null) {
     // Auto-package build artifacts
     core.info('Auto-packaging build artifacts...')
-    const packaged = await packageBuildArtifacts(process.cwd())
-    filePatterns = packaged.length > 0 ? ['dist/*.zip'] : []
+    const releaseVersion = tag.replace(/^v/, '')
+    const packaged = await packageBuildArtifacts(process.cwd(), releaseVersion)
+    filePatterns = packaged.length > 0 ? ['dist/*.tar.gz', 'dist/*.zip'] : []
   }
   else {
     filePatterns = requestedFilePatterns
