@@ -11,9 +11,11 @@ export interface PantryAppItem {
   bundleName: string
   desc: string
   category: string
+  publisher: string
   symbol: string
   accent: string
   featured: boolean
+  staffPick: boolean
   installed: boolean
   installedVersion: string
   installedPath: string

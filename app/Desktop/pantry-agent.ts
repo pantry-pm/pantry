@@ -13,9 +13,11 @@ export interface PantryAppItem {
   bundleName: string
   desc: string
   category: string
+  publisher: string
   symbol: string
   accent: string
   featured: boolean
+  staffPick: boolean
   installed: boolean
   installedVersion: string
   installedPath: string
@@ -79,6 +81,38 @@ const HQ_SUITE_META: Record<string, { bundleName: string, symbol: string, accent
   'statushq.org': { bundleName: 'StatusHQ', symbol: 'waveform.path.ecg', accent: '#059669', homepage: 'https://statushq.org', order: 5 },
   'hq.support': { bundleName: 'HQ.support', symbol: 'bubble.left.and.bubble.right.fill', accent: '#0d9488', homepage: 'https://hq.support', order: 6 },
   'pantry.dev': { bundleName: 'Pantry', symbol: 'shippingbox.fill', accent: '#0284c7', homepage: 'https://pantry.dev', order: 0 },
+}
+
+const STAFF_PICK_DOMAINS = new Set([
+  'ghostty.org',
+  'zed.dev',
+  'cursor.com',
+  'orbstack.dev',
+  'raycast.com',
+  'linear.app',
+])
+
+const CATALOG_SYMBOLS: Record<string, string> = {
+  'ghostty.org': 'terminal.fill',
+  'zed.dev': 'chevron.left.forwardslash.chevron.right',
+  'cursor.com': 'sparkles',
+  'code.visualstudio.com': 'chevron.left.forwardslash.chevron.right',
+  'orbstack.dev': 'shippingbox.fill',
+  'docker.com/desktop': 'shippingbox.fill',
+  'raycast.com': 'command',
+  'linear.app': 'checklist',
+  'tableplus.com': 'cylinder.split.1x2.fill',
+  'figma.com': 'paintbrush.pointed.fill',
+  'obsidian.md': 'book.closed.fill',
+  'ollama.com': 'brain.head.profile',
+  'claude.ai': 'sparkles',
+  '1password.com': 'key.fill',
+  'slack.com': 'bubble.left.and.bubble.right.fill',
+  'discord.com': 'headphones',
+  'arc.net': 'safari.fill',
+  'firefox.org': 'flame.fill',
+  'brave.com': 'shield.fill',
+  'github.com/stacksjs/launchpad': 'bolt.fill',
 }
 
 const CATEGORY_SYMBOLS: Record<string, string> = {
@@ -581,6 +615,7 @@ export function createPantryDesktopAgent(): AgentHandler {
       const verEntry = latestVer ? meta?.versions?.[latestVer] : undefined
       const platEntry = verEntry?.platforms?.[platform] || verEntry?.platforms?.['darwin-arm64'] || verEntry?.platforms?.['darwin-x64']
       const updateAvailable = Boolean(installed && latestVer && installed.version && compareSemver(latestVer, installed.version) > 0)
+      const publisher = hq ? 'Stacks HQ' : entry.domain.split('/')[0]
 
       return {
         domain: entry.domain,
@@ -588,9 +623,11 @@ export function createPantryDesktopAgent(): AgentHandler {
         bundleName,
         desc: entry.desc,
         category: entry.category,
-        symbol: hq?.symbol || CATEGORY_SYMBOLS[entry.category] || 'app.fill',
+        publisher,
+        symbol: hq?.symbol || CATALOG_SYMBOLS[entry.domain] || CATEGORY_SYMBOLS[entry.category] || 'app.fill',
         accent: hq?.accent || '#0284c7',
         featured: Boolean(hq),
+        staffPick: STAFF_PICK_DOMAINS.has(entry.domain),
         installed: Boolean(installed),
         installedVersion: installed?.version || '',
         installedPath: installed?.path || '',
