@@ -116,9 +116,13 @@ export async function discoverRecipes(): Promise<Array<{ recipe: Recipe, kind: '
   }
   walk(join(RECIPES_DIR, 'apps'), 'app')
   walk(join(RECIPES_DIR, 'fonts'), 'font')
+  const thirdPartyCatalogApps = desktopCatalog.apps.filter(app => app.category !== 'HQ Suite')
   for (const app of desktopCatalog.apps) {
     const file = findRecipeFile(app.domain)
-    if (!file) throw new Error(`Catalog app ${app.domain} has no recipe`)
+    if (!file) {
+      if (app.category === 'HQ Suite') continue
+      throw new Error(`Catalog app ${app.domain} has no recipe`)
+    }
     files.set(file, 'app')
   }
   const seen = new Set<string>()
@@ -130,7 +134,7 @@ export async function discoverRecipes(): Promise<Array<{ recipe: Recipe, kind: '
     seen.add(recipe.domain)
     recipes.push({ recipe, kind })
   }
-  for (const app of desktopCatalog.apps) {
+  for (const app of thirdPartyCatalogApps) {
     if (!seen.has(app.domain)) throw new Error(`Catalog domain ${app.domain} resolved to a different recipe`)
   }
   return recipes
