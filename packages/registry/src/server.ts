@@ -2408,9 +2408,9 @@ export function createHandler(
             email = params.get('email') || ''
             source = params.get('source') || 'site'
             honeypot = params.get('company') || ''
-            const next = params.get('next') || '/'
-            if (next.startsWith('/') && !next.startsWith('//'))
-              redirectTo = next
+            const returnTo = params.get('returnTo') || '/'
+            if (returnTo.startsWith('/') && !returnTo.startsWith('//'))
+              redirectTo = returnTo
           }
         }
         catch (err) {

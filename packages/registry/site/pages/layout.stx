@@ -637,7 +637,7 @@
         <div class="w-full sm:w-auto min-w-0" style="flex: 1 1 20rem; max-width: 28rem;">
           <form action="/api/newsletter/subscribe" method="post" class="newsletter-form" data-newsletter-form>
             <input type="hidden" name="source" value="footer" />
-            <input type="hidden" name="next" value="/" />
+            <input type="hidden" name="returnTo" value="/" />
             <label class="hp-field" aria-hidden="true">Company <input type="text" name="company" tabindex="-1" autocomplete="off" /></label>
             <input
               type="email"
@@ -855,9 +855,9 @@
       document.querySelectorAll('form[data-newsletter-form]').forEach(function(form) {
         if (form.dataset.bound === 'true') return
         form.dataset.bound = 'true'
-        var nextInput = form.querySelector('input[name="next"]')
+        var returnToInput = form.querySelector('input[name="returnTo"]')
         var sourceInput = form.querySelector('input[name="source"]')
-        if (nextInput) nextInput.value = window.location.pathname || '/'
+        if (returnToInput) returnToInput.value = window.location.pathname || '/'
         if (sourceInput) sourceInput.value = window.location.pathname || 'site'
         var status = form.parentElement && form.parentElement.querySelector('[data-newsletter-status]')
         var params = new URLSearchParams(window.location.search)
