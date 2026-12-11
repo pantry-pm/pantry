@@ -288,7 +288,7 @@ function escapeHtml(s: string): string {
  * Publish-time name validation. Enforces npm's 214-char cap, the same charset
  * our S3 keys assume, and blocks reserved names that could confuse clients.
  */
-const RESERVED_PACKAGE_NAMES = new Set(['__proto__', 'constructor', 'prototype', 'node_modules', 'favicon.ico'])
+const RESERVED_PACKAGE_NAMES = new Set(['__proto__', 'constructor', 'prototype', 'node_modules', 'favicon.ico', 'favicon.svg', 'og-image.png', 'apple-touch-icon.png'])
 function validatePublishName(name: unknown): string | null {
   if (!name || typeof name !== 'string' || !name.trim()) return 'Package name is required'
   if (name.length > 214) return 'Package name exceeds 214 characters'
@@ -2296,6 +2296,37 @@ export function createHandler(
       // Stats page
       if (path === '/stats') {
         return cachedPublicResponse('stats', () => handleSiteStats(analyticsStorage, registry))
+      }
+
+      // Brand images & favicons — serve static image assets from public/images
+      if (path === '/favicon.svg' || path === '/apple-touch-icon.png' || path === '/og-image.png' || path.startsWith('/images/')) {
+        const imagesDir = resolve(__dirname, '../../../public/images')
+        const relPath = path.startsWith('/images/') ? path.slice('/images/'.length) : path.slice(1)
+        const imagePath = resolve(imagesDir, relPath)
+        // Prevent path traversal — resolved path must stay within public/images dir
+        if (!relative(imagesDir, imagePath).startsWith('..')) {
+          const imageFile = Bun.file(imagePath)
+          if (await imageFile.exists()) {
+            const ext = imagePath.split('.').pop()?.toLowerCase()
+            const mimeType = ext === 'svg'
+              ? 'image/svg+xml'
+              : ext === 'png'
+                ? 'image/png'
+                : ext === 'jpg' || ext === 'jpeg'
+                  ? 'image/jpeg'
+                  : ext === 'webp'
+                    ? 'image/webp'
+                    : ext === 'ico'
+                      ? 'image/x-icon'
+                      : 'application/octet-stream'
+            return new Response(imageFile, {
+              headers: {
+                'Content-Type': mimeType,
+                'Cache-Control': 'public, max-age=86400',
+              },
+            })
+          }
+        }
       }
 
       // Fonts — serve self-hosted font files
