@@ -1,0 +1,78 @@
+<!-- Features Hub -->
+<section class="hero-surface px-6 pt-16 pb-16 text-center border-b border-[var(--border)]">
+  <div class="w-full max-w-4xl mx-auto animate-fade-in">
+    <div class="mb-5">
+      <span class="brand-pill">
+        <span style="width: 6px; height: 6px; border-radius: 999px; background: var(--accent); display: inline-block; flex-shrink: 0;"></span>
+        {{ featureCount }} Core Capabilities &middot; CLI &amp; Universal Registry
+      </span>
+    </div>
+    <h1 class="font-bold tracking-tight leading-tight mb-4" style="font-size: clamp(2.125rem, 6vw, 3.5rem);">
+      Everything in <span style="color: var(--accent);">pantry</span>
+    </h1>
+    <p class="max-w-2xl mx-auto mb-8 leading-relaxed" style="font-size: clamp(1rem, 2.2vw, 1.1875rem); color: var(--fg-muted);">
+      A native Zig package manager paired with a highly optimized universal registry &mdash; engineered end-to-end for fast installs, instant bulk publishing, local services, and supply-chain security.
+    </p>
+    <div class="flex flex-wrap items-center justify-center gap-2.5">
+      @foreach (sections as section)
+      <a href="#cat-{{ section.id }}" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-colors text-xs font-mono" style="color: var(--fg-muted);">
+        <span>{{ section.label }}</span>
+        <span style="color: var(--accent);">{{ section.features.length }}</span>
+      </a>
+      @endforeach
+    </div>
+  </div>
+</section>
+
+<!-- Categorized feature grids -->
+@foreach (sections as section)
+<section id="cat-{{ section.id }}" class="px-6 py-14" style="scroll-margin-top: 4.5rem;">
+  <div class="max-w-6xl mx-auto">
+    <div class="mb-8">
+      <p class="text-xs uppercase tracking-widest font-medium font-mono mb-1.5" style="color: var(--accent);">{{ section.label }}</p>
+      <p class="max-w-2xl" style="font-size: 0.9375rem; color: var(--fg-muted);">{{ section.description }}</p>
+    </div>
+
+    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));">
+      @foreach (section.features as feat)
+      <a href="/features/{{ feat.slug }}" class="card-hover flex flex-col bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6 hover:bg-[var(--bg-muted)]">
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <div class="feature-icon">
+            {!! feat.iconSvg !!}
+          </div>
+          <span class="font-mono text-xs" style="color: var(--fg-subtle);">{{ feat.eyebrow }}</span>
+        </div>
+        <h2 class="font-semibold mb-2" style="font-size: 1.0625rem;">{{ feat.name }}</h2>
+        <p class="mb-5 leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">{{ feat.summary }}</p>
+        <div class="mt-auto pt-4 border-t border-[var(--border)] flex items-center justify-between gap-3">
+          <code class="text-xs truncate" style="color: var(--fg-subtle);">$ {{ feat.heroCommand }}</code>
+          <span class="font-mono text-xs shrink-0" style="color: var(--accent);">Explore &rarr;</span>
+        </div>
+      </a>
+      @endforeach
+    </div>
+  </div>
+</section>
+@endforeach
+
+<!-- Bottom install CTA -->
+<section class="px-6 pb-16">
+  <div class="max-w-6xl mx-auto">
+    <div class="rounded-xl border p-8 sm:p-10 text-center" style="background: linear-gradient(180deg, color-mix(in oklch, var(--accent), transparent 92%), var(--bg-subtle)); border-color: color-mix(in oklch, var(--accent), transparent 72%);">
+      <h2 class="text-2xl font-semibold tracking-tight mb-2">Start using Pantry in seconds</h2>
+      <p class="max-w-xl mx-auto mb-6" style="font-size: 0.9375rem; color: var(--fg-muted);">
+        One static binary, zero runtime dependencies, and a free account for publishing.
+      </p>
+      <div class="flex flex-wrap items-center justify-center gap-3">
+        <div class="inline-flex items-center gap-2 max-w-full bg-[var(--bg)] pl-3.5 pr-2 py-2 rounded-lg border border-[var(--border)]">
+          <span class="font-mono text-xs select-none" style="color: var(--accent);">$</span>
+          <code class="overflow-x-auto whitespace-nowrap" style="font-size: 0.8125rem; color: var(--fg);">curl -fsSL https://pantry.dev | sh</code>
+          <button class="copy-btn shrink-0" data-copy="curl -fsSL https://pantry.dev | sh">copy</button>
+        </div>
+        <a href="/pricing" class="rounded-lg px-5 py-2.5 font-medium text-sm transition-colors" style="background: var(--accent); color: var(--bg);">
+          See plans
+        </a>
+      </div>
+    </div>
+  </div>
+</section>
