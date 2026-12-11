@@ -1,0 +1,19 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="fbg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#181E28"/>
+      <stop offset="100%" stop-color="#0D1016"/>
+    </linearGradient>
+    <linearGradient id="fmark" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#fbg)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="13.5" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1.5"/>
+  <g transform="translate(10, 10) scale(1.375)">
+  <rect x="4.4" y="4" width="6.2" height="24" rx="2.4" fill="url(#fmark)"/>
+  <path d="M13.1 5.6C13.1 4.71634 13.8163 4 14.7 4H19.7C24.063 4 27.6 7.53695 27.6 11.9C27.6 16.263 24.063 19.8 19.7 19.8H14.7C13.8163 19.8 13.1 19.0837 13.1 18.2V16.1C13.1 15.2163 13.8163 14.5 14.7 14.5H19.3C20.7359 14.5 21.9 13.3359 21.9 11.9C21.9 10.4641 20.7359 9.3 19.3 9.3H14.7C13.8163 9.3 13.1 8.58366 13.1 7.7V5.6Z" fill="url(#fmark)"/>
+  <rect x="13.1" y="22.4" width="12.2" height="5.6" rx="2.2" fill="#58B9F5" fill-opacity="0.48"/>
+  </g>
+</svg>
