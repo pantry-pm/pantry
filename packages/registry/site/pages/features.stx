@@ -33,7 +33,7 @@
       <p class="max-w-2xl" style="font-size: 0.9375rem; color: var(--fg-muted);">{{ section.description }}</p>
     </div>
 
-    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));">
+    <div class="grid gap-5" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));">
       @foreach (section.features as feat)
       <a href="/features/{{ feat.slug }}" class="card-hover flex flex-col bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6 hover:bg-[var(--bg-muted)]">
         <div class="flex items-center justify-between gap-3 mb-4">

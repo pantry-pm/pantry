@@ -239,7 +239,7 @@
               <h3 class="font-semibold" style="font-size: 1rem;">Highly Optimized Universal Registry</h3>
             </div>
           </div>
-          <a href="/stats" class="font-mono text-xs hvr-accent shrink-0" style="color: var(--fg-subtle);">Stats &rarr;</a>
+          <a href="/features/registry" class="font-mono text-xs hvr-accent shrink-0" style="color: var(--accent);">Explore &rarr;</a>
         </div>
         <p class="mb-4 leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">
           Engineered from scratch for sub-second metadata, global edge CDN delivery, and instant read-after-write publishing across every ecosystem &mdash; compatible with Bun, npm, Composer, and Zig out of the box.
@@ -262,7 +262,7 @@
               <h3 class="font-semibold" style="font-size: 1rem;">Native Zig Package Manager</h3>
             </div>
           </div>
-          <a href="/docs" class="font-mono text-xs hvr-accent shrink-0" style="color: var(--fg-subtle);">Docs &rarr;</a>
+          <a href="/features/package-management" class="font-mono text-xs hvr-accent shrink-0" style="color: var(--accent);">Explore &rarr;</a>
         </div>
         <p class="mb-4 leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">
           One static binary with zero runtime dependencies that replaces Homebrew, nvm, and fragmented language tooling with deterministic, project-isolated environments.
@@ -277,34 +277,37 @@
 
     <!-- 4 quick highlights -->
     <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));">
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5">
+      <a href="/features/package-management" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         </div>
         <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Pre-Built &amp; Edge Cached</h3>
         <p style="font-size: 0.8125rem; color: var(--fg-muted);">System binaries are pre-compiled in CI and served globally from CDN. No Xcode CLT, no local compiling.</p>
-      </div>
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5">
+      </a>
+      <a href="/features/environments" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
         </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Cross-Platform</h3>
-        <p style="font-size: 0.8125rem; color: var(--fg-muted);">macOS, Linux, and Windows &mdash; both ARM64 and x86_64. Same manifest, same lockfile, same commands everywhere.</p>
-      </div>
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5">
+        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Project Environments</h3>
+        <p style="font-size: 0.8125rem; color: var(--fg-muted);">Automatic per-project PATH isolation across macOS, Linux, and Windows (ARM64 &amp; x86_64) with shims.</p>
+      </a>
+      <a href="/features/services" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
         </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">5 Ecosystems, 1 Registry</h3>
-        <p style="font-size: 0.8125rem; color: var(--fg-muted);">System binaries, 3M+ npm packages, PHP/Packagist, Zig packages, and desktop apps unified under one API.</p>
-      </div>
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5">
+        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">68+ Local Services</h3>
+        <p style="font-size: 0.8125rem; color: var(--fg-muted);">Run PostgreSQL, Redis, Valkey, Kafka, and Vault natively via launchd / systemd &mdash; zero Docker overhead.</p>
+      </a>
+      <a href="/features/publishing" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
         </div>
         <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Commit &amp; OIDC Publishing</h3>
         <p style="font-size: 0.8125rem; color: var(--fg-muted);">Publish preview builds straight from any git commit or ship verified releases with zero long-lived secrets.</p>
-      </div>
+      </a>
+    </div>
+    <div class="text-center mt-6">
+      <a href="/features" class="font-mono text-xs hvr-accent transition-colors" style="color: var(--accent);">Explore all 12 features &rarr;</a>
     </div>
   </div>
 </section>
@@ -364,7 +367,7 @@
       <a href="/pricing" class="hvr-accent transition-colors font-mono" style="font-size: 0.8125rem; color: var(--accent);">See plans &rarr;</a>
     </div>
     <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));">
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col">
+      <a href="/features/build-insurance" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </div>
@@ -374,8 +377,8 @@
           unpublished or retagged upstream, your build still resolves.
         </p>
         <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry insure</code>
-      </div>
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col">
+      </a>
+      <a href="/features/alerts-and-sboms" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
         </div>
@@ -385,8 +388,8 @@
           not just when you remember to run an audit.
         </p>
         <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry alerts</code>
-      </div>
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col">
+      </a>
+      <a href="/features/alerts-and-sboms" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
         </div>
@@ -396,8 +399,8 @@
           stored &mdash; not claims copied from a manifest.
         </p>
         <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry sbom</code>
-      </div>
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col">
+      </a>
+      <a href="/features/paid-packages" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
         <div class="feature-icon mb-4">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
         </div>
@@ -408,7 +411,7 @@
           every machine they sign in on.
         </p>
         <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry price set my-pkg 9.00</code>
-      </div>
+      </a>
     </div>
   </div>
 </section>
