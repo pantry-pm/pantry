@@ -4,8 +4,8 @@ layout: home
 
 hero:
   name: "pantry"
-  text: "Universal Package Management"
-  tagline: "One fast, modern package manager for system binaries, npm, PHP, Zig, and desktop apps — zero dependencies, built in Zig."
+  text: "Universal Package Manager & Registry"
+  tagline: "A native Zig package manager paired with a highly optimized CDN registry for system binaries, npm, PHP, Zig, and desktop apps."
   image: /images/logo.svg
   actions:
     - theme: brand
@@ -28,9 +28,9 @@ features:
   - title: "Executable Shims"
     icon: "🔄"
     details: "Create lightweight executable scripts that automatically run the correct versions of your tools with full environment context."
-  - title: "Universal Registry"
+  - title: "Optimized Universal Registry"
     icon: "🛠️"
-    details: "Pre-built system binaries, 3M+ npm packages, PHP/Packagist libraries, Zig modules, and 50+ desktop apps served from a fast CDN."
+    details: "Edge-cached CDN registry with instant read-after-write bulk publishing, malware scanning, build insurance, and support for system binaries, npm, PHP, Zig, and desktop apps."
   - title: "Runtime Installation"
     icon: "🚀"
     details: "Direct installation of development runtimes like Bun and Node.js from official sources with automatic platform detection."

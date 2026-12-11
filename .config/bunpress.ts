@@ -23,11 +23,11 @@ const config = {
   ],
 
   markdown: {
-    title: 'pantry - Universal Package Manager',
+    title: 'pantry - Universal Package Manager & Registry',
     meta: {
-      description: 'A fast, modern, universal package manager built in Zig for system binaries, npm, PHP, Zig, and desktop apps.',
+      description: 'A native Zig package manager paired with a highly optimized universal registry for system binaries, npm, PHP, Zig, and desktop apps.',
       author: 'Stacks.js',
-      keywords: 'package manager, pantry, zig, npm, php, binaries, services, development, environment, bun',
+      keywords: 'package manager, package registry, pantry, zig, npm, php, binaries, services, cdn, sbom, bun',
     },
 
     sidebar: {

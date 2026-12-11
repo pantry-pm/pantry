@@ -8,7 +8,7 @@
 
 # pantry
 
-> A modern dependency manager for your system and your projects. Effortlessly manage development tools, runtime environments, and project dependencies with automatic environment isolation. _Think Homebrew meets project-aware dependency management._
+> A fast, modern, universal package manager and highly optimized registry. Manage system binaries, npm, PHP, Zig, desktop apps, and local services from one native Zig CLI — backed by an edge-cached registry built for instant read-after-write bulk publishing, malware scanning, private mirrors, and paid packages.
 
 ## What is pantry
 
