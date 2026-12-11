@@ -31,5 +31,8 @@ describe('site styling contract', () => {
     expect(html).toContain('content="https://pantry.dev/og-image.png"')
     expect(html).toContain('--blue: oklch(')
     expect(html).toContain('class="brand-link')
+    expect(html).toContain('action="/api/newsletter/subscribe"')
+    expect(html).toContain('href="/features/registry"')
+    expect(html).toContain('href="/features/package-management"')
   })
 })
