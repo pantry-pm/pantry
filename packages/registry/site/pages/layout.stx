@@ -417,11 +417,12 @@
     .brand-pill {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 0.5rem;
       padding: 0.3125rem 0.75rem;
       border-radius: 999px;
       font-family: 'Lilex', monospace;
-      font-size: 0.75rem;
+      font-size: clamp(0.65rem, 2.5vw, 0.75rem);
       color: var(--accent);
       background: color-mix(in oklch, var(--accent), transparent 90%);
       border: 1px solid color-mix(in oklch, var(--accent), transparent 72%);
