@@ -323,6 +323,48 @@
       "label": "GPT4All",
       "desc": "Run local AI models in a desktop app",
       "category": "Development"
+    },
+    {
+      "domain": "pantry.dev",
+      "label": "Pantry",
+      "desc": "Native macOS app store, package manager, and local Stacks workspace hub",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "bughq.org",
+      "label": "BugHQ",
+      "desc": "Native error tracking, stack trace inspection, and issue triage",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "commshq.org",
+      "label": "CommsHQ",
+      "desc": "Native email deliverability, sender domain trust, and audience telemetry",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "analyticshq.org",
+      "label": "AnalyticsHQ",
+      "desc": "Native cookieless web analytics, live visitors, and traffic insights",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "loghq.org",
+      "label": "LogHQ",
+      "desc": "Native structured log explorer, live tail, and channel telemetry",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "statushq.org",
+      "label": "StatusHQ",
+      "desc": "Native uptime monitoring, latency telemetry, and incident response",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "hq.support",
+      "label": "HQ.support",
+      "desc": "Native customer support inbox, live replies, and channel overview",
+      "category": "HQ Suite"
     }
   ],
   "fonts": [
