@@ -55,43 +55,55 @@
     </div>
 
     <div class="grid gap-4 mb-8" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));">
-      <div class="border border-[var(--border)] rounded-lg p-5" style="background: var(--bg-subtle);">
+      <div class="card-hover border border-[var(--border)] rounded-lg p-5 flex flex-col" style="background: var(--bg-subtle);">
+        <div class="feature-icon mb-3">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
         <h2 class="text-sm font-medium mb-2">Build insurance</h2>
         <p class="mb-3" style="font-size: 0.8125rem; color: var(--fg-muted);">
           Every artifact your build resolves is copied into your own namespace and kept there.
           When a dependency is unpublished, retagged or deleted upstream, your build still
-          resolves — from bytes we verified against your lockfile's integrity hash.
+          resolves &mdash; from bytes we verified against your lockfile's integrity hash.
         </p>
-        <code class="text-xs" style="color: var(--accent);">pantry insure</code>
+        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry insure</code>
       </div>
 
-      <div class="border border-[var(--border)] rounded-lg p-5" style="background: var(--bg-subtle);">
+      <div class="card-hover border border-[var(--border)] rounded-lg p-5 flex flex-col" style="background: var(--bg-subtle);">
+        <div class="feature-icon mb-3">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </div>
         <h2 class="text-sm font-medium mb-2">Continuous alerts</h2>
         <p class="mb-3" style="font-size: 0.8125rem; color: var(--fg-muted);">
           An audit tells you about today. This watches your lockfile against the OSV advisory
           database and your own licence policy, so the advisory published next Tuesday for the
           version you shipped last Tuesday still reaches you.
         </p>
-        <code class="text-xs" style="color: var(--accent);">pantry alerts --deny AGPL-3.0</code>
+        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry alerts --deny AGPL-3.0</code>
       </div>
 
-      <div class="border border-[var(--border)] rounded-lg p-5" style="background: var(--bg-subtle);">
+      <div class="card-hover border border-[var(--border)] rounded-lg p-5 flex flex-col" style="background: var(--bg-subtle);">
+        <div class="feature-icon mb-3">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+        </div>
         <h2 class="text-sm font-medium mb-2">SBOM export</h2>
         <p class="mb-3" style="font-size: 0.8125rem; color: var(--fg-muted);">
           CycloneDX or SPDX for everything you install, with hashes we computed from the bytes
           we stored rather than claims copied out of a manifest. Deterministic, so regenerating
           it doesn't churn your repo.
         </p>
-        <code class="text-xs" style="color: var(--accent);">pantry sbom --format spdx</code>
+        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry sbom --format spdx</code>
       </div>
 
-      <div class="border border-[var(--border)] rounded-lg p-5" style="background: var(--bg-subtle);">
+      <div class="card-hover border border-[var(--border)] rounded-lg p-5 flex flex-col" style="background: var(--bg-subtle);">
+        <div class="feature-icon mb-3">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
         <h2 class="text-sm font-medium mb-2">Team seats</h2>
         <p class="mb-3" style="font-size: 0.8125rem; color: var(--fg-muted);">
-          Up to ten people share one account's packages, one mirror, one watch list — and one
+          Up to ten people share one account's packages, one mirror, one watch list &mdash; and one
           purchase of any paid package. A departing teammate doesn't take the licence with them.
         </p>
-        <code class="text-xs" style="color: var(--accent);">pantry team add dev@yourco.com</code>
+        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry team add dev@yourco.com</code>
       </div>
     </div>
 
@@ -113,21 +125,21 @@
     <div class="border border-[var(--border)] rounded-lg p-5" style="background: var(--bg-subtle);">
       <h2 class="text-xs uppercase tracking-widest font-medium mb-3" style="color: var(--fg-subtle);">From the terminal</h2>
       <div class="flex flex-col gap-2 font-mono text-xs">
-        <div class="bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
-          <code style="color: var(--accent);">pantry plan</code>
-          <span style="color: var(--fg-subtle);"> — what each plan costs and unlocks</span>
+        <div class="flex items-center justify-between gap-2 bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
+          <div class="min-w-0 overflow-x-auto"><code style="color: var(--accent);">pantry plan</code><span style="color: var(--fg-subtle);"> &mdash; what each plan costs and unlocks</span></div>
+          <button class="copy-btn shrink-0" data-copy="pantry plan">copy</button>
         </div>
-        <div class="bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
-          <code style="color: var(--accent);">pantry subscribe pro</code>
-          <span style="color: var(--fg-subtle);"> — subscribe in a browser</span>
+        <div class="flex items-center justify-between gap-2 bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
+          <div class="min-w-0 overflow-x-auto"><code style="color: var(--accent);">pantry subscribe pro</code><span style="color: var(--fg-subtle);"> &mdash; subscribe in a browser</span></div>
+          <button class="copy-btn shrink-0" data-copy="pantry subscribe pro">copy</button>
         </div>
-        <div class="bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
-          <code style="color: var(--accent);">pantry price set my-package 9.00</code>
-          <span style="color: var(--fg-subtle);"> — charge for a package</span>
+        <div class="flex items-center justify-between gap-2 bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
+          <div class="min-w-0 overflow-x-auto"><code style="color: var(--accent);">pantry price set my-package 9.00</code><span style="color: var(--fg-subtle);"> &mdash; charge for a package</span></div>
+          <button class="copy-btn shrink-0" data-copy="pantry price set my-package 9.00">copy</button>
         </div>
-        <div class="bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
-          <code style="color: var(--accent);">pantry insure</code>
-          <span style="color: var(--fg-subtle);"> — mirror this project's dependencies</span>
+        <div class="flex items-center justify-between gap-2 bg-[var(--bg)] rounded-md px-3 py-2 border border-[var(--border)]">
+          <div class="min-w-0 overflow-x-auto"><code style="color: var(--accent);">pantry insure</code><span style="color: var(--fg-subtle);"> &mdash; mirror this project's dependencies</span></div>
+          <button class="copy-btn shrink-0" data-copy="pantry insure">copy</button>
         </div>
       </div>
       <p class="mt-4" style="font-size: 0.8125rem; color: var(--fg-subtle);">
