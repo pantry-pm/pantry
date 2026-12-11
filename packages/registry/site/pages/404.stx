@@ -3,9 +3,10 @@
   <div class="max-w-lg">
     <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl mb-4" style="background: var(--bg-subtle); border: 1px solid var(--border); color: var(--accent);">
       <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <rect x="4.4" y="4" width="6.2" height="24" rx="2.4" fill="currentColor"/>
-        <path d="M13.1 5.6C13.1 4.71634 13.8163 4 14.7 4H19.7C24.063 4 27.6 7.53695 27.6 11.9C27.6 16.263 24.063 19.8 19.7 19.8H14.7C13.8163 19.8 13.1 19.0837 13.1 18.2V16.1C13.1 15.2163 13.8163 14.5 14.7 14.5H19.3C20.7359 14.5 21.9 13.3359 21.9 11.9C21.9 10.4641 20.7359 9.3 19.3 9.3H14.7C13.8163 9.3 13.1 8.58366 13.1 7.7V5.6Z" fill="currentColor"/>
-        <rect x="13.1" y="22.4" width="12.2" height="5.6" rx="2.2" fill="currentColor" fill-opacity="0.45"/>
+        <path d="M5.5 26V6.6C5.5 5.16406 6.66406 4 8.1 4H20.4C24.3765 4 27.6 7.22355 27.6 11.2V12.6C27.6 16.5765 24.3765 19.8 20.4 19.8H11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="10.4" y="8.4" width="5.6" height="8" rx="1.6" fill="currentColor"/>
+        <rect x="17.6" y="10.8" width="5.4" height="5.6" rx="1.6" fill="currentColor" fill-opacity="0.5"/>
+        <rect x="11" y="24.4" width="15.2" height="3.2" rx="1.6" fill="currentColor" fill-opacity="0.4"/>
       </svg>
     </div>
     <p class="text-7xl font-bold font-mono mb-4" style="color: var(--accent); opacity: 0.7;">404</p>

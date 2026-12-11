@@ -11,10 +11,10 @@
       <div>
         <h2 class="text-xs uppercase font-medium mb-4" style="letter-spacing: 0.15em; color: var(--fg-subtle);">What We Are</h2>
         <p class="leading-relaxed" style="font-size: 0.9375rem; color: var(--fg-muted);">
-          pantry is a fast, modern, universal package manager for your entire stack. Install 1,700+ pre-built system binaries (like Bun, Python, Node.js, Go, Redis, and curl), 3M+ npm packages, PHP/Packagist libraries, Zig modules, and 50+ desktop apps &mdash; all with a single CLI.
+          pantry is more than a package manager &mdash; it is both a native Zig CLI and a highly optimized universal registry for your entire stack. Install 1,700+ pre-built system binaries (like Bun, Python, Node.js, Go, Redis, and curl), 3M+ npm packages, PHP/Packagist libraries, Zig modules, and 50+ desktop apps from one edge-cached platform.
         </p>
         <p class="leading-relaxed mt-3" style="font-size: 0.9375rem; color: var(--fg-muted);">
-          System packages are built from source via open recipes, compiled for macOS, Linux, and Windows (both x86_64 and ARM64), and distributed as verified tarballs through our CDN-backed registry. JavaScript, PHP, and Zig ecosystems are resolved natively with full workspace and lockfile support.
+          Our registry is built for instant read-after-write publishing, parallel monorepo releases, automated malware scanning, build insurance mirroring, private self-hosted deployments, and native paid packages &mdash; serving verified tarballs over global CDN to Pantry, Bun, npm, Composer, and Zig clients alike.
         </p>
       </div>
 
