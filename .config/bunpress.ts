@@ -23,11 +23,11 @@ const config = {
   ],
 
   markdown: {
-    title: 'Pantry - Modern Package Management',
+    title: 'pantry - Universal Package Manager',
     meta: {
-      description: 'A lightweight package manager built on pkgx Pantry for fast, isolated, and clean package management that works alongside your existing tools.',
+      description: 'A fast, modern, universal package manager built in Zig for system binaries, npm, PHP, Zig, and desktop apps.',
       author: 'Stacks.js',
-      keywords: 'package manager, pkgx, pantry, development, environment, bun',
+      keywords: 'package manager, pantry, zig, npm, php, binaries, services, development, environment, bun',
     },
 
     sidebar: {
@@ -146,7 +146,7 @@ const config = {
 
   sitemap: {
     enabled: true,
-    baseUrl: 'https://pantry.sh',
+    baseUrl: 'https://pantry.dev',
     priorityMap: {
       '/': 1.0,
       '/intro': 0.9,

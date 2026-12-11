@@ -4,9 +4,9 @@ layout: home
 
 hero:
   name: "pantry"
-  text: "Modern Package Management"
-  tagline: "Fast, isolated, and clean package management that works alongside your existing tools."
-  image: /images/logo-white.png
+  text: "Universal Package Management"
+  tagline: "One fast, modern package manager for system binaries, npm, PHP, Zig, and desktop apps — zero dependencies, built in Zig."
+  image: /images/logo.svg
   actions:
     - theme: brand
       text: Get Started
@@ -28,9 +28,9 @@ features:
   - title: "Executable Shims"
     icon: "🔄"
     details: "Create lightweight executable scripts that automatically run the correct versions of your tools with full environment context."
-  - title: "Custom & Pantry-Powered"
+  - title: "Universal Registry"
     icon: "🛠️"
-    details: "Custom builds, powered by pkgx's Pantry, for fast, reliable package installations."
+    details: "Pre-built system binaries, 3M+ npm packages, PHP/Packagist libraries, Zig modules, and 50+ desktop apps served from a fast CDN."
   - title: "Runtime Installation"
     icon: "🚀"
     details: "Direct installation of development runtimes like Bun and Node.js from official sources with automatic platform detection."
