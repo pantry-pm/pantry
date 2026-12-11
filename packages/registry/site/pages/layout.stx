@@ -4,14 +4,14 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   @if (title === 'pantry')
-  <title>pantry - a fast, modern package manager</title>
+  <title>pantry - universal package manager &amp; registry</title>
   @else
   <title>{{ title }} - pantry</title>
   @endif
   @if (metaDescription)
   <meta name="description" content="{{ metaDescription }}" />
   @else
-  <meta name="description" content="A fast, modern, universal package manager for your system. Install pre-built binaries for open source tools with a single command." />
+  <meta name="description" content="A fast, modern, universal package manager and highly optimized registry for system binaries, npm, PHP, Zig, and desktop apps." />
   @endif
 
   <!-- Canonical URL -->
@@ -23,14 +23,14 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="pantry" />
   @if (title === 'pantry')
-  <meta property="og:title" content="pantry - a fast, modern package manager" />
+  <meta property="og:title" content="pantry - universal package manager &amp; registry" />
   @else
   <meta property="og:title" content="{{ title }} - pantry" />
   @endif
   @if (metaDescription)
   <meta property="og:description" content="{{ metaDescription }}" />
   @else
-  <meta property="og:description" content="A fast, modern, universal package manager for your system. Install pre-built binaries for open source tools with a single command." />
+  <meta property="og:description" content="A fast, modern, universal package manager and highly optimized registry for system binaries, npm, PHP, Zig, and desktop apps." />
   @endif
   @if (canonicalUrl)
   <meta property="og:url" content="{{ canonicalUrl }}" />
@@ -40,17 +40,17 @@
   <meta property="og:image" content="https://pantry.dev/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="pantry — A fast, modern, universal package manager for your system" />
+  <meta property="og:image:alt" content="pantry — One fast, universal package manager and registry" />
   <meta name="twitter:card" content="summary_large_image" />
   @if (title === 'pantry')
-  <meta name="twitter:title" content="pantry - a fast, modern package manager" />
+  <meta name="twitter:title" content="pantry - universal package manager &amp; registry" />
   @else
   <meta name="twitter:title" content="{{ title }} - pantry" />
   @endif
   @if (metaDescription)
   <meta name="twitter:description" content="{{ metaDescription }}" />
   @else
-  <meta name="twitter:description" content="Install pre-built binaries for open source tools with a single command." />
+  <meta name="twitter:description" content="Native Zig package manager paired with a highly optimized CDN registry for system binaries, npm, PHP, Zig, and desktop apps." />
   @endif
   <meta name="twitter:image" content="https://pantry.dev/og-image.png" />
   <meta name="theme-color" content="#111113" />
@@ -504,9 +504,10 @@
     <div class="max-w-6xl mx-auto px-6 flex items-center justify-between h-14">
       <a href="/" class="brand-link text-lg">
         <svg width="22" height="22" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <rect x="4.4" y="4" width="6.2" height="24" rx="2.4" fill="currentColor"/>
-          <path d="M13.1 5.6C13.1 4.71634 13.8163 4 14.7 4H19.7C24.063 4 27.6 7.53695 27.6 11.9C27.6 16.263 24.063 19.8 19.7 19.8H14.7C13.8163 19.8 13.1 19.0837 13.1 18.2V16.1C13.1 15.2163 13.8163 14.5 14.7 14.5H19.3C20.7359 14.5 21.9 13.3359 21.9 11.9C21.9 10.4641 20.7359 9.3 19.3 9.3H14.7C13.8163 9.3 13.1 8.58366 13.1 7.7V5.6Z" fill="currentColor"/>
-          <rect x="13.1" y="22.4" width="12.2" height="5.6" rx="2.2" fill="currentColor" fill-opacity="0.45"/>
+          <path d="M5.5 26V6.6C5.5 5.16406 6.66406 4 8.1 4H20.4C24.3765 4 27.6 7.22355 27.6 11.2V12.6C27.6 16.5765 24.3765 19.8 20.4 19.8H11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="10.4" y="8.4" width="5.6" height="8" rx="1.6" fill="currentColor"/>
+          <rect x="17.6" y="10.8" width="5.4" height="5.6" rx="1.6" fill="currentColor" fill-opacity="0.5"/>
+          <rect x="11" y="24.4" width="15.2" height="3.2" rx="1.6" fill="currentColor" fill-opacity="0.4"/>
         </svg>
         <span>pantry</span>
       </a>
@@ -569,13 +570,14 @@
         <div>
           <a href="/" class="brand-link text-base mb-2">
             <svg width="18" height="18" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <rect x="4.4" y="4" width="6.2" height="24" rx="2.4" fill="currentColor"/>
-              <path d="M13.1 5.6C13.1 4.71634 13.8163 4 14.7 4H19.7C24.063 4 27.6 7.53695 27.6 11.9C27.6 16.263 24.063 19.8 19.7 19.8H14.7C13.8163 19.8 13.1 19.0837 13.1 18.2V16.1C13.1 15.2163 13.8163 14.5 14.7 14.5H19.3C20.7359 14.5 21.9 13.3359 21.9 11.9C21.9 10.4641 20.7359 9.3 19.3 9.3H14.7C13.8163 9.3 13.1 8.58366 13.1 7.7V5.6Z" fill="currentColor"/>
-              <rect x="13.1" y="22.4" width="12.2" height="5.6" rx="2.2" fill="currentColor" fill-opacity="0.45"/>
+              <path d="M5.5 26V6.6C5.5 5.16406 6.66406 4 8.1 4H20.4C24.3765 4 27.6 7.22355 27.6 11.2V12.6C27.6 16.5765 24.3765 19.8 20.4 19.8H11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <rect x="10.4" y="8.4" width="5.6" height="8" rx="1.6" fill="currentColor"/>
+              <rect x="17.6" y="10.8" width="5.4" height="5.6" rx="1.6" fill="currentColor" fill-opacity="0.5"/>
+              <rect x="11" y="24.4" width="15.2" height="3.2" rx="1.6" fill="currentColor" fill-opacity="0.4"/>
             </svg>
             <span>pantry</span>
           </a>
-          <p class="text-sm" style="color: var(--fg-muted);">a fast, modern, universal package manager for your system</p>
+          <p class="text-sm" style="color: var(--fg-muted);">a fast, modern, universal package manager &amp; registry</p>
           <p class="text-xs mt-2" style="color: var(--fg-subtle);">built by <a href="https://stacksjs.com" class="hvr-accent transition-colors" style="color: var(--accent);">Stacks.js</a></p>
         </div>
         <div class="flex flex-col items-end gap-3">
