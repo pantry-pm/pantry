@@ -46,6 +46,9 @@
     "packages/inspector/**",
     "packages/zig/**",
     "packages/ts-pantry/scripts/**",
-    "scripts/migrate-production-site-stack.ts"
+    "scripts/migrate-production-site-stack.ts",
+    "app/**",
+    "config/**",
+    "resources/**"
   ]
 }
