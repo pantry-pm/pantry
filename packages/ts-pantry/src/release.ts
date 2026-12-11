@@ -103,7 +103,24 @@ function syncDockerfileVersion(cwd: string, version: string): boolean {
   if (!fs.existsSync(dockerfilePath))
     return false
   const raw = fs.readFileSync(dockerfilePath, 'utf8')
-  const updated = raw.replace(/^(\s*ARG\s+VERSION=)[^\r\n]+/gm, `$1${version}`)
+  const updated = raw
+    .split('\n')
+    .map((line) => {
+      const hasCr = line.endsWith('\r')
+      const body = hasCr ? line.slice(0, -1) : line
+      const trimmed = body.trimStart()
+      if (!trimmed.startsWith('ARG'))
+        return line
+      const afterArg = trimmed.slice(3)
+      if (!afterArg || (afterArg[0] !== ' ' && afterArg[0] !== '\t'))
+        return line
+      const rest = afterArg.trimStart()
+      if (!rest.startsWith('VERSION='))
+        return line
+      const prefixLen = body.length - rest.length + 'VERSION='.length
+      return `${body.slice(0, prefixLen)}${version}${hasCr ? '\r' : ''}`
+    })
+    .join('\n')
   if (updated === raw)
     return false
   fs.writeFileSync(dockerfilePath, updated)
