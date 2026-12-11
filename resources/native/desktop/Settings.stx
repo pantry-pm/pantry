@@ -1,0 +1,324 @@
+<script client>
+import type { PantryOverviewData } from '../pantry-client'
+import {
+  DEFAULT_PANTRY_URL,
+  fetchPantryOverview,
+  openExternalUrl,
+  readEventText,
+  revealLocalPath,
+  savePantrySettings,
+} from '../pantry-client'
+import {
+  getAppVersionLabel,
+  getInitialWindowParam,
+  getLaunchAtLogin,
+  getRefreshIntervalSec,
+  onDesktopMessage,
+  setLaunchAtLogin,
+  setRefreshIntervalSec,
+} from '../desktop-sync'
+
+const initialPaneParam = getInitialWindowParam('pane') || 'registry'
+const currentPane = state(initialPaneParam)
+
+const overview = state<PantryOverviewData | null>(null)
+const registryUrlInput = state(DEFAULT_PANTRY_URL)
+const autoScan = state(true)
+const autoOpenAfterInstall = state(false)
+const scanRoots = state<string[]>(['~/Code', '~/Code/Apps'])
+const newRootInput = state('')
+const refreshIntervalSec = state(getRefreshIntervalSec())
+const launchAtLogin = state(false)
+const scanning = state(false)
+const noticeText = state('')
+const appVersion = getAppVersionLabel()
+
+const cliVersionLabel = derived(() => overview()?.cli?.version || 'Not detected')
+const cliPathLabel = derived(() => overview()?.cli?.path || 'Install pantry CLI from pantry.dev')
+const globalBinDesc = derived(() => {
+  const cli = overview()?.cli
+  if (!cli)
+    return '~/.local/share/pantry/global/bin'
+  return `${cli.globalBinDir} (${cli.globalBins.length} tools)`
+})
+const tokenDesc = derived(() => {
+  const tok = overview()?.token
+  return tok?.configured ? `Detected at ${tok.source}` : 'Optional for public installs; required for publishing'
+})
+const platformLabel = derived(() => overview()?.platform || 'darwin-arm64')
+const projectCountFooter = derived(() => {
+  const n = overview()?.counts?.localProjects ?? 0
+  return noticeText() || `${n} local project${n === 1 ? '' : 's'} discovered`
+})
+
+function applyOverview(data: PantryOverviewData | null): void {
+  if (!data)
+    return
+  overview.set(data)
+  registryUrlInput.set(data.settings.registryUrl || DEFAULT_PANTRY_URL)
+  autoScan.set(data.settings.autoScan)
+  autoOpenAfterInstall.set(data.settings.autoOpenAfterInstall)
+  scanRoots.set(data.settings.scanRoots)
+  refreshIntervalSec.set(data.settings.refreshIntervalSec)
+}
+
+async function reload(force = false): Promise<void> {
+  scanning.set(true)
+  noticeText.set('')
+  try {
+    const data = await fetchPantryOverview(force)
+    applyOverview(data)
+    if (force && data)
+      noticeText.set(`Synced registry and found ${data.counts.localProjects} local projects.`)
+  }
+  catch (err) {
+    noticeText.set(err instanceof Error ? err.message : 'Could not refresh Pantry state.')
+  }
+  finally {
+    scanning.set(false)
+  }
+}
+
+async function saveRegistryUrl(): Promise<void> {
+  const nextUrl = registryUrlInput().trim() || DEFAULT_PANTRY_URL
+  const data = await savePantrySettings({ registryUrl: nextUrl })
+  applyOverview(data)
+  noticeText.set(`Saved registry URL ${nextUrl}.`)
+}
+
+async function toggleAutoScan(val: boolean): Promise<void> {
+  autoScan.set(val)
+  const data = await savePantrySettings({ autoScan: val })
+  applyOverview(data)
+}
+
+async function toggleAutoOpen(val: boolean): Promise<void> {
+  autoOpenAfterInstall.set(val)
+  const data = await savePantrySettings({ autoOpenAfterInstall: val })
+  applyOverview(data)
+}
+
+async function addScanRoot(): Promise<void> {
+  const candidate = newRootInput().trim()
+  if (!candidate)
+    return
+  newRootInput.set('')
+  const data = await savePantrySettings({ scanRoots: [...scanRoots(), candidate] })
+  applyOverview(data)
+  noticeText.set(`Added folder ${candidate}.`)
+}
+
+async function removeScanRoot(root: string): Promise<void> {
+  const remaining = scanRoots().filter(r => r !== root)
+  const data = await savePantrySettings(remaining.length > 0 ? { scanRoots: remaining } : { resetRoots: true })
+  applyOverview(data)
+}
+
+async function resetScanRoots(): Promise<void> {
+  const data = await savePantrySettings({ resetRoots: true })
+  applyOverview(data)
+  noticeText.set('Restored default project folders.')
+}
+
+async function setRefreshSec(sec: number): Promise<void> {
+  refreshIntervalSec.set(sec)
+  setRefreshIntervalSec(sec)
+  const data = await savePantrySettings({ refreshIntervalSec: sec })
+  applyOverview(data)
+}
+
+async function toggleLaunchAtLogin(val: boolean): Promise<void> {
+  const actual = await setLaunchAtLogin(val)
+  launchAtLogin.set(actual)
+}
+
+onMount(() => {
+  void reload(false)
+  void getLaunchAtLogin().then(v => launchAtLogin.set(v))
+  const stopMessages = onDesktopMessage((msg) => {
+    if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
+      currentPane.set(msg.pane)
+    if (msg.type === 'pantry:sync')
+      void reload(false)
+  })
+  return () => stopMessages()
+})
+</script>
+
+<SettingsWindow title="Pantry Settings" :pane="currentPane()" initialPane="registry" storageKey="pantry-settings">
+  <template #sidebar>
+    <SettingsSidebarGroup>
+      <SettingsSidebarItem id="registry" label="Registry" symbol="shippingbox.fill" tone="blue" keywords="pantry registry url token auth" />
+      <SettingsSidebarItem id="projects" label="Local Projects" symbol="magnifyingglass.circle.fill" tone="blue" keywords="folders scan stacks pantry.jsonc" />
+      <SettingsSidebarItem id="cli" label="CLI & Installs" symbol="terminal.fill" tone="blue" keywords="pantry cli bin applications path" />
+    </SettingsSidebarGroup>
+    <SettingsSidebarGroup>
+      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" keywords="updates refresh login startup version" />
+    </SettingsSidebarGroup>
+  </template>
+
+  <SettingsPane id="registry" title="Registry" :active="true" keywords="registry url token publish">
+    <SettingsPaneHeader
+      symbol="shippingbox.fill"
+      tone="blue"
+      title="Pantry Registry"
+      description="Download signed macOS apps, verify SHA-256 checksums, and search packages from pantry.dev."
+    />
+
+    <SettingsGroup header="Registry Connection" :footer="noticeText() || 'All desktop app downloads are SHA-256 and malware-scan verified.'">
+      <SettingsRow label="Registry URL" setting="registry-url" keywords="url host registry">
+        <View class="flex-row items-center gap-[6px]">
+          <TextInput
+            class="w-[210px] h-[26px] px-[8px] rounded-[6px] border text-[12px]"
+            style="border-color: separator"
+            placeholder="https://pantry.dev"
+            :value="registryUrlInput()"
+            @input="registryUrlInput.set(readEventText($event))"
+          />
+          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #0284c7" @click="saveRegistryUrl()">
+            <Text class="text-[12px] font-medium" style="color: #ffffff" :text="'Save'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Target Platform" :description="platformLabel()" setting="platform" keywords="architecture arm64" />
+      <SettingsRow label="Publisher Token" :description="tokenDesc()" setting="token-status" keywords="pantry token publish">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="reload(true)">
+          <Text class="text-[12px] font-medium" style="color: label" :text="scanning() ? 'Syncing...' : 'Refresh'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="projects" title="Local Projects" keywords="folders scan stacks pantry.jsonc">
+    <SettingsGroup header="Project Discovery" :footer="projectCountFooter()">
+      <SettingsRow
+        label="Auto-discover local Stacks and Pantry projects"
+        description="Scan watched folders for pantry.jsonc, pantry.toml, deps.yaml, and Stacks workspaces."
+        symbol="sparkle.magnifyingglass"
+        tone="blue"
+        setting="auto-scan"
+        keywords="auto scan projects"
+      >
+        <Switch variant="mac" :checked="autoScan()" @change="toggleAutoScan($event)" />
+      </SettingsRow>
+      <SettingsRow label="Rescan Local Folders" description="Immediately refresh discovered projects and HQ integrations." setting="rescan-projects">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #0284c7" @click="reload(true)">
+          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup header="Watched Folders" footer="Skips node_modules, .git, storage, dist, and build directories.">
+      <SettingsRow
+        :for="root in scanRoots()"
+        :key="root"
+        :label="root"
+        symbol="folder.fill"
+        tone="grey"
+        :setting="'root-' + root"
+      >
+        <Pressable class="h-[24px] px-[8px] rounded-[6px] items-center justify-center" @click="removeScanRoot(root)">
+          <Text class="text-[12px]" style="color: #0284c7" :text="'Remove'" />
+        </Pressable>
+      </SettingsRow>
+      <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder">
+        <View class="flex-row items-center gap-[6px]">
+          <TextInput
+            class="w-[180px] h-[26px] px-[8px] rounded-[6px] border text-[12px]"
+            style="border-color: separator"
+            placeholder="~/Code/Clients"
+            :value="newRootInput()"
+            @input="newRootInput.set(readEventText($event))"
+          />
+          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #0284c7" @click="addScanRoot()">
+            <Text class="text-[12px] font-medium" style="color: #ffffff" :text="'Add'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Reset default folders" setting="reset-roots">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="resetScanRoots()">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Restore Defaults'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="cli" title="CLI & Installs" keywords="cli binary applications folder">
+    <SettingsGroup header="Install Behavior">
+      <SettingsRow
+        label="Open app automatically after installing"
+        description="Launch newly downloaded apps right after they are installed into /Applications."
+        symbol="arrow.up.forward.app.fill"
+        tone="blue"
+        setting="auto-open"
+        keywords="auto open launch"
+      >
+        <Switch variant="mac" :checked="autoOpenAfterInstall()" @change="toggleAutoOpen($event)" />
+      </SettingsRow>
+      <SettingsRow label="Applications Folder" description="/Applications" setting="apps-dir">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="revealLocalPath('/Applications')">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Reveal'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup header="Local Pantry CLI">
+      <SettingsRow label="CLI Version" :description="cliVersionLabel()" setting="cli-version" keywords="cli version" />
+      <SettingsRow label="Executable Path" :description="cliPathLabel()" setting="cli-path" keywords="executable path" />
+      <SettingsRow label="Global Binaries" :description="globalBinDesc()" setting="global-bins" keywords="global bin">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="revealLocalPath('~/.local/share/pantry/global/bin')">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Reveal'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="general" title="General" keywords="refresh login startup about version">
+    <SettingsGroup header="Sync & Startup">
+      <SettingsRow label="Auto-check for app updates" description="Periodically check the Pantry registry for newer app releases." setting="refresh-interval" keywords="refresh poll updates">
+        <View class="flex-row items-center gap-[4px]">
+          <Pressable
+            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            :style="refreshIntervalSec() === 0 ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="setRefreshSec(0)"
+          >
+            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
+          </Pressable>
+          <Pressable
+            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            :style="refreshIntervalSec() === 60 ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="setRefreshSec(60)"
+          >
+            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'1m'" />
+          </Pressable>
+          <Pressable
+            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            :style="refreshIntervalSec() === 120 ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="setRefreshSec(120)"
+          >
+            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 120 ? 'color: #ffffff' : 'color: label'" :text="'2m'" />
+          </Pressable>
+          <Pressable
+            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            :style="refreshIntervalSec() === 300 ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="setRefreshSec(300)"
+          >
+            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Launch Pantry at login" description="Start Pantry automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
+        <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup header="About">
+      <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
+      <SettingsRow label="Pantry Web Registry" description="Browse packages, binaries, and docs on pantry.dev." setting="web-registry">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="openExternalUrl(registryUrlInput())">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Open Web'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+  </SettingsPane>
+</SettingsWindow>
