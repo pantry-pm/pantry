@@ -19,6 +19,7 @@ on:
       - '!packages/registry/**/__tests__/**'
       - '!packages/registry/**/__fixtures__/**'
       - 'public/install.sh'
+      - 'public/images/**'
       - 'docs/**'
       - 'infrastructure/rpx/**'
       - '.config/bunpress.ts'
