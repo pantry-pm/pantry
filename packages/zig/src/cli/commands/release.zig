@@ -533,8 +533,11 @@ pub fn sha256FileHex(file_path: []const u8) ![64]u8 {
     var buf: [32 * 1024]u8 = undefined;
     var bufs = [_][]u8{&buf};
     while (true) {
-        const n = try file.readStreaming(io_helper.io, &bufs);
-        if (n == 0) break;
+        const n = file.readStreaming(io_helper.io, &bufs) catch |err| switch (err) {
+            error.EndOfStream => break,
+            else => return err,
+        };
+        if (n == 0) continue;
         hasher.update(buf[0..n]);
     }
     var digest: [32]u8 = undefined;
