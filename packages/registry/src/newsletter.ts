@@ -61,7 +61,7 @@ export function sanitizeNewsletterSource(raw?: string): string {
 }
 
 export class InMemoryNewsletterStorage implements NewsletterStorage {
-  protected subscribers = new Map<string, NewsletterSubscriber>()
+  protected subscribers: Map<string, NewsletterSubscriber> = new Map<string, NewsletterSubscriber>()
 
   protected onMutate(): void {
     // Overridden by durable implementations.

@@ -40,6 +40,8 @@ import { isS3ObjectNotFound } from './storage/aws-client'
 import { augmentMetadataWithPkgx, isPendingMaterialize, materializeFromPkgx } from './pkgx-fallback'
 import { ObjectAnalytics } from './storage/object-analytics'
 import { BuildStatusStore } from './storage/build-status'
+import { FEATURE_CATEGORIES, getFeatureBySlug, getFeaturesByCategory, getRelatedFeatures, PANTRY_FEATURES } from './features'
+import { createNewsletterStorage, InMemoryNewsletterStorage, type NewsletterStorage } from './newsletter'
 import {
   configurePaywall,
   createBillingPortalSession,
@@ -749,7 +751,9 @@ export function createHandler(
   malwareScanner: MalwareScanner = createMalwareScannerFromEnv(),
   injectedBinaryPublisher?: BinaryArtifactPublisher,
   injectedBuildStatus?: BuildStatusStore,
+  injectedNewsletter?: NewsletterStorage,
 ): ((req: Request) => Promise<Response>) & { drain: () => Promise<void> } {
+  const newsletterStorage = injectedNewsletter || new InMemoryNewsletterStorage()
   const getReadyBuildStatus = async (): Promise<BuildStatusStore> => {
     const store = injectedBuildStatus || getBuildStatus()
     await store.ready()
@@ -2379,6 +2383,80 @@ export function createHandler(
         })
       }
 
+      // Newsletter subscription API (JSON for AJAX + form POST fallback)
+      if (path === '/api/newsletter/subscribe' && req.method === 'POST') {
+        const limited = checkAuthRateLimit(req, 'newsletter-subscribe', corsHeaders, 20)
+        if (limited) return limited
+
+        const contentType = (req.headers.get('content-type') || '').toLowerCase()
+        const wantsJson = contentType.includes('application/json') || (req.headers.get('accept') || '').includes('application/json')
+        let email = ''
+        let source = 'site'
+        let honeypot = ''
+        let redirectTo = '/'
+
+        try {
+          if (contentType.includes('application/json')) {
+            const body = await readBoundedJson(req, 8 * 1024) as Record<string, unknown> | null
+            email = typeof body?.email === 'string' ? body.email : ''
+            source = typeof body?.source === 'string' ? body.source : 'site'
+            honeypot = typeof body?.company === 'string' ? body.company : ''
+          }
+          else {
+            const raw = await readBoundedText(req, 8 * 1024)
+            const params = new URLSearchParams(raw)
+            email = params.get('email') || ''
+            source = params.get('source') || 'site'
+            honeypot = params.get('company') || ''
+            const next = params.get('next') || '/'
+            if (next.startsWith('/') && !next.startsWith('//'))
+              redirectTo = next
+          }
+        }
+        catch (err) {
+          if (err instanceof RequestBodyTooLargeError)
+            return Response.json({ ok: false, error: 'Request body too large' }, { status: 413, headers: corsHeaders })
+          return Response.json({ ok: false, error: 'Invalid request body' }, { status: 400, headers: corsHeaders })
+        }
+
+        // Honeypot filled by spam bots: return a quiet success without storing.
+        if (honeypot.trim().length > 0) {
+          const fake = { ok: true, alreadySubscribed: false, message: 'Subscribed! We will keep you posted on Pantry releases and registry updates.' }
+          if (wantsJson)
+            return Response.json(fake, { status: 200, headers: { ...corsHeaders, 'Cache-Control': 'no-store' } })
+          return Response.redirect(`${baseUrl}${redirectTo}${redirectTo.includes('?') ? '&' : '?'}subscribed=1`, 303)
+        }
+
+        try {
+          const result = await newsletterStorage.subscribe(email, source)
+          if (wantsJson)
+            return Response.json(result, { status: 200, headers: { ...corsHeaders, 'Cache-Control': 'no-store' } })
+          const sep = redirectTo.includes('?') ? '&' : '?'
+          return Response.redirect(`${baseUrl}${redirectTo}${sep}subscribed=1`, 303)
+        }
+        catch (err) {
+          const message = (err as Error).message || 'Please enter a valid email address.'
+          if (wantsJson)
+            return Response.json({ ok: false, error: message }, { status: 400, headers: { ...corsHeaders, 'Cache-Control': 'no-store' } })
+          const sep = redirectTo.includes('?') ? '&' : '?'
+          return Response.redirect(`${baseUrl}${redirectTo}${sep}subscribe_error=1`, 303)
+        }
+      }
+
+      if (path === '/api/newsletter/subscribers' && req.method === 'GET') {
+        if (!(await isAdminRequest(req))) {
+          return Response.json(
+            { error: 'Admin authentication required', hint: 'Send the registry token: Authorization: Bearer $PANTRY_TOKEN' },
+            { status: 401, headers: corsHeaders },
+          )
+        }
+        const subscribers = await newsletterStorage.list()
+        return Response.json(
+          { count: subscribers.length, subscribers },
+          { headers: { ...corsHeaders, 'Cache-Control': 'no-store' } },
+        )
+      }
+
       // Badge API — generates SVG badges for packages
       if (path.startsWith('/api/badge/') && req.method === 'GET') {
         const badgeParts = path.replace('/api/badge/', '').split('/')
@@ -2389,6 +2467,39 @@ export function createHandler(
         // that doesn't exist — the README it would sit in may be public.
         const badgeHidden = (await packageExposure(req, registry, badgePkg)) !== 'public'
         return await handleBadge(badgeType, badgePkg, binaryStorage, badgeHidden ? undefined : analyticsStorage)
+      }
+
+      // Feature marketing hub & individual feature pages
+      if (path === '/features' || path === '/features/') {
+        return cachedPublicResponse('features:index', async () => {
+          const sections = FEATURE_CATEGORIES.map(category => ({
+            ...category,
+            features: getFeaturesByCategory(category.id),
+          }))
+          return htmlResponse(await renderSitePage('features.stx', {
+            title: 'Features',
+            metaDescription: 'Explore all 12 Pantry capabilities across the native Zig package manager, highly optimized universal registry, local services, and supply-chain security.',
+            canonicalUrl: 'https://pantry.dev/features',
+            sections,
+            featureCount: PANTRY_FEATURES.length,
+          }))
+        })
+      }
+
+      const featureMatch = path.match(/^\/features\/([a-z0-9-]+)\/?$/)
+      if (featureMatch) {
+        const slug = featureMatch[1]
+        const feature = getFeatureBySlug(slug)
+        if (!feature)
+          return htmlResponse(await renderSitePage('404.stx', { title: 'Not Found' }), 404)
+        return cachedPublicResponse(`features:${slug}`, async () =>
+          htmlResponse(await renderSitePage('feature.stx', {
+            title: feature.name,
+            metaDescription: feature.metaDescription,
+            canonicalUrl: `https://pantry.dev/features/${feature.slug}`,
+            feature,
+            relatedFeatures: getRelatedFeatures(feature),
+          })))
       }
 
       // Static pages
@@ -2464,6 +2575,7 @@ export function createServer(
   malwareScanner: MalwareScanner = createMalwareScannerFromEnv(),
   binaryPublisher?: BinaryArtifactPublisher,
   buildStatus?: BuildStatusStore,
+  newsletter?: NewsletterStorage,
 ): { start: () => void, stop: (closeActiveConnections?: boolean) => Promise<void> } {
   let server: ReturnType<typeof Bun.serve> | null = null
   let draining: Promise<void> | null = null
@@ -2471,6 +2583,7 @@ export function createServer(
   const zigPackageStorage = zigStorage || createZigStorage()
   const phpPackageStorage = phpStorage || createPhpStorage()
   const auth = authStorage || createAuthStorage()
+  const newsletterStorage = newsletter || createNewsletterStorage()
   const authSvc = new AuthService(auth)
   _authService = authSvc
   _authRateLimitBuckets.clear()
@@ -2496,6 +2609,7 @@ export function createServer(
       malwareScanner,
       binaryPublisher,
       buildStatus,
+      newsletterStorage,
     )
     const configuredIdleTimeout = Number.parseInt(process.env.PANTRY_HTTP_IDLE_TIMEOUT_SECONDS || '', 10)
     const idleTimeout = Number.isSafeInteger(configuredIdleTimeout)
@@ -8680,16 +8794,17 @@ if (import.meta.main) {
 
   const zigStorage = createZigStorage()
   const phpStorage = createPhpStorage()
+  const newsletterStorage = createNewsletterStorage()
   // Hydrate durable state before accepting any request that can mutate it.
   // Only a confirmed missing object can initialize an empty registry.
-  await Promise.all([registry.metadata, analytics, authStorage, zigStorage, phpStorage].map(async (store) => {
+  await Promise.all([registry.metadata, analytics, authStorage, zigStorage, phpStorage, newsletterStorage].map(async (store) => {
     if ('ready' in store && typeof store.ready === 'function')
       await store.ready()
   }))
 
-  const server = createServer(registry, port, analytics, zigStorage, undefined, phpStorage, authStorage)
+  const server = createServer(registry, port, analytics, zigStorage, undefined, phpStorage, authStorage, undefined, undefined, undefined, newsletterStorage)
   server.start()
-  installRegistryShutdown(server, [registry.metadata, analytics, authStorage, zigStorage, phpStorage, { flush: async () => { await _buildStatus?.flush() } }, { flush: flushEgressLedger }])
+  installRegistryShutdown(server, [registry.metadata, analytics, authStorage, zigStorage, phpStorage, newsletterStorage, { flush: async () => { await _buildStatus?.flush() } }, { flush: flushEgressLedger }])
 
   console.log('\nEnvironment:')
   console.log(`  S3_BUCKET: ${process.env.S3_BUCKET || 'local'}`)
