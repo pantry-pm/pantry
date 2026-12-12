@@ -165,6 +165,9 @@ const selectedAppDomainText = derived(() => selectedApp()?.domain || '')
 const selectedAppDesc = derived(() => selectedApp()?.desc || '')
 const selectedAppCategory = derived(() => selectedApp()?.category || '')
 const selectedAppSymbol = derived(() => selectedApp()?.symbol || 'app.fill')
+const selectedAppIconUrl = derived(() => selectedApp()?.iconUrl || '')
+const pantryIconUrl = derived(() => overview()?.icons?.pantry || '')
+const stacksIconUrl = derived(() => overview()?.icons?.stacks || '')
 const selectedAppHighlights = derived(() => selectedApp()?.highlights ?? [])
 const selectedAppWhatsNew = derived(() => selectedApp()?.whatsNew || '')
 const selectedAppInstalled = derived(() => Boolean(selectedApp()?.installed))
@@ -560,7 +563,8 @@ onMount(() => {
         style="background-color: #ffffff14"
         @click="openSettings('registry')"
       >
-        <View class="w-[26px] h-[26px] rounded-full items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+        <Image :if="pantryIconUrl()" :src="pantryIconUrl()" class="w-[28px] h-[28px] rounded-[7px] overflow-hidden" resizeMode="contain" />
+        <View :if="!pantryIconUrl()" class="w-[28px] h-[28px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
           <Icon symbol="checkmark.shield.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
         </View>
         <View class="flex-col gap-[1px] flex-1 min-w-0">
@@ -646,7 +650,8 @@ onMount(() => {
                     style="background-color: #ffffff14"
                     @click="inspectApp(app)"
                   >
-                    <View class="w-[34px] h-[34px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                    <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
+                    <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                       <Icon :symbol="app.symbol" class="w-[17px] h-[17px]" style="color: #ffffff" />
                     </View>
                     <Text class="text-[10px] font-semibold text-center" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
@@ -660,7 +665,8 @@ onMount(() => {
                     style="background-color: #ffffff14"
                     @click="inspectApp(app)"
                   >
-                    <View class="w-[34px] h-[34px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                    <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
+                    <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                       <Icon :symbol="app.symbol" class="w-[17px] h-[17px]" style="color: #ffffff" />
                     </View>
                     <Text class="text-[10px] font-semibold text-center" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
@@ -698,8 +704,11 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm" @click="inspectApp(app)">
-                      <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
+                    <Pressable class="w-[50px] h-[50px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                      <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] overflow-hidden" resizeMode="contain" />
+                      <View :if="!app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                        <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
+                      </View>
                     </Pressable>
                     <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
@@ -722,8 +731,11 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm" @click="inspectApp(app)">
-                      <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
+                    <Pressable class="w-[50px] h-[50px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                      <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] overflow-hidden" resizeMode="contain" />
+                      <View :if="!app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                        <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
+                      </View>
                     </Pressable>
                     <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
@@ -758,8 +770,11 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
-                      <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
+                    <Pressable class="w-[48px] h-[48px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                      <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] overflow-hidden" resizeMode="contain" />
+                      <View :if="!app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                        <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
+                      </View>
                     </Pressable>
                     <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
@@ -781,8 +796,11 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
-                      <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
+                    <Pressable class="w-[48px] h-[48px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                      <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] overflow-hidden" resizeMode="contain" />
+                      <View :if="!app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                        <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
+                      </View>
                     </Pressable>
                     <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
@@ -815,8 +833,9 @@ onMount(() => {
                   :key="pkg.name"
                   class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                 >
-                  <Pressable class="w-[44px] h-[44px] rounded-[11px] items-center justify-center" style="background-color: #0284c724" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
-                    <Icon symbol="shippingbox.fill" class="w-[20px] h-[20px]" style="color: #38bdf8" />
+                  <Pressable class="w-[44px] h-[44px] rounded-[11px] overflow-hidden items-center justify-center" style="background-color: #80808018" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
+                    <Image :if="pkg.iconUrl" :src="pkg.iconUrl" class="w-[44px] h-[44px] rounded-[11px] overflow-hidden" resizeMode="contain" />
+                    <Icon :if="!pkg.iconUrl" symbol="shippingbox.fill" class="w-[20px] h-[20px]" style="color: #38bdf8" />
                   </Pressable>
                   <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
                     <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="pkg.name" />
@@ -906,7 +925,8 @@ onMount(() => {
                   :style="selectedApp()?.domain === app.domain ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedAppDomain.set(app.domain)"
                 >
-                  <View class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                  <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
+                  <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                     <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
                   </View>
                   <View class="flex-1 flex-col gap-[2px] min-w-0">
@@ -929,7 +949,8 @@ onMount(() => {
             <View :if="selectedApp()" class="flex-col gap-[18px] px-[28px] py-[22px]">
               <!-- Product Hero (Big Squircle Icon + Title + Capsule Actions) -->
               <View class="flex-row items-start gap-[18px]">
-                <View class="w-[84px] h-[84px] rounded-[20px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                <Image :if="selectedAppIconUrl()" :src="selectedAppIconUrl()" class="w-[84px] h-[84px] rounded-[20px] overflow-hidden" resizeMode="contain" />
+                <View :if="!selectedAppIconUrl()" class="w-[84px] h-[84px] rounded-[20px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
                   <Icon :symbol="selectedAppSymbol()" class="w-[40px] h-[40px]" style="color: #ffffff" />
                 </View>
                 <View class="flex-1 flex-col gap-[3px]">
@@ -1132,15 +1153,21 @@ onMount(() => {
                 <Pressable
                   :for="pkg in pkgResults()"
                   :key="pkg.name"
-                  class="flex-col gap-[3px] px-[11px] py-[9px] rounded-[10px]"
+                  class="flex-row items-center gap-[10px] px-[10px] py-[9px] rounded-[10px]"
                   :style="selectedPkg()?.name === pkg.name ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedPkgName.set(pkg.name)"
                 >
-                  <View class="flex-row items-center justify-between gap-[8px]">
-                    <Text class="text-[13px] font-semibold flex-1" style="color: label" :numberOfLines="1" :text="pkg.name" />
-                    <Text class="text-[11px] font-mono" style="color: #38bdf8" :text="pkg.version ? ('v' + pkg.version) : 'latest'" />
+                  <Image :if="pkg.iconUrl" :src="pkg.iconUrl" class="w-[32px] h-[32px] rounded-[8px] overflow-hidden" resizeMode="contain" />
+                  <View :if="!pkg.iconUrl" class="w-[32px] h-[32px] rounded-[8px] items-center justify-center" style="background-color: #0284c724">
+                    <Icon symbol="shippingbox.fill" class="w-[15px] h-[15px]" style="color: #38bdf8" />
                   </View>
-                  <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="pkg.description || 'Published on pantry.dev registry'" />
+                  <View class="flex-1 flex-col gap-[2px] min-w-0">
+                    <View class="flex-row items-center justify-between gap-[8px]">
+                      <Text class="text-[13px] font-semibold flex-1" style="color: label" :numberOfLines="1" :text="pkg.name" />
+                      <Text class="text-[11px] font-mono" style="color: #38bdf8" :text="pkg.version ? ('v' + pkg.version) : 'latest'" />
+                    </View>
+                    <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="pkg.description || 'Published on pantry.dev registry'" />
+                  </View>
                 </Pressable>
               </View>
             </ScrollView>
@@ -1151,7 +1178,8 @@ onMount(() => {
             <View :if="selectedPkg()" class="flex-col gap-[18px] px-[28px] py-[22px]">
               <!-- Hero -->
               <View class="flex-row items-start gap-[18px]">
-                <View class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                <Image :if="selectedPkg()?.iconUrl" :src="selectedPkg()?.iconUrl || ''" class="w-[74px] h-[74px] rounded-[18px] overflow-hidden" resizeMode="contain" />
+                <View :if="!selectedPkg()?.iconUrl" class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
                   <Icon symbol="shippingbox.fill" class="w-[34px] h-[34px]" style="color: #ffffff" />
                 </View>
                 <View class="flex-1 flex-col gap-[3px]">
@@ -1294,8 +1322,11 @@ onMount(() => {
                   :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
                 >
                   <View class="flex-row items-center gap-[14px] flex-1 min-w-0">
-                    <Pressable class="w-[46px] h-[46px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
-                      <Icon :symbol="app.symbol" class="w-[21px] h-[21px]" style="color: #ffffff" />
+                    <Pressable class="w-[46px] h-[46px] rounded-[11px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                      <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[46px] h-[46px] rounded-[11px] overflow-hidden" resizeMode="contain" />
+                      <View :if="!app.iconUrl" class="w-[46px] h-[46px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                        <Icon :symbol="app.symbol" class="w-[21px] h-[21px]" style="color: #ffffff" />
+                      </View>
                     </Pressable>
                     <View class="flex-col gap-[2px] flex-1 min-w-0">
                       <View class="flex-row items-center gap-[8px]">
@@ -1323,8 +1354,11 @@ onMount(() => {
                   :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
                 >
                   <View class="flex-row items-center gap-[12px] flex-1 min-w-0">
-                    <Pressable class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
-                      <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
+                    <Pressable class="w-[38px] h-[38px] rounded-[9px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                      <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
+                      <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                        <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
+                      </View>
                     </Pressable>
                     <View class="flex-col gap-[1px] flex-1 min-w-0">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
@@ -1435,7 +1469,8 @@ onMount(() => {
             <View :if="selectedProject()" class="flex-col gap-[18px] px-[28px] py-[22px]">
               <!-- Workspace Hero -->
               <View class="flex-row items-start gap-[18px]">
-                <View class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                <Image :if="selectedProject()?.isStacks && stacksIconUrl()" :src="stacksIconUrl()" class="w-[74px] h-[74px] rounded-[18px] overflow-hidden" resizeMode="contain" />
+                <View :if="!(selectedProject()?.isStacks && stacksIconUrl())" class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
                   <Icon symbol="folder.fill" class="w-[34px] h-[34px]" style="color: #ffffff" />
                 </View>
                 <View class="flex-1 flex-col gap-[3px]">

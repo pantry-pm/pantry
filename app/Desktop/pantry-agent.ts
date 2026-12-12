@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import desktopCatalog from '../../catalog/desktop.json'
+import { BUNDLED_APP_ICONS } from './bundled-icons'
 
 export interface PantryAppItem {
   domain: string
@@ -15,6 +16,7 @@ export interface PantryAppItem {
   category: string
   publisher: string
   symbol: string
+  iconUrl: string
   accent: string
   featured: boolean
   staffPick: boolean
@@ -78,6 +80,7 @@ interface BinaryMetadata {
 const HQ_SUITE_META: Record<string, {
   bundleName: string
   symbol: string
+  iconUrl: string
   accent: string
   homepage: string
   order: number
@@ -679,6 +682,117 @@ export function createPantryDesktopAgent(): AgentHandler {
     return next
   }
 
+  const iconMemoryCache = new Map<string, string>()
+
+  function remoteFaviconUrl(host: string): string {
+    const clean = host.replace(/^https?:\/\//, '').split('/')[0].trim()
+    if (!clean)
+      return ''
+    return `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encodeURIComponent(clean)}&size=128`
+  }
+
+  function extractInstalledAppIconDataUrl(appPath: string, domain: string): string {
+    const memKey = `app:${appPath}`
+    const cached = iconMemoryCache.get(memKey)
+    if (cached !== undefined)
+      return cached
+
+    const cacheDir = join(defaultDataDir(), 'icon-cache')
+    const slug = domain.replace(/[^a-z0-9.-]/gi, '_')
+    const cacheFile = join(cacheDir, `${slug}.png`)
+    if (existsSync(cacheFile)) {
+      try {
+        const b64 = readFileSync(cacheFile).toString('base64')
+        const url = `data:image/png;base64,${b64}`
+        iconMemoryCache.set(memKey, url)
+        return url
+      }
+      catch {}
+    }
+
+    const resDir = join(appPath, 'Contents/Resources')
+    const plist = join(appPath, 'Contents/Info.plist')
+    let icnsPath = ''
+    if (existsSync(plist)) {
+      const iconField = readPlistField(plist, 'CFBundleIconFile')
+      if (iconField) {
+        const name = iconField.endsWith('.icns') ? iconField : `${iconField}.icns`
+        const candidate = join(resDir, name)
+        if (existsSync(candidate))
+          icnsPath = candidate
+      }
+    }
+    if (!icnsPath && existsSync(resDir)) {
+      try {
+        const files = readdirSync(resDir).filter(f => f.endsWith('.icns') && !f.toLowerCase().includes('document'))
+        if (files.length > 0)
+          icnsPath = join(resDir, files[0])
+      }
+      catch {}
+    }
+
+    if (icnsPath) {
+      try {
+        mkdirSync(cacheDir, { recursive: true })
+        execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '128', icnsPath, '--out', cacheFile], {
+          stdio: 'ignore',
+          timeout: 3000,
+        })
+        if (existsSync(cacheFile)) {
+          const b64 = readFileSync(cacheFile).toString('base64')
+          const url = `data:image/png;base64,${b64}`
+          iconMemoryCache.set(memKey, url)
+          return url
+        }
+      }
+      catch {}
+    }
+
+    iconMemoryCache.set(memKey, '')
+    return ''
+  }
+
+  function resolveAppIconUrl(domain: string, installedPath: string): string {
+    if (BUNDLED_APP_ICONS[domain])
+      return BUNDLED_APP_ICONS[domain]
+    if (installedPath) {
+      const extracted = extractInstalledAppIconDataUrl(installedPath, domain)
+      if (extracted)
+        return extracted
+    }
+    return remoteFaviconUrl(domain)
+  }
+
+  function resolvePackageIconUrl(name: string): string {
+    const lower = name.toLowerCase().trim()
+    if (lower === 'stacks' || lower.startsWith('@stacksjs/') || lower.startsWith('stacksjs.com/buddy'))
+      return BUNDLED_APP_ICONS.stacks || ''
+    if (lower === 'bun' || lower.endsWith('/bun') || lower.startsWith('bun.sh') || lower.startsWith('bun.com'))
+      return remoteFaviconUrl('bun.sh')
+    if (lower === 'zig' || lower.startsWith('ziglang') || lower.endsWith('/zig'))
+      return remoteFaviconUrl('ziglang.org')
+    if (lower === 'pantry' || lower.startsWith('@pantry/') || lower.startsWith('pantry.dev'))
+      return BUNDLED_APP_ICONS['pantry.dev'] || ''
+    if (lower.startsWith('node') || lower.includes('nodejs'))
+      return remoteFaviconUrl('nodejs.org')
+    if (lower.startsWith('python'))
+      return remoteFaviconUrl('python.org')
+    if (lower.startsWith('php'))
+      return remoteFaviconUrl('php.net')
+    if (lower.startsWith('rust') || lower.startsWith('cargo'))
+      return remoteFaviconUrl('rust-lang.org')
+    if (lower.startsWith('go.') || lower === 'go' || lower === 'golang')
+      return remoteFaviconUrl('go.dev')
+    if (lower.startsWith('deno'))
+      return remoteFaviconUrl('deno.com')
+    if (lower.includes('.')) {
+      const host = lower.split('/')[0]
+      if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host))
+        return remoteFaviconUrl(host)
+    }
+    return BUNDLED_APP_ICONS['pantry.dev'] || ''
+  }
+
   async function buildOverview(force = false) {
     const settings = readSettings()
     const installedMap = scanInstalledApplications()
@@ -720,6 +834,7 @@ export function createPantryDesktopAgent(): AgentHandler {
         category: entry.category,
         publisher,
         symbol: hq?.symbol || CATALOG_SYMBOLS[entry.domain] || CATEGORY_SYMBOLS[entry.category] || 'app.fill',
+        iconUrl: resolveAppIconUrl(entry.domain, installed?.path || ''),
         accent: hq?.accent || '#0284c7',
         featured: Boolean(hq),
         staffPick: STAFF_PICK_DOMAINS.has(entry.domain),
@@ -763,6 +878,10 @@ export function createPantryDesktopAgent(): AgentHandler {
       platform,
       cli,
       token,
+      icons: {
+        pantry: BUNDLED_APP_ICONS['pantry.dev'] || '',
+        stacks: BUNDLED_APP_ICONS.stacks || '',
+      },
       apps,
       projects,
       counts: {
@@ -969,8 +1088,12 @@ export function createPantryDesktopAgent(): AgentHandler {
           headers: { Accept: 'application/json' },
           signal: AbortSignal.timeout(10_000),
         })
-        const body = await res.json().catch(() => ({ results: [] })) as { results?: unknown[] }
-        return json({ ok: res.ok, results: Array.isArray(body.results) ? body.results : [] })
+        const body = await res.json().catch(() => ({ results: [] })) as { results?: Array<Record<string, unknown>> }
+        const results = (Array.isArray(body.results) ? body.results : []).map(item => ({
+          ...item,
+          iconUrl: resolvePackageIconUrl(String(item.name ?? '')),
+        }))
+        return json({ ok: res.ok, results })
       }
       catch (err) {
         return json({ ok: false, results: [], error: err instanceof Error ? err.message : 'Search failed.' }, 502)

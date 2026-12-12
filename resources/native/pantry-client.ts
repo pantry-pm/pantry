@@ -13,6 +13,7 @@ export interface PantryAppItem {
   category: string
   publisher: string
   symbol: string
+  iconUrl: string
   accent: string
   featured: boolean
   staffPick: boolean
@@ -50,6 +51,7 @@ export interface PantrySearchPackage {
   author: string
   downloads: number
   keywords: string[]
+  iconUrl: string
 }
 
 export interface PantrySettingsState {
@@ -72,6 +74,10 @@ export interface PantryOverviewData {
   token: {
     configured: boolean
     source: string
+  }
+  icons?: {
+    pantry: string
+    stacks: string
   }
   apps: PantryAppItem[]
   projects: LocalPantryProject[]
@@ -237,6 +243,7 @@ export async function searchPantryRegistry(query: string): Promise<PantrySearchP
     author: typeof row.author === 'string' ? row.author : '',
     downloads: Number(row.downloads ?? 0) || 0,
     keywords: Array.isArray(row.keywords) ? row.keywords.map(String).slice(0, 5) : [],
+    iconUrl: String(row.iconUrl ?? ''),
   })).filter(r => r.name.length > 0)
 }
 
