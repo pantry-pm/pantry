@@ -233,19 +233,16 @@ function storePillLabel(app: PantryAppItem): string {
   return 'GET'
 }
 
-function listPillBg(app: PantryAppItem): string {
+// Authentic Mac App Store capsule tones: solid blue for UPDATE, soft translucent capsule with bright sky blue text for GET/OPEN
+function appStorePillBg(app: PantryAppItem): string {
   if (app.updateAvailable)
     return 'background-color: #0284c7'
-  if (app.installed)
-    return 'background-color: #80808030'
-  return 'background-color: #0284c72b'
+  return 'background-color: #8080802e'
 }
 
-function listPillTextStyle(app: PantryAppItem): string {
+function appStorePillText(app: PantryAppItem): string {
   if (app.updateAvailable)
     return 'color: #ffffff'
-  if (app.installed)
-    return 'color: label'
   return 'color: #38bdf8'
 }
 
@@ -477,461 +474,420 @@ onMount(() => {
 </script>
 
 <View class="flex-1 flex-row bg-gradient-to-br from-[#0369a1] via-[#0c4a6e] to-[#082f49]" testID="pantry-main">
-  <!-- Single-Color Pantry Storefront Sidebar -->
-  <View class="w-[224px] shrink-0 flex-col justify-between pt-[48px] pb-[14px] px-[12px]">
+  <!-- Clean Mac App Store Sidebar (Single-Color Pantry Ocean Theme) -->
+  <View class="w-[216px] shrink-0 flex-col justify-between pt-[48px] pb-[14px] px-[12px]">
     <View class="flex-col">
-      <!-- Sleek Frosted Store Search Button (Dark & Light Mode Safe) -->
+      <!-- Frosted App Store Search Trigger -->
       <Pressable
-        class="flex-row items-center gap-[8px] h-[32px] px-[10px] mb-[12px] rounded-[9px] border"
-        style="background-color: #ffffff18; border-color: #ffffff28"
+        class="flex-row items-center gap-[8px] h-[30px] px-[10px] mb-[14px] rounded-[8px] border"
+        style="background-color: #ffffff18; border-color: #ffffff26"
         @click="focusStoreSearch()"
       >
         <Icon symbol="magnifyingglass" class="w-[12px] h-[12px]" style="color: #ffffffb8" />
-        <Text class="flex-1 text-[12px] font-medium" style="color: #ffffffb8" :text="'Search store...'" />
-        <Text class="text-[10px] font-medium" style="color: #ffffff78" :text="'⌘F'" />
+        <Text class="flex-1 text-[12px] font-medium pt-[2px]" style="color: #ffffffb8" :text="'Search'" />
+        <Text class="text-[10px] font-medium pt-[2px]" style="color: #ffffff78" :text="'⌘F'" />
       </Pressable>
 
-      <!-- Discover -->
-      <Pressable
-        class="flex-row items-center gap-[10px] h-[38px] px-[10px] rounded-[10px]"
-        :style="activeSection() === 'discover' ? 'background-color: #ffffff2c' : 'background-color: transparent'"
-        @click="activeSection.set('discover')"
-      >
-        <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-          <Icon symbol="sparkles" class="w-[13px] h-[13px]" style="color: #ffffff" />
-        </View>
-        <Text class="flex-1 text-[13px] font-semibold" style="color: #ffffff" :text="'Discover'" />
-      </Pressable>
-
-      <View class="h-[1px] my-[10px] mx-[4px]" style="background-color: #ffffff20" />
-
-      <!-- Marketplace Sections -->
-      <View class="flex-col gap-[3px]">
+      <!-- Mac App Store Navigation Items (Pure SF Symbols, Zero Clunky Boxes) -->
+      <View class="flex-col gap-[2px]">
         <Pressable
-          class="flex-row items-center gap-[10px] h-[38px] px-[10px] rounded-[10px]"
-          :style="activeSection() === 'apps' ? 'background-color: #ffffff2c' : 'background-color: transparent'"
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'discover' ? 'background-color: #ffffff26' : 'background-color: transparent'"
+          @click="activeSection.set('discover')"
+        >
+          <Icon symbol="star.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'discover' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Discover'" />
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'apps' ? 'background-color: #ffffff26' : 'background-color: transparent'"
           @click="activeSection.set('apps')"
         >
-          <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-            <Icon symbol="square.grid.2x2.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Apps'" />
-          <Text class="text-[11px] font-medium" style="color: #ffffff80" :text="String(counts().totalApps)" />
+          <Icon symbol="square.grid.2x2.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'apps' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Apps'" />
+          <Text class="text-[11px] font-medium pt-[2px]" style="color: #ffffff80" :text="String(counts().totalApps)" />
         </Pressable>
 
         <Pressable
-          class="flex-row items-center gap-[10px] h-[38px] px-[10px] rounded-[10px]"
-          :style="activeSection() === 'packages' ? 'background-color: #ffffff2c' : 'background-color: transparent'"
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'packages' ? 'background-color: #ffffff26' : 'background-color: transparent'"
           @click="activeSection.set('packages')"
         >
-          <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-            <Icon symbol="shippingbox.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Packages'" />
+          <Icon symbol="shippingbox.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'packages' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Packages'" />
         </Pressable>
 
         <Pressable
-          class="flex-row items-center gap-[10px] h-[38px] px-[10px] rounded-[10px]"
-          :style="activeSection() === 'updates' ? 'background-color: #ffffff2c' : 'background-color: transparent'"
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'updates' ? 'background-color: #ffffff26' : 'background-color: transparent'"
           @click="activeSection.set('updates')"
         >
-          <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-            <Icon symbol="arrow.down.circle.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Updates'" />
-          <View :if="counts().updatesAvailable > 0" class="min-w-[22px] h-[18px] px-[6px] rounded-full items-center justify-center" style="background-color: #ffffff">
-            <Text class="text-[10px] font-bold text-center" style="color: #0c4a6e" :text="formatCount(counts().updatesAvailable)" />
+          <Icon symbol="arrow.down.circle.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'updates' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Updates'" />
+          <View :if="counts().updatesAvailable > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" style="background-color: #ffffff">
+            <Text class="text-[10px] font-bold text-center pt-[3px]" style="color: #0c4a6e" :text="formatCount(counts().updatesAvailable)" />
           </View>
         </Pressable>
 
         <Pressable
-          class="flex-row items-center gap-[10px] h-[38px] px-[10px] rounded-[10px]"
-          :style="activeSection() === 'workspaces' ? 'background-color: #ffffff2c' : 'background-color: transparent'"
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'workspaces' ? 'background-color: #ffffff26' : 'background-color: transparent'"
           @click="activeSection.set('workspaces')"
         >
-          <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-            <Icon symbol="folder.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
-          </View>
-          <Text class="flex-1 text-[13px] font-medium" style="color: #ffffff" :text="'Workspaces'" />
+          <Icon symbol="folder.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'workspaces' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Workspaces'" />
         </Pressable>
       </View>
     </View>
 
-    <!-- Storefront Footer (Aligned Left Edge) -->
+    <!-- Storefront Footer -->
     <View class="flex-col gap-[8px]">
       <Pressable
-        class="flex-row items-center gap-[10px] h-[36px] px-[10px] rounded-[10px]"
+        class="flex-row items-center gap-[10px] h-[32px] px-[10px] rounded-[8px]"
         style="background-color: transparent"
         @click="openSettings('registry')"
       >
-        <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center" style="background-color: #ffffff1a">
-          <Icon symbol="gearshape.fill" class="w-[13px] h-[13px]" style="color: #ffffffd8" />
-        </View>
-        <Text class="flex-1 text-[13px] font-medium" style="color: #ffffffe8" :text="'Settings'" />
-        <Text class="text-[10px] font-medium" style="color: #ffffff78" :text="'⌘,'" />
+        <Icon symbol="gearshape.fill" class="w-[14px] h-[14px]" style="color: #ffffffb8" />
+        <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffffe6" :text="'Settings'" />
+        <Text class="text-[10px] font-medium pt-[2px]" style="color: #ffffff78" :text="'⌘,'" />
       </Pressable>
 
-      <View class="h-[1px] mx-[4px]" style="background-color: #ffffff20" />
+      <View class="h-[1px] mx-[4px]" style="background-color: #ffffff1f" />
 
       <Pressable
-        class="flex-row items-center gap-[10px] px-[10px] py-[9px] rounded-[11px]"
-        style="background-color: #ffffff16"
+        class="flex-row items-center gap-[10px] px-[10px] py-[8px] rounded-[10px]"
+        style="background-color: #ffffff14"
         @click="openSettings('registry')"
       >
-        <View class="w-[26px] h-[26px] rounded-[7px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+        <View class="w-[26px] h-[26px] rounded-full items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
           <Icon symbol="checkmark.shield.fill" class="w-[13px] h-[13px]" style="color: #ffffff" />
         </View>
         <View class="flex-col gap-[1px] flex-1 min-w-0">
           <Text class="text-[11px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="registryHost()" />
-          <Text class="text-[10px]" style="color: #ffffff99" :numberOfLines="1" :text="cliSummary()" />
+          <Text class="text-[10px]" style="color: #ffffff96" :numberOfLines="1" :text="cliSummary()" />
         </View>
       </Pressable>
     </View>
   </View>
 
-  <!-- MODE A: Discover Storefront -->
-  <View :if="activeSection() === 'discover'" class="flex-1 flex-col min-w-0">
-    <!-- Top Storefront Toolbar -->
-    <View class="h-[46px] px-[28px] flex-row items-center justify-between">
-      <Text class="text-[13px] font-semibold" style="color: #ffffffd8" :text="'Pantry Marketplace'" />
-      <View class="flex-row items-center gap-[10px]">
-        <Text :if="fetchedAt()" class="text-[11px]" style="color: #ffffff80" :text="'Updated ' + fetchedAt()" />
-        <Pressable
-          :if="counts().updatesAvailable > 0"
-          class="flex-row items-center justify-center gap-[6px] h-[27px] px-[12px] rounded-full"
-          style="background-color: #ffffff"
-          @click="activeSection.set('updates')"
-        >
-          <Icon symbol="arrow.down.circle.fill" class="w-[12px] h-[12px]" style="color: #0c4a6e" />
-          <Text class="text-[11px] font-bold text-center" style="color: #0c4a6e" :text="counts().updatesAvailable + ' Updates'" />
-        </Pressable>
-        <Pressable class="flex-row items-center justify-center gap-[5px] h-[27px] px-[12px] rounded-full" style="background-color: #ffffff1c" @click="refresh(true)">
-          <Icon symbol="arrow.clockwise" class="w-[11px] h-[11px]" style="color: #ffffff" />
-          <Text class="text-[11px] font-medium text-center" style="color: #ffffff" :text="loading() ? 'Refreshing' : 'Refresh'" />
-        </Pressable>
-      </View>
-    </View>
+  <!-- Unified Native Mac App Store Content Sheet (All 5 Tabs) -->
+  <View class="flex-1 py-[10px] pr-[10px] min-w-0">
+    <View class="flex-1 flex-col rounded-[14px] overflow-hidden shadow-lg" style="background-color: windowBackground">
 
-    <ScrollView class="flex-1">
-      <View class="flex-col gap-[22px] px-[28px] pt-[6px] pb-[32px]">
-        <View :if="errorText() || actionStatus()" class="flex-row items-center justify-between p-[12px] rounded-[12px] border" style="background-color: #00000034; border-color: #ffffff34">
-          <Text class="text-[12px] flex-1" style="color: #ffffff" :text="errorText() || actionStatus()" />
-          <Pressable class="px-[10px] py-[4px] rounded-full" style="background-color: #ffffff24" @click="errorText.set(''); actionStatus.set('')">
-            <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Dismiss'" />
-          </Pressable>
-        </View>
-
-        <!-- Editorial Featured Storefront Hero Banner -->
-        <View class="flex-row items-center justify-between gap-[24px] p-[24px] rounded-[20px] border shadow-md bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#0c4a6e]" style="border-color: #ffffff36">
-          <View class="flex-1 flex-col gap-[10px]">
-            <View class="flex-row items-center gap-[8px]">
-              <View class="px-[9px] h-[22px] rounded-full items-center justify-center" style="background-color: #ffffff26">
-                <Text class="text-[10px] font-bold tracking-wider" style="color: #ffffff" :text="'FEATURED COLLECTION'" />
-              </View>
-              <View class="flex-row items-center gap-[4px] px-[9px] h-[22px] rounded-full" style="background-color: #ffffff1a">
-                <Icon symbol="checkmark.shield.fill" class="w-[10px] h-[10px]" style="color: #bae6fd" />
-                <Text class="text-[10px] font-semibold" style="color: #e0f2fe" :text="'SHA-256 & Malware Verified'" />
-              </View>
-            </View>
-
-            <Text class="text-[28px] font-bold" style="color: #ffffff" :text="'The Stacks HQ Suite'" />
-            <Text class="text-[13px] max-w-[520px]" style="color: #ffffffd4" :text="'Six native macOS apps for errors, email, analytics, logs, uptime, and customer support. Signed, auto-wired to your local Stacks projects, and ready in one click.'" />
-
-            <View class="flex-row items-center gap-[10px] pt-[6px]">
-              <Pressable class="flex-row items-center justify-center gap-[7px] h-[34px] px-[16px] rounded-full shadow-md" style="background-color: #ffffff" @click="handleSyncAllHq()">
-                <Icon symbol="arrow.down.circle.fill" class="w-[14px] h-[14px]" style="color: #0c4a6e" />
-                <Text class="text-[12px] font-bold text-center" style="color: #0c4a6e" :text="heroPrimaryCta()" />
-              </Pressable>
-              <Pressable class="flex-row items-center justify-center gap-[6px] h-[34px] px-[15px] rounded-full border" style="background-color: #ffffff18; border-color: #ffffff3c" @click="browseCategory('All')">
-                <Text class="text-[12px] font-semibold text-center" style="color: #ffffff" :text="'Browse All ' + counts().totalApps + ' Apps'" />
-              </Pressable>
-              <Pressable class="flex-row items-center justify-center gap-[6px] h-[34px] px-[14px] rounded-full border" style="background-color: #ffffff14; border-color: #ffffff30" @click="openExternalUrl(registryUrl())">
-                <Icon symbol="safari.fill" class="w-[12px] h-[12px]" style="color: #ffffff" />
-                <Text class="text-[12px] font-semibold text-center" style="color: #ffffff" :text="'pantry.dev'" />
-              </Pressable>
-            </View>
-          </View>
-
-          <!-- Featured 6-App Showcase Cluster -->
-          <View class="w-[276px] shrink-0 flex-col gap-[8px] p-[12px] rounded-[16px] border" style="background-color: #082f4966; border-color: #ffffff26">
-            <View class="flex-row gap-[8px]">
-              <Pressable
-                :for="app in hqRow1()"
-                :key="app.domain"
-                class="flex-1 flex-col items-center gap-[5px] py-[8px] px-[4px] rounded-[11px]"
-                style="background-color: #ffffff14"
-                @click="inspectApp(app)"
-              >
-                <View class="w-[36px] h-[36px] rounded-[10px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-                  <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
-                </View>
-                <Text class="text-[10px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
-              </Pressable>
-            </View>
-            <View class="flex-row gap-[8px]">
-              <Pressable
-                :for="app in hqRow2()"
-                :key="app.domain"
-                class="flex-1 flex-col items-center gap-[5px] py-[8px] px-[4px] rounded-[11px]"
-                style="background-color: #ffffff14"
-                @click="inspectApp(app)"
-              >
-                <View class="w-[36px] h-[36px] rounded-[10px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm">
-                  <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
-                </View>
-                <Text class="text-[10px] font-semibold" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-
-        <!-- Category Quick-Browse Strip -->
-        <ScrollView horizontal="true" class="h-[32px]">
-          <View class="flex-row items-center gap-[7px] h-[32px] pr-[16px]">
+      <!-- ================================================================ -->
+      <!-- SECTION 1: DISCOVER (Authentic Mac App Store Editorial Front)    -->
+      <!-- ================================================================ -->
+      <View :if="activeSection() === 'discover'" class="flex-1 flex-col min-w-0">
+        <!-- App Store Header -->
+        <View class="px-[28px] pt-[16px] pb-[12px] flex-row items-center justify-between border-b" style="border-color: separator">
+          <Text class="text-[22px] font-bold" style="color: label" :text="'Discover'" />
+          <View class="flex-row items-center gap-[10px]">
+            <Text :if="fetchedAt()" class="text-[11px] pt-[1px]" style="color: secondaryLabel" :text="'Updated ' + fetchedAt()" />
             <Pressable
-              :for="cat in discoverCategories"
-              :key="cat"
-              class="h-[28px] px-[12px] rounded-full items-center justify-center border"
-              style="background-color: #ffffff16; border-color: #ffffff28"
-              @click="browseCategory(cat)"
+              :if="counts().updatesAvailable > 0"
+              class="flex-row items-center justify-center gap-[5px] h-[26px] px-[12px] rounded-full"
+              style="background-color: #0284c7"
+              @click="activeSection.set('updates')"
             >
-              <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="cat" />
+              <Icon symbol="arrow.down.circle.fill" class="w-[11px] h-[11px]" style="color: #ffffff" />
+              <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="counts().updatesAvailable + ' Updates'" />
             </Pressable>
+            <Pressable
+              class="flex-row items-center justify-center gap-[5px] h-[26px] px-[12px] rounded-full"
+              style="background-color: #80808026"
+              @click="refresh(true)"
+            >
+              <Icon symbol="arrow.clockwise" class="w-[11px] h-[11px]" style="color: label" />
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="loading() ? 'Refreshing' : 'Refresh'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <ScrollView class="flex-1">
+          <View class="flex-col gap-[22px] px-[28px] pt-[20px] pb-[32px]">
+            <View :if="errorText() || actionStatus()" class="flex-row items-center justify-between px-[14px] py-[10px] rounded-[10px]" style="background-color: #0284c722">
+              <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="errorText() || actionStatus()" />
+              <Pressable class="h-[24px] px-[10px] rounded-full items-center justify-center" style="background-color: #0284c733" @click="errorText.set(''); actionStatus.set('')">
+                <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'Dismiss'" />
+              </Pressable>
+            </View>
+
+            <!-- Editorial Hero Story Card (Mac App Store Style) -->
+            <View class="flex-row items-center justify-between gap-[24px] p-[24px] rounded-[18px] shadow-md bg-gradient-to-br from-[#0284c7] via-[#0369a1] to-[#0c4a6e]">
+              <View class="flex-1 flex-col gap-[8px]">
+                <View class="flex-row items-center gap-[8px]">
+                  <Text class="text-[10px] font-bold tracking-wider" style="color: #bae6fd" :text="'FEATURED COLLECTION'" />
+                  <Text class="text-[10px]" style="color: #ffffff80" :text="'-'" />
+                  <Text class="text-[10px] font-semibold" style="color: #e0f2fe" :text="'SHA-256 & ClamAV Verified'" />
+                </View>
+
+                <Text class="text-[28px] font-bold" style="color: #ffffff" :text="'The Stacks HQ Suite'" />
+                <Text class="text-[13px] max-w-[490px]" style="color: #ffffffd6" :text="'Six native macOS apps for errors, email, analytics, logs, uptime, and customer support. Signed, auto-wired to your local projects, and ready in one click.'" />
+
+                <View class="flex-row items-center gap-[10px] pt-[8px]">
+                  <Pressable class="flex-row items-center justify-center gap-[6px] h-[32px] px-[16px] rounded-full shadow-sm" style="background-color: #ffffff" @click="handleSyncAllHq()">
+                    <Icon symbol="arrow.down.circle.fill" class="w-[13px] h-[13px]" style="color: #0c4a6e" />
+                    <Text class="text-[12px] font-bold text-center pt-[2px]" style="color: #0c4a6e" :text="heroPrimaryCta()" />
+                  </Pressable>
+                  <Pressable class="h-[32px] px-[15px] rounded-full items-center justify-center" style="background-color: #ffffff24" @click="browseCategory('All')">
+                    <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #ffffff" :text="'Browse All ' + counts().totalApps + ' Apps'" />
+                  </Pressable>
+                </View>
+              </View>
+
+              <!-- 6-App Showcase Cluster -->
+              <View class="w-[286px] shrink-0 flex-col gap-[8px] p-[11px] rounded-[14px]" style="background-color: #082f4966">
+                <View class="flex-row gap-[8px]">
+                  <Pressable
+                    :for="app in hqRow1()"
+                    :key="app.domain"
+                    class="flex-1 flex-col items-center gap-[5px] py-[8px] px-[2px] rounded-[10px]"
+                    style="background-color: #ffffff14"
+                    @click="inspectApp(app)"
+                  >
+                    <View class="w-[34px] h-[34px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                      <Icon :symbol="app.symbol" class="w-[17px] h-[17px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[10px] font-semibold text-center" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
+                  </Pressable>
+                </View>
+                <View class="flex-row gap-[8px]">
+                  <Pressable
+                    :for="app in hqRow2()"
+                    :key="app.domain"
+                    class="flex-1 flex-col items-center gap-[5px] py-[8px] px-[2px] rounded-[10px]"
+                    style="background-color: #ffffff14"
+                    @click="inspectApp(app)"
+                  >
+                    <View class="w-[34px] h-[34px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                      <Icon :symbol="app.symbol" class="w-[17px] h-[17px]" style="color: #ffffff" />
+                    </View>
+                    <Text class="text-[10px] font-semibold text-center" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            <!-- Category Quick-Browse Strip -->
+            <View class="flex-row items-center gap-[7px] flex-wrap">
+              <Pressable
+                :for="cat in discoverCategories"
+                :key="cat"
+                class="h-[27px] px-[12px] rounded-full items-center justify-center"
+                style="background-color: #80808024"
+                @click="browseCategory(cat)"
+              >
+                <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="cat" />
+              </Pressable>
+            </View>
+
+            <!-- SHELF 1: Mac App Store 3-Column List (HQ Suite) -->
+            <View class="flex-col gap-[12px] pt-[16px] border-t" style="border-color: separator">
+              <View class="flex-row items-baseline justify-between">
+                <Text class="text-[18px] font-bold" style="color: label" :text="'HQ Suite for macOS'" />
+                <Pressable @click="browseCategory('HQ Suite')">
+                  <Text class="text-[12px] font-medium" style="color: #38bdf8" :text="'See All'" />
+                </Pressable>
+              </View>
+
+              <View class="flex-col">
+                <View class="flex-row gap-[20px] pb-[14px] border-b" style="border-color: separator">
+                  <View
+                    :for="app in hqRow1()"
+                    :key="app.domain"
+                    class="flex-1 min-w-0 flex-row items-center gap-[12px]"
+                  >
+                    <Pressable class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm" @click="inspectApp(app)">
+                      <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
+                    </Pressable>
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                      <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
+                      <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
+                      <Text class="text-[10px]" style="color: #38bdf8" :numberOfLines="1" :text="appVersionSubtitle(app)" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[26px] min-w-[66px] px-[12px] rounded-full items-center justify-center"
+                      :style="appStorePillBg(app)"
+                      @click="handleAppAction(app)"
+                    >
+                      <Text class="text-[11px] font-bold text-center pt-[2px]" :style="appStorePillText(app)" :text="storePillLabel(app)" />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View class="flex-row gap-[20px] pt-[14px]">
+                  <View
+                    :for="app in hqRow2()"
+                    :key="app.domain"
+                    class="flex-1 min-w-0 flex-row items-center gap-[12px]"
+                  >
+                    <Pressable class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm" @click="inspectApp(app)">
+                      <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
+                    </Pressable>
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                      <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
+                      <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
+                      <Text class="text-[10px]" style="color: #38bdf8" :numberOfLines="1" :text="appVersionSubtitle(app)" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[26px] min-w-[66px] px-[12px] rounded-full items-center justify-center"
+                      :style="appStorePillBg(app)"
+                      @click="handleAppAction(app)"
+                    >
+                      <Text class="text-[11px] font-bold text-center pt-[2px]" :style="appStorePillText(app)" :text="storePillLabel(app)" />
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            <!-- SHELF 2: Essential Developer Apps (Mac App Store 3-Column List) -->
+            <View :if="staffPickApps().length > 0" class="flex-col gap-[12px] pt-[16px] border-t" style="border-color: separator">
+              <View class="flex-row items-baseline justify-between">
+                <Text class="text-[18px] font-bold" style="color: label" :text="'Essential Developer Apps'" />
+                <Pressable @click="browseCategory('Development')">
+                  <Text class="text-[12px] font-medium" style="color: #38bdf8" :text="'See All'" />
+                </Pressable>
+              </View>
+
+              <View class="flex-col">
+                <View class="flex-row gap-[20px] pb-[14px] border-b" style="border-color: separator">
+                  <View
+                    :for="app in staffRow1()"
+                    :key="app.domain"
+                    class="flex-1 min-w-0 flex-row items-center gap-[12px]"
+                  >
+                    <Pressable class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
+                      <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
+                    </Pressable>
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                      <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
+                      <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[26px] min-w-[66px] px-[12px] rounded-full items-center justify-center"
+                      :style="appStorePillBg(app)"
+                      @click="handleAppAction(app)"
+                    >
+                      <Text class="text-[11px] font-bold text-center pt-[2px]" :style="appStorePillText(app)" :text="storePillLabel(app)" />
+                    </Pressable>
+                  </View>
+                </View>
+
+                <View :if="staffRow2().length > 0" class="flex-row gap-[20px] pt-[14px]">
+                  <View
+                    :for="app in staffRow2()"
+                    :key="app.domain"
+                    class="flex-1 min-w-0 flex-row items-center gap-[12px]"
+                  >
+                    <Pressable class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
+                      <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
+                    </Pressable>
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                      <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
+                      <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[26px] min-w-[66px] px-[12px] rounded-full items-center justify-center"
+                      :style="appStorePillBg(app)"
+                      @click="handleAppAction(app)"
+                    >
+                      <Text class="text-[11px] font-bold text-center pt-[2px]" :style="appStorePillText(app)" :text="storePillLabel(app)" />
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            <!-- SHELF 3: Trending Packages & CLIs -->
+            <View :if="trendingPkgs().length > 0" class="flex-col gap-[12px] pt-[16px] border-t" style="border-color: separator">
+              <View class="flex-row items-baseline justify-between">
+                <Text class="text-[18px] font-bold" style="color: label" :text="'Trending Packages & CLIs'" />
+                <Pressable @click="activeSection.set('packages')">
+                  <Text class="text-[12px] font-medium" style="color: #38bdf8" :text="'See All'" />
+                </Pressable>
+              </View>
+
+              <View class="flex-row gap-[20px]">
+                <View
+                  :for="pkg in trendingPkgs()"
+                  :key="pkg.name"
+                  class="flex-1 min-w-0 flex-row items-center gap-[12px]"
+                >
+                  <Pressable class="w-[44px] h-[44px] rounded-[11px] items-center justify-center" style="background-color: #0284c724" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
+                    <Icon symbol="shippingbox.fill" class="w-[20px] h-[20px]" style="color: #38bdf8" />
+                  </Pressable>
+                  <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
+                    <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="pkg.name" />
+                    <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="pkg.description || ('v' + (pkg.version || 'latest'))" />
+                  </Pressable>
+                  <Pressable class="h-[26px] min-w-[60px] px-[12px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="installRegistryPackage(pkg.name)">
+                    <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #38bdf8" :text="installingPkg() === pkg.name ? '...' : 'GET'" />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
           </View>
         </ScrollView>
-
-        <!-- SHELF 1: HQ Suite Storefront -->
-        <View class="flex-col gap-[12px]">
-          <View class="flex-row items-end justify-between">
-            <View class="flex-col gap-[2px]">
-              <Text class="text-[10px] font-bold tracking-wider" style="color: #bae6fd" :text="'OFFICIAL SUITE'" />
-              <Text class="text-[18px] font-bold" style="color: #ffffff" :text="'HQ Suite for macOS'" />
-            </View>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff1e" @click="browseCategory('HQ Suite')">
-              <Text class="text-[11px] font-semibold text-center" style="color: #ffffff" :text="'See All'" />
-            </Pressable>
-          </View>
-
-          <View class="flex-col gap-[10px]">
-            <View class="flex-row gap-[10px]">
-              <View
-                :for="app in hqRow1()"
-                :key="app.domain"
-                class="flex-1 min-w-0 flex-col justify-between gap-[11px] p-[14px] rounded-[15px] border"
-                style="background-color: #ffffff14; border-color: #ffffff24"
-              >
-                <View class="flex-row items-center gap-[10px]">
-                  <Pressable class="w-[42px] h-[42px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm" @click="inspectApp(app)">
-                    <Icon :symbol="app.symbol" class="w-[20px] h-[20px]" style="color: #ffffff" />
-                  </Pressable>
-                  <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
-                    <Text class="text-[14px] font-bold" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
-                    <Text class="text-[11px]" style="color: #bae6fd" :numberOfLines="1" :text="appVersionSubtitle(app)" />
-                  </Pressable>
-                  <Pressable
-                    class="h-[25px] min-w-[62px] px-[11px] rounded-full items-center justify-center"
-                    :style="app.installed && !app.updateAvailable ? 'background-color: #ffffff24' : 'background-color: #ffffff'"
-                    @click="handleAppAction(app)"
-                  >
-                    <Text class="text-[10px] font-bold text-center" :style="app.installed && !app.updateAvailable ? 'color: #ffffff' : 'color: #0c4a6e'" :text="storePillLabel(app)" />
-                  </Pressable>
-                </View>
-                <Text class="text-[12px]" style="color: #ffffffc8" :numberOfLines="2" :text="app.desc" />
-              </View>
-            </View>
-
-            <View class="flex-row gap-[10px]">
-              <View
-                :for="app in hqRow2()"
-                :key="app.domain"
-                class="flex-1 min-w-0 flex-col justify-between gap-[11px] p-[14px] rounded-[15px] border"
-                style="background-color: #ffffff14; border-color: #ffffff24"
-              >
-                <View class="flex-row items-center gap-[10px]">
-                  <Pressable class="w-[42px] h-[42px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-sm" @click="inspectApp(app)">
-                    <Icon :symbol="app.symbol" class="w-[20px] h-[20px]" style="color: #ffffff" />
-                  </Pressable>
-                  <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
-                    <Text class="text-[14px] font-bold" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
-                    <Text class="text-[11px]" style="color: #bae6fd" :numberOfLines="1" :text="appVersionSubtitle(app)" />
-                  </Pressable>
-                  <Pressable
-                    class="h-[25px] min-w-[62px] px-[11px] rounded-full items-center justify-center"
-                    :style="app.installed && !app.updateAvailable ? 'background-color: #ffffff24' : 'background-color: #ffffff'"
-                    @click="handleAppAction(app)"
-                  >
-                    <Text class="text-[10px] font-bold text-center" :style="app.installed && !app.updateAvailable ? 'color: #ffffff' : 'color: #0c4a6e'" :text="storePillLabel(app)" />
-                  </Pressable>
-                </View>
-                <Text class="text-[12px]" style="color: #ffffffc8" :numberOfLines="2" :text="app.desc" />
-              </View>
-            </View>
-          </View>
-        </View>
-
-        <!-- SHELF 2: Staff Picks -->
-        <View :if="staffPickApps().length > 0" class="flex-col gap-[12px]">
-          <View class="flex-row items-end justify-between">
-            <View class="flex-col gap-[2px]">
-              <Text class="text-[10px] font-bold tracking-wider" style="color: #bae6fd" :text="'STAFF PICKS'" />
-              <Text class="text-[18px] font-bold" style="color: #ffffff" :text="'Essential Developer Apps'" />
-            </View>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff1e" @click="browseCategory('Development')">
-              <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'See All'" />
-            </Pressable>
-          </View>
-
-          <View class="flex-col gap-[10px]">
-            <View class="flex-row gap-[10px]">
-              <View
-                :for="app in staffRow1()"
-                :key="app.domain"
-                class="flex-1 min-w-0 flex-row items-center gap-[11px] p-[13px] rounded-[14px] border"
-                style="background-color: #ffffff10; border-color: #ffffff20"
-              >
-                <Pressable class="w-[40px] h-[40px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
-                  <Icon :symbol="app.symbol" class="w-[19px] h-[19px]" style="color: #ffffff" />
-                </Pressable>
-                <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
-                  <Text class="text-[13px] font-bold" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
-                  <Text class="text-[11px]" style="color: #ffffffa8" :numberOfLines="1" :text="app.desc" />
-                </Pressable>
-                <Pressable
-                  class="h-[25px] min-w-[58px] px-[11px] rounded-full items-center justify-center"
-                  :style="app.installed ? 'background-color: #ffffff24' : 'background-color: #ffffff'"
-                  @click="handleAppAction(app)"
-                >
-                  <Text class="text-[10px] font-bold text-center" :style="app.installed ? 'color: #ffffff' : 'color: #0c4a6e'" :text="storePillLabel(app)" />
-                </Pressable>
-              </View>
-            </View>
-
-            <View :if="staffRow2().length > 0" class="flex-row gap-[10px]">
-              <View
-                :for="app in staffRow2()"
-                :key="app.domain"
-                class="flex-1 min-w-0 flex-row items-center gap-[11px] p-[13px] rounded-[14px] border"
-                style="background-color: #ffffff10; border-color: #ffffff20"
-              >
-                <Pressable class="w-[40px] h-[40px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
-                  <Icon :symbol="app.symbol" class="w-[19px] h-[19px]" style="color: #ffffff" />
-                </Pressable>
-                <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
-                  <Text class="text-[13px] font-bold" style="color: #ffffff" :numberOfLines="1" :text="app.name" />
-                  <Text class="text-[11px]" style="color: #ffffffa8" :numberOfLines="1" :text="app.desc" />
-                </Pressable>
-                <Pressable
-                  class="h-[25px] min-w-[58px] px-[11px] rounded-full items-center justify-center"
-                  :style="app.installed ? 'background-color: #ffffff24' : 'background-color: #ffffff'"
-                  @click="handleAppAction(app)"
-                >
-                  <Text class="text-[10px] font-bold text-center" :style="app.installed ? 'color: #ffffff' : 'color: #0c4a6e'" :text="storePillLabel(app)" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        <!-- SHELF 3: Trending Packages -->
-        <View :if="trendingPkgs().length > 0" class="flex-col gap-[12px]">
-          <View class="flex-row items-end justify-between">
-            <View class="flex-col gap-[2px]">
-              <Text class="text-[10px] font-bold tracking-wider" style="color: #bae6fd" :text="'PANTRY REGISTRY'" />
-              <Text class="text-[18px] font-bold" style="color: #ffffff" :text="'Trending Packages & CLIs'" />
-            </View>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff1e" @click="activeSection.set('packages')">
-              <Text class="text-[11px] font-semibold" style="color: #ffffff" :text="'Browse Packages'" />
-            </Pressable>
-          </View>
-
-          <View class="flex-row gap-[10px]">
-            <View
-              :for="pkg in trendingPkgs()"
-              :key="pkg.name"
-              class="flex-1 min-w-0 flex-col justify-between gap-[10px] p-[14px] rounded-[14px] border"
-              style="background-color: #ffffff10; border-color: #ffffff20"
-            >
-              <View class="flex-row items-center justify-between gap-[8px]">
-                <Pressable class="flex-1 min-w-0" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
-                  <Text class="text-[13px] font-bold" style="color: #ffffff" :numberOfLines="1" :text="pkg.name" />
-                </Pressable>
-                <Text class="text-[10px] font-mono" style="color: #bae6fd" :text="pkg.version ? ('v' + pkg.version) : ''" />
-              </View>
-              <Text class="text-[11px]" style="color: #ffffffb8" :numberOfLines="2" :text="pkg.description || 'Hosted on pantry.dev registry'" />
-              <View class="flex-row items-center justify-between">
-                <Text class="text-[10px]" style="color: #ffffff80" :text="pkg.downloads > 0 ? (formatCount(pkg.downloads) + ' downloads') : 'pantry.dev'" />
-                <Pressable class="h-[24px] px-[12px] rounded-full items-center justify-center" style="background-color: #ffffff" @click="installRegistryPackage(pkg.name)">
-                  <Text class="text-[10px] font-bold" style="color: #0c4a6e" :text="installingPkg() === pkg.name ? '...' : 'GET'" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </View>
       </View>
-    </ScrollView>
-  </View>
 
-  <!-- MODE B: Floating Inset Store Sheet for Apps / Packages / Updates / Workspaces -->
-  <View :if="activeSection() !== 'discover'" class="flex-1 py-[10px] pr-[10px] min-w-0">
-    <View class="flex-1 flex-col rounded-[16px] overflow-hidden shadow-lg" style="background-color: windowBackground">
-
-      <!-- SECTION: APPS MARKETPLACE -->
+      <!-- ================================================================ -->
+      <!-- SECTION 2: APPS MARKETPLACE (Mac App Store Product Page)         -->
+      <!-- ================================================================ -->
       <View :if="activeSection() === 'apps'" class="flex-1 flex-col min-w-0">
-        <!-- Crisp Two-Row Marketplace Header -->
-        <View class="px-[22px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
+        <!-- Header -->
+        <View class="px-[24px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
           <View class="flex-row items-center justify-between gap-[16px]">
             <View class="flex-col gap-[2px]">
-              <Text class="text-[20px] font-bold" style="color: label" :text="'Apps Marketplace'" />
-              <Text class="text-[12px]" style="color: secondaryLabel" :text="'Download signed macOS apps directly from ' + registryHost() + '.'" />
+              <Text class="text-[22px] font-bold" style="color: label" :text="'Apps'" />
+              <Text class="text-[12px]" style="color: secondaryLabel" :text="'Signed macOS apps from ' + registryHost() + '.'" />
             </View>
             <View class="flex-row items-center gap-[10px]">
               <View class="flex-row items-center gap-[2px] h-[30px] p-[3px] rounded-[9px]" style="background-color: #80808024">
                 <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="appFilter() === 'all' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="appFilter.set('all')">
-                  <Text class="text-[11px] font-semibold text-center" :style="appFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All'" />
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="appFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All'" />
                 </Pressable>
                 <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="appFilter() === 'installed' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="appFilter.set('installed')">
-                  <Text class="text-[11px] font-semibold text-center" :style="appFilter() === 'installed' ? 'color: #ffffff' : 'color: label'" :text="'Installed'" />
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="appFilter() === 'installed' ? 'color: #ffffff' : 'color: label'" :text="'Installed'" />
                 </Pressable>
                 <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="appFilter() === 'updates' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="appFilter.set('updates')">
-                  <Text class="text-[11px] font-semibold text-center" :style="appFilter() === 'updates' ? 'color: #ffffff' : 'color: label'" :text="'Updates'" />
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="appFilter() === 'updates' ? 'color: #ffffff' : 'color: label'" :text="'Updates'" />
                 </Pressable>
               </View>
               <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="handleSyncAllHq()">
-                <Text class="text-[11px] font-bold text-center" style="color: #ffffff" :text="syncingAllHq() ? 'Syncing...' : 'Sync HQ Suite'" />
+                <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="syncingAllHq() ? 'Syncing...' : 'Sync HQ Suite'" />
               </Pressable>
             </View>
           </View>
 
-          <!-- Explicit-Height Horizontal Category Strip -->
-          <ScrollView horizontal="true" class="h-[28px]">
-            <View class="flex-row items-center gap-[6px] h-[28px] pr-[12px]">
-              <Pressable
-                :for="cat in appCategories()"
-                :key="cat"
-                class="h-[26px] px-[12px] rounded-full items-center justify-center"
-                :style="appCategory() === cat ? 'background-color: #0284c7' : 'background-color: #80808024'"
-                @click="appCategory.set(cat)"
-              >
-                <Text class="text-[11px] font-semibold text-center" :style="appCategory() === cat ? 'color: #ffffff' : 'color: label'" :text="cat" />
-              </Pressable>
-            </View>
-          </ScrollView>
+          <View class="flex-row items-center gap-[6px] flex-wrap">
+            <Pressable
+              :for="cat in appCategories()"
+              :key="cat"
+              class="h-[26px] px-[12px] rounded-full items-center justify-center"
+              :style="appCategory() === cat ? 'background-color: #0284c7' : 'background-color: #80808024'"
+              @click="appCategory.set(cat)"
+            >
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="appCategory() === cat ? 'color: #ffffff' : 'color: label'" :text="cat" />
+            </Pressable>
+          </View>
 
           <View :if="actionStatus()" class="flex-row items-center justify-between px-[12px] py-[8px] rounded-[9px]" style="background-color: #0284c722">
             <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="actionStatus()" />
             <Pressable @click="actionStatus.set('')">
-              <Text class="text-[11px] font-semibold" style="color: #38bdf8" :text="'Clear'" />
+              <Text class="text-[11px] font-semibold pt-[1px]" style="color: #38bdf8" :text="'Clear'" />
             </Pressable>
           </View>
         </View>
 
-        <!-- Master-Detail Split with Pinned Search Above List -->
+        <!-- Master-Detail Split -->
         <View class="flex-1 flex-row min-h-0">
-          <!-- Left Master List Column -->
+          <!-- Left App Catalog Column -->
           <View class="w-[320px] shrink-0 flex-col border-r min-h-0" style="border-color: separator">
             <View class="px-[14px] py-[11px] border-b" style="border-color: separator">
               <TextInput
-                class="w-full h-[30px] px-[10px] rounded-[8px] border text-[12px]"
+                class="w-full h-[30px] px-[10px] pt-[2px] rounded-[8px] border text-[12px]"
                 style="border-color: separator"
                 placeholder="Search apps..."
                 :value="appSearch()"
@@ -942,94 +898,103 @@ onMount(() => {
             </View>
 
             <ScrollView class="flex-1">
-              <View class="flex-col px-[12px] py-[10px] gap-[4px]">
+              <View class="flex-col px-[12px] py-[10px] gap-[3px]">
                 <Pressable
                   :for="app in filteredApps()"
                   :key="app.domain"
-                  class="flex-row items-center gap-[10px] px-[10px] py-[9px] rounded-[10px] border"
-                  :style="selectedApp()?.domain === app.domain ? 'background-color: #0284c722; border-color: #0284c755' : 'background-color: transparent; border-color: transparent'"
+                  class="flex-row items-center gap-[11px] px-[10px] py-[9px] rounded-[10px]"
+                  :style="selectedApp()?.domain === app.domain ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedAppDomain.set(app.domain)"
                 >
-                  <View class="w-[36px] h-[36px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
-                    <Icon :symbol="app.symbol" class="w-[17px] h-[17px]" style="color: #ffffff" />
+                  <View class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
+                    <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
                   </View>
                   <View class="flex-1 flex-col gap-[2px] min-w-0">
                     <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                     <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.publisher + ' - ' + app.category" />
                   </View>
                   <View
-                    class="h-[23px] min-w-[62px] px-[10px] rounded-full items-center justify-center"
-                    :style="listPillBg(app)"
+                    class="h-[24px] min-w-[64px] px-[11px] rounded-full items-center justify-center"
+                    :style="appStorePillBg(app)"
                   >
-                    <Text class="text-[10px] font-bold text-center" :style="listPillTextStyle(app)" :text="storePillLabel(app)" />
+                    <Text class="text-[10px] font-bold text-center pt-[2px]" :style="appStorePillText(app)" :text="storePillLabel(app)" />
                   </View>
                 </Pressable>
               </View>
             </ScrollView>
           </View>
 
-          <!-- Right App Store Product Detail Sheet -->
+          <!-- Right Authentic Mac App Store Product Page -->
           <ScrollView class="flex-1 min-w-0">
-            <View :if="selectedApp()" class="flex-col gap-[16px] px-[26px] py-[20px]">
-              <!-- Product Hero Row (Top-Aligned Like Mac App Store) -->
+            <View :if="selectedApp()" class="flex-col gap-[18px] px-[28px] py-[22px]">
+              <!-- Product Hero (Big Squircle Icon + Title + Capsule Actions) -->
               <View class="flex-row items-start gap-[18px]">
-                <View class="w-[78px] h-[78px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
-                  <Icon :symbol="selectedAppSymbol()" class="w-[36px] h-[36px]" style="color: #ffffff" />
+                <View class="w-[84px] h-[84px] rounded-[20px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                  <Icon :symbol="selectedAppSymbol()" class="w-[40px] h-[40px]" style="color: #ffffff" />
                 </View>
                 <View class="flex-1 flex-col gap-[3px]">
-                  <Text class="text-[23px] font-bold" style="color: label" :text="selectedAppName()" />
+                  <Text class="text-[24px] font-bold" style="color: label" :text="selectedAppName()" />
                   <Text class="text-[13px]" style="color: secondaryLabel" :text="selectedAppPublisher() + ' - ' + selectedAppCategory()" />
-                  <View class="flex-row items-center gap-[9px] pt-[7px]">
+                  <View class="flex-row items-center gap-[9px] pt-[10px]">
                     <Pressable
                       class="h-[30px] px-[18px] rounded-full items-center justify-center"
                       style="background-color: #0284c7"
                       @click="handleAppAction(selectedApp())"
                     >
-                      <Text class="text-[12px] font-bold text-center" style="color: #ffffff" :text="selectedAppPrimaryLabel()" />
+                      <Text class="text-[12px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="selectedAppPrimaryLabel()" />
                     </Pressable>
                     <Pressable
                       :if="selectedAppInstalled() && selectedAppUpdateAvailable()"
-                      class="h-[30px] px-[14px] rounded-full items-center justify-center border"
-                      style="border-color: separator"
+                      class="h-[30px] px-[14px] rounded-full items-center justify-center"
+                      style="background-color: #8080802e"
                       @click="openInstalledApp(selectedApp()?.installedPath || '', selectedApp()?.bundleName)"
                     >
-                      <Text class="text-[12px] font-semibold text-center" style="color: label" :text="'Open Installed'" />
+                      <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'OPEN'" />
                     </Pressable>
-                    <Text class="text-[11px]" style="color: secondaryLabel" :text="'Free - Pantry Verified'" />
+                    <Text class="text-[11px] pt-[1px]" style="color: secondaryLabel" :text="'Free - Pantry Verified'" />
                   </View>
                 </View>
               </View>
 
-              <!-- 4-Column Apple App Store Metadata Strip with Crisp Vertical Dividers -->
-              <View class="flex-row items-stretch rounded-[12px] border" style="border-color: separator; background-color: #8080800c">
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+              <!-- Mac App Store Hairline Horizontal Stat Strip (No Heavy Outer Box) -->
+              <View class="flex-row items-stretch border-t border-b" style="border-color: separator">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'VERSION'" />
-                  <Text class="text-[15px] font-bold" style="color: label" :text="selectedAppRegistryVersion()" />
+                  <Text class="text-[16px] font-bold" style="color: label" :text="selectedAppRegistryVersion()" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="selectedAppInstalledVersion() ? ('Installed ' + selectedAppInstalledVersion()) : 'Latest release'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'SECURITY'" />
-                  <Text class="text-[15px] font-bold" style="color: #38bdf8" :text="selectedAppScanTitle()" />
+                  <Text class="text-[16px] font-bold" style="color: #38bdf8" :text="selectedAppScanTitle()" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="selectedAppScanSub()" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'SIZE'" />
-                  <Text class="text-[15px] font-bold" style="color: label" :text="selectedAppSizeText()" />
+                  <Text class="text-[16px] font-bold" style="color: label" :text="selectedAppSizeText()" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Signed bundle'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'PLATFORM'" />
-                  <Text class="text-[15px] font-bold" style="color: label" :text="platformLabel()" />
+                  <Text class="text-[16px] font-bold" style="color: label" :text="platformLabel()" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Native macOS'" />
                 </View>
               </View>
 
-              <!-- Overview & Highlights -->
-              <View class="flex-col gap-[8px]">
-                <Text class="text-[14px] font-bold" style="color: label" :text="'Overview'" />
+              <!-- What's New (Mac App Store Placement: Right Under Stat Strip) -->
+              <View :if="selectedAppWhatsNew()" class="flex-col gap-[6px] pb-[16px] border-b" style="border-color: separator">
+                <View class="flex-row items-baseline justify-between">
+                  <Text class="text-[16px] font-bold" style="color: label" text="What's New" />
+                  <Text class="text-[12px]" style="color: secondaryLabel" :text="'Version ' + selectedAppRegistryVersion()" />
+                </View>
+                <Text class="text-[13px]" style="color: secondaryLabel" :text="selectedAppWhatsNew()" />
+              </View>
+
+              <!-- Description & Highlights -->
+              <View class="flex-col gap-[9px] pb-[16px] border-b" style="border-color: separator">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Overview'" />
                 <Text class="text-[13px]" style="color: secondaryLabel" :text="selectedAppDesc()" />
                 <View class="flex-col gap-[6px] pt-[3px]">
                   <View
@@ -1041,69 +1006,60 @@ onMount(() => {
                     <Text class="flex-1 text-[12px]" style="color: label" :text="item" />
                   </View>
                 </View>
-              </View>
 
-              <!-- Release Notes Card -->
-              <View :if="selectedAppWhatsNew()" class="flex-col gap-[6px] px-[14px] py-[12px] rounded-[12px] border" style="border-color: separator; background-color: #8080800c">
-                <View class="flex-row items-center justify-between">
-                  <Text class="text-[10px] font-bold tracking-wider" style="color: #38bdf8" :text="'RELEASE NOTES'" />
-                  <Text class="text-[10px] font-mono" style="color: secondaryLabel" :text="'v' + selectedAppRegistryVersion()" />
-                </View>
-                <Text class="text-[12px]" style="color: label" :text="selectedAppWhatsNew()" />
-              </View>
+                <!-- Inline Secondary Action Pills -->
+                <View class="flex-row items-center justify-between gap-[10px] pt-[8px]">
+                  <View class="flex-row items-center gap-[8px]">
+                    <Pressable
+                      :if="selectedAppInstalled() && !selectedAppUpdateAvailable() && selectedApp()?.registryVersion"
+                      class="h-[28px] px-[13px] rounded-full items-center justify-center"
+                      style="background-color: #80808028"
+                      @click="handleForceReinstall(selectedApp())"
+                    >
+                      <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Reinstall ' + selectedAppRegistryVersion()" />
+                    </Pressable>
+                    <Pressable
+                      :if="selectedAppInstalled()"
+                      class="h-[28px] px-[13px] rounded-full items-center justify-center"
+                      style="background-color: #80808028"
+                      @click="revealLocalPath(selectedApp()?.installedPath || '')"
+                    >
+                      <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Reveal in Finder'" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[28px] px-[13px] rounded-full items-center justify-center"
+                      style="background-color: #80808028"
+                      @click="openExternalUrl(selectedApp()?.homepage || registryUrl())"
+                    >
+                      <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Developer Website'" />
+                    </Pressable>
+                  </View>
 
-              <!-- Secondary Actions Bar -->
-              <View class="flex-row items-center justify-between gap-[10px] flex-wrap">
-                <View class="flex-row items-center gap-[8px] flex-wrap">
-                  <Pressable
-                    :if="selectedAppInstalled() && !selectedAppUpdateAvailable() && selectedApp()?.registryVersion"
-                    class="h-[30px] px-[13px] rounded-[8px] items-center justify-center border"
-                    style="border-color: separator"
-                    @click="handleForceReinstall(selectedApp())"
-                  >
-                    <Text class="text-[12px] font-medium text-center" style="color: label" :text="'Reinstall ' + selectedAppRegistryVersion()" />
-                  </Pressable>
                   <Pressable
                     :if="selectedAppInstalled()"
-                    class="h-[30px] px-[13px] rounded-[8px] items-center justify-center border"
-                    style="border-color: separator"
-                    @click="revealLocalPath(selectedApp()?.installedPath || '')"
+                    class="h-[28px] px-[13px] rounded-full items-center justify-center"
+                    style="background-color: #ef444422"
+                    @click="handleUninstall(selectedApp())"
                   >
-                    <Text class="text-[12px] font-medium text-center" style="color: label" :text="'Reveal in Finder'" />
-                  </Pressable>
-                  <Pressable
-                    class="h-[30px] px-[13px] rounded-[8px] items-center justify-center border"
-                    style="border-color: separator"
-                    @click="openExternalUrl(selectedApp()?.homepage || registryUrl())"
-                  >
-                    <Text class="text-[12px] font-medium text-center" style="color: label" :text="'Open Website'" />
+                    <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: #f87171" :text="'Move to Trash'" />
                   </Pressable>
                 </View>
-
-                <Pressable
-                  :if="selectedAppInstalled()"
-                  class="h-[30px] px-[13px] rounded-[8px] items-center justify-center"
-                  style="background-color: #ef444420"
-                  @click="handleUninstall(selectedApp())"
-                >
-                  <Text class="text-[12px] font-semibold text-center" style="color: #f87171" :text="'Move to Trash'" />
-                </Pressable>
               </View>
 
-              <!-- Security & Distribution Table -->
-              <View class="flex-col gap-[7px]">
-                <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'SECURITY & DISTRIBUTION'" />
-                <View class="flex-col rounded-[12px] border overflow-hidden" style="border-color: separator">
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Registry Domain'" />
+              <!-- Information Section (Borderless Hairline Mac App Store Table) -->
+              <View class="flex-col gap-[6px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Information'" />
+                <View class="flex-col">
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Registry Domain'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="selectedAppDomainText()" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Install Location'" />
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Install Location'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="selectedAppInstalledPath()" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px]">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'SHA-256 Attestation'" />
+                  <View class="flex-row items-center justify-between py-[9px]">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'SHA-256 Attestation'" />
                     <Text class="text-[11px] font-mono" style="color: secondaryLabel" :text="selectedAppShaPreview()" />
                   </View>
                 </View>
@@ -1113,69 +1069,71 @@ onMount(() => {
         </View>
       </View>
 
-      <!-- SECTION: PACKAGES MARKETPLACE -->
+      <!-- ================================================================ -->
+      <!-- SECTION 3: PACKAGES MARKETPLACE                                  -->
+      <!-- ================================================================ -->
       <View :if="activeSection() === 'packages'" class="flex-1 flex-col min-w-0">
-        <View class="px-[22px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
+        <View class="px-[24px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
           <View class="flex-row items-center justify-between gap-[12px]">
             <View class="flex-col gap-[2px]">
-              <Text class="text-[20px] font-bold" style="color: label" :text="'Packages Marketplace'" />
+              <Text class="text-[22px] font-bold" style="color: label" :text="'Packages'" />
               <Text class="text-[12px]" style="color: secondaryLabel" :text="'Discover and install npm, Zig, PHP, and CLI packages from ' + registryHost() + '.'" />
             </View>
-            <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center border" style="border-color: separator" @click="openExternalUrl(registryUrl() + '/packages')">
-              <Text class="text-[11px] font-semibold text-center" style="color: label" :text="'Browse on pantry.dev'" />
+            <Pressable class="h-[28px] px-[14px] rounded-full items-center justify-center" style="background-color: #80808028" @click="openExternalUrl(registryUrl() + '/packages')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Browse on pantry.dev'" />
             </Pressable>
           </View>
 
           <View class="flex-row items-center gap-[7px]">
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" :style="pkgQuery() === 'stacks' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('stacks')">
-              <Text class="text-[11px] font-semibold text-center" :style="pkgQuery() === 'stacks' ? 'color: #ffffff' : 'color: label'" :text="'Stacks'" />
+            <Pressable class="h-[26px] px-[13px] rounded-full items-center justify-center" :style="pkgQuery() === 'stacks' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('stacks')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="pkgQuery() === 'stacks' ? 'color: #ffffff' : 'color: label'" :text="'Stacks'" />
             </Pressable>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" :style="pkgQuery() === 'bun' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('bun')">
-              <Text class="text-[11px] font-semibold text-center" :style="pkgQuery() === 'bun' ? 'color: #ffffff' : 'color: label'" :text="'Runtimes'" />
+            <Pressable class="h-[26px] px-[13px] rounded-full items-center justify-center" :style="pkgQuery() === 'bun' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('bun')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="pkgQuery() === 'bun' ? 'color: #ffffff' : 'color: label'" :text="'Runtimes'" />
             </Pressable>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" :style="pkgQuery() === 'zig' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('zig')">
-              <Text class="text-[11px] font-semibold text-center" :style="pkgQuery() === 'zig' ? 'color: #ffffff' : 'color: label'" :text="'Zig'" />
+            <Pressable class="h-[26px] px-[13px] rounded-full items-center justify-center" :style="pkgQuery() === 'zig' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('zig')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="pkgQuery() === 'zig' ? 'color: #ffffff' : 'color: label'" :text="'Zig'" />
             </Pressable>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" :style="pkgQuery() === 'stx' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('stx')">
-              <Text class="text-[11px] font-semibold text-center" :style="pkgQuery() === 'stx' ? 'color: #ffffff' : 'color: label'" :text="'STX & UI'" />
+            <Pressable class="h-[26px] px-[13px] rounded-full items-center justify-center" :style="pkgQuery() === 'stx' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('stx')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="pkgQuery() === 'stx' ? 'color: #ffffff' : 'color: label'" :text="'STX & UI'" />
             </Pressable>
-            <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" :style="pkgQuery() === 'pickier' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('pickier')">
-              <Text class="text-[11px] font-semibold text-center" :style="pkgQuery() === 'pickier' ? 'color: #ffffff' : 'color: label'" :text="'CLI Tools'" />
+            <Pressable class="h-[26px] px-[13px] rounded-full items-center justify-center" :style="pkgQuery() === 'pickier' ? 'background-color: #0284c7' : 'background-color: #80808024'" @click="runPackageSearch('pickier')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="pkgQuery() === 'pickier' ? 'color: #ffffff' : 'color: label'" :text="'CLI Tools'" />
             </Pressable>
           </View>
 
           <View :if="actionStatus()" class="flex-row items-center justify-between px-[12px] py-[8px] rounded-[9px]" style="background-color: #0284c722">
             <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="actionStatus()" />
             <Pressable @click="actionStatus.set('')">
-              <Text class="text-[11px] font-semibold" style="color: #38bdf8" :text="'Clear'" />
+              <Text class="text-[11px] font-semibold pt-[1px]" style="color: #38bdf8" :text="'Clear'" />
             </Pressable>
           </View>
         </View>
 
         <View class="flex-1 flex-row min-h-0">
-          <!-- Left Package List with Pinned Search -->
+          <!-- Left Package List -->
           <View class="w-[336px] shrink-0 flex-col border-r min-h-0" style="border-color: separator">
             <View class="flex-row items-center gap-[8px] px-[14px] py-[11px] border-b" style="border-color: separator">
               <TextInput
-                class="flex-1 h-[30px] px-[10px] rounded-[8px] border text-[12px]"
+                class="flex-1 h-[30px] px-[10px] pt-[2px] rounded-[8px] border text-[12px]"
                 style="border-color: separator"
                 placeholder="Search pantry.dev..."
                 :value="pkgQuery()"
                 @input="pkgQuery.set(readEventText($event))"
                 @submit="runPackageSearch()"
               />
-              <Pressable class="h-[30px] min-w-[44px] px-[12px] rounded-[8px] items-center justify-center" style="background-color: #0284c7" @click="runPackageSearch()">
-                <Text class="text-[11px] font-bold text-center" style="color: #ffffff" :text="pkgLoading() ? '...' : 'Go'" />
+              <Pressable class="h-[30px] min-w-[44px] px-[12px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="runPackageSearch()">
+                <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="pkgLoading() ? '...' : 'Go'" />
               </Pressable>
             </View>
 
             <ScrollView class="flex-1">
-              <View class="flex-col px-[12px] py-[10px] gap-[4px]">
+              <View class="flex-col px-[12px] py-[10px] gap-[3px]">
                 <Pressable
                   :for="pkg in pkgResults()"
                   :key="pkg.name"
-                  class="flex-col gap-[3px] px-[11px] py-[9px] rounded-[10px] border"
-                  :style="selectedPkg()?.name === pkg.name ? 'background-color: #0284c722; border-color: #0284c755' : 'background-color: transparent; border-color: transparent'"
+                  class="flex-col gap-[3px] px-[11px] py-[9px] rounded-[10px]"
+                  :style="selectedPkg()?.name === pkg.name ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedPkgName.set(pkg.name)"
                 >
                   <View class="flex-row items-center justify-between gap-[8px]">
@@ -1188,94 +1146,94 @@ onMount(() => {
             </ScrollView>
           </View>
 
-          <!-- Right Package Detail Sheet -->
+          <!-- Right Mac App Store Style Package Page -->
           <ScrollView class="flex-1 min-w-0">
-            <View :if="selectedPkg()" class="flex-col gap-[18px] px-[26px] py-[22px]">
-              <!-- Package Hero Header -->
-              <View class="flex-row items-start gap-[16px]">
-                <View class="w-[64px] h-[64px] rounded-[16px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
-                  <Icon symbol="shippingbox.fill" class="w-[28px] h-[28px]" style="color: #ffffff" />
+            <View :if="selectedPkg()" class="flex-col gap-[18px] px-[28px] py-[22px]">
+              <!-- Hero -->
+              <View class="flex-row items-start gap-[18px]">
+                <View class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                  <Icon symbol="shippingbox.fill" class="w-[34px] h-[34px]" style="color: #ffffff" />
                 </View>
                 <View class="flex-1 flex-col gap-[3px]">
-                  <Text class="text-[22px] font-bold" style="color: label" :text="selectedPkg()?.name || ''" />
+                  <Text class="text-[24px] font-bold" style="color: label" :text="selectedPkg()?.name || ''" />
                   <Text class="text-[13px]" style="color: secondaryLabel" :text="(selectedPkg()?.author || 'Pantry Registry') + ' - ' + registryHost()" />
-                  <View class="flex-row items-center gap-[9px] pt-[7px]">
+                  <View class="flex-row items-center gap-[9px] pt-[9px]">
                     <Pressable class="h-[30px] px-[20px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="installRegistryPackage(selectedPkg()?.name || '')">
-                      <Text class="text-[12px] font-bold text-center" style="color: #ffffff" :text="installingPkg() === selectedPkg()?.name ? 'Installing...' : 'INSTALL'" />
+                      <Text class="text-[12px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="installingPkg() === selectedPkg()?.name ? 'Installing...' : 'INSTALL'" />
                     </Pressable>
-                    <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center border" style="border-color: separator" @click="openExternalUrl(registryUrl() + '/package/' + encodeURIComponent(selectedPkg()?.name || ''))">
-                      <Text class="text-[12px] font-medium text-center" style="color: label" :text="'View on pantry.dev'" />
+                    <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="openExternalUrl(registryUrl() + '/package/' + encodeURIComponent(selectedPkg()?.name || ''))">
+                      <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'View on pantry.dev'" />
                     </Pressable>
                   </View>
                 </View>
               </View>
 
-              <!-- 4-Column Package Stat Strip -->
-              <View class="flex-row items-stretch rounded-[12px] border" style="border-color: separator; background-color: #8080800c">
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+              <!-- Hairline Horizontal Stat Strip -->
+              <View class="flex-row items-stretch border-t border-b" style="border-color: separator">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'VERSION'" />
-                  <Text class="text-[14px] font-bold" style="color: label" :text="selectedPkg()?.version || 'Latest'" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="selectedPkg()?.version || 'Latest'" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Stable release'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'PUBLISHER'" />
-                  <Text class="text-[14px] font-bold" style="color: #38bdf8" :numberOfLines="1" :text="selectedPkg()?.author || 'Stacks'" />
+                  <Text class="text-[15px] font-bold" style="color: #38bdf8" :numberOfLines="1" :text="selectedPkg()?.author || 'Stacks'" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Verified author'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'REGISTRY'" />
-                  <Text class="text-[14px] font-bold" style="color: label" :text="registryHost()" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="registryHost()" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Signed tarball'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'DELIVERY'" />
-                  <Text class="text-[14px] font-bold" style="color: label" :text="'Pantry CLI'" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="'Pantry CLI'" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="platformLabel()" />
                 </View>
               </View>
 
-              <!-- Description -->
-              <View class="flex-col gap-[6px]">
-                <Text class="text-[14px] font-bold" style="color: label" :text="'Overview'" />
+              <!-- Overview -->
+              <View class="flex-col gap-[6px] pb-[16px] border-b" style="border-color: separator">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Overview'" />
                 <Text class="text-[13px]" style="color: secondaryLabel" :text="selectedPkg()?.description || 'Managed package hosted on pantry.dev. Install globally or add directly to any Stacks or Pantry workspace.'" />
               </View>
 
-              <!-- Install Commands Card -->
-              <View class="flex-col gap-[7px]">
-                <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'INSTALL COMMANDS'" />
-                <View class="flex-col rounded-[12px] border overflow-hidden" style="border-color: separator; background-color: #8080800c">
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Install globally'" />
+              <!-- Install Commands (Clean Hairline Rows) -->
+              <View class="flex-col gap-[6px] pb-[16px] border-b" style="border-color: separator">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Install Commands'" />
+                <View class="flex-col">
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Install globally'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="'pantry install ' + (selectedPkg()?.name || '')" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Add to workspace'" />
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Add to workspace'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="'pantry add ' + (selectedPkg()?.name || '')" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px]">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Run directly'" />
+                  <View class="flex-row items-center justify-between py-[9px]">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Run directly'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="'pantryx ' + (selectedPkg()?.name || '')" />
                   </View>
                 </View>
               </View>
 
-              <!-- Package Details Table -->
-              <View class="flex-col gap-[7px]">
-                <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'PACKAGE DETAILS'" />
-                <View class="flex-col rounded-[12px] border overflow-hidden" style="border-color: separator">
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Identifier'" />
+              <!-- Information -->
+              <View class="flex-col gap-[6px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Information'" />
+                <View class="flex-col">
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Identifier'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="selectedPkg()?.name || ''" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Latest Version'" />
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Latest Version'" />
                     <Text class="text-[12px] font-mono" style="color: #38bdf8" :text="selectedPkg()?.version ? ('v' + selectedPkg()?.version) : 'latest'" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px]">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Registry Page'" />
+                  <View class="flex-row items-center justify-between py-[9px]">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Registry Page'" />
                     <Text class="text-[11px] font-mono" style="color: secondaryLabel" :text="registryHost() + '/package/' + (selectedPkg()?.name || '')" />
                   </View>
                 </View>
@@ -1285,12 +1243,14 @@ onMount(() => {
         </View>
       </View>
 
-      <!-- SECTION: UPDATES & INSTALLED -->
+      <!-- ================================================================ -->
+      <!-- SECTION 4: UPDATES & INSTALLED                                   -->
+      <!-- ================================================================ -->
       <View :if="activeSection() === 'updates'" class="flex-1 flex-col min-w-0">
-        <View class="px-[22px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
+        <View class="px-[28px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
           <View class="flex-row items-center justify-between gap-[12px]">
             <View class="flex-col gap-[2px]">
-              <Text class="text-[20px] font-bold" style="color: label" :text="'Updates & Installed'" />
+              <Text class="text-[22px] font-bold" style="color: label" :text="'Updates'" />
               <Text class="text-[12px]" style="color: secondaryLabel" :text="counts().updatesAvailable + ' updates ready - ' + installedApps().length + ' apps and ' + globalBins().length + ' CLI tools installed.'" />
             </View>
             <View class="flex-row items-center gap-[10px]">
@@ -1300,14 +1260,14 @@ onMount(() => {
                 style="background-color: #0284c7"
                 @click="handleSyncAllHq()"
               >
-                <Text class="text-[11px] font-bold text-center" style="color: #ffffff" :text="syncingAllHq() ? 'Updating...' : ('Update All (' + counts().updatesAvailable + ')')" />
+                <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="syncingAllHq() ? 'Updating...' : ('Update All (' + counts().updatesAvailable + ')')" />
               </Pressable>
               <View class="flex-row items-center gap-[2px] h-[30px] p-[3px] rounded-[9px]" style="background-color: #80808024">
                 <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="updatesTab() === 'apps' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="updatesTab.set('apps')">
-                  <Text class="text-[11px] font-semibold text-center" :style="updatesTab() === 'apps' ? 'color: #ffffff' : 'color: label'" :text="'Apps'" />
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="updatesTab() === 'apps' ? 'color: #ffffff' : 'color: label'" :text="'Apps'" />
                 </Pressable>
                 <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="updatesTab() === 'bins' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="updatesTab.set('bins')">
-                  <Text class="text-[11px] font-semibold text-center" :style="updatesTab() === 'bins' ? 'color: #ffffff' : 'color: label'" :text="'CLI Tools'" />
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="updatesTab() === 'bins' ? 'color: #ffffff' : 'color: label'" :text="'CLI Tools'" />
                 </Pressable>
               </View>
             </View>
@@ -1316,65 +1276,67 @@ onMount(() => {
           <View :if="actionStatus()" class="flex-row items-center justify-between px-[12px] py-[8px] rounded-[9px]" style="background-color: #0284c722">
             <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="actionStatus()" />
             <Pressable @click="actionStatus.set('')">
-              <Text class="text-[11px] font-semibold" style="color: #38bdf8" :text="'Clear'" />
+              <Text class="text-[11px] font-semibold pt-[1px]" style="color: #38bdf8" :text="'Clear'" />
             </Pressable>
           </View>
         </View>
 
         <ScrollView :if="updatesTab() === 'apps'" class="flex-1">
-          <View class="flex-col px-[22px] py-[18px] gap-[18px]">
-            <View :if="updateApps().length > 0" class="flex-col gap-[8px]">
-              <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'AVAILABLE UPDATES'" />
-              <View class="flex-col rounded-[12px] border overflow-hidden" style="border-color: separator">
+          <View class="flex-col px-[28px] py-[20px] gap-[24px]">
+            <!-- Mac App Store Hairline Updates List -->
+            <View :if="updateApps().length > 0" class="flex-col gap-[6px]">
+              <Text class="text-[16px] font-bold" style="color: label" :text="'Available Updates'" />
+              <View class="flex-col">
                 <View
                   :for="(app, idx) in updateApps()"
                   :key="app.domain"
-                  class="flex-row items-center justify-between gap-[14px] px-[14px] py-[12px]"
+                  class="flex-row items-center justify-between gap-[16px] py-[13px]"
                   :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
                 >
-                  <View class="flex-row items-center gap-[12px] flex-1 min-w-0">
-                    <View class="w-[38px] h-[38px] rounded-[10px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
-                      <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
-                    </View>
+                  <View class="flex-row items-center gap-[14px] flex-1 min-w-0">
+                    <Pressable class="w-[46px] h-[46px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
+                      <Icon :symbol="app.symbol" class="w-[21px] h-[21px]" style="color: #ffffff" />
+                    </Pressable>
                     <View class="flex-col gap-[2px] flex-1 min-w-0">
                       <View class="flex-row items-center gap-[8px]">
-                        <Text class="text-[13px] font-bold" style="color: label" :numberOfLines="1" :text="app.name" />
-                        <Text class="text-[11px] font-medium" style="color: #38bdf8" :text="'v' + app.registryVersion + (app.downloadSizeBytes > 0 ? (' - ' + formatBytes(app.downloadSizeBytes)) : '')" />
+                        <Text class="text-[14px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
+                        <Text class="text-[11px] font-medium" style="color: #38bdf8" :text="'Version ' + app.registryVersion + (app.downloadSizeBytes > 0 ? (' - ' + formatBytes(app.downloadSizeBytes)) : '')" />
                       </View>
-                      <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.whatsNew || ('Installed v' + app.installedVersion)" />
+                      <Text class="text-[12px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.whatsNew || ('Installed v' + app.installedVersion)" />
                     </View>
                   </View>
-                  <Pressable class="h-[26px] min-w-[68px] px-[14px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="handleAppAction(app)">
-                    <Text class="text-[10px] font-bold text-center" style="color: #ffffff" :text="busyDomain() === app.domain ? 'Updating...' : 'UPDATE'" />
+                  <Pressable class="h-[27px] min-w-[74px] px-[14px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="handleAppAction(app)">
+                    <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="busyDomain() === app.domain ? 'Updating...' : 'UPDATE'" />
                   </Pressable>
                 </View>
               </View>
             </View>
 
-            <View class="flex-col gap-[8px]">
-              <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'INSTALLED MACOS APPS'" />
-              <View class="flex-col rounded-[12px] border overflow-hidden" style="border-color: separator">
+            <!-- Mac App Store Installed Apps List -->
+            <View class="flex-col gap-[6px] pt-[14px] border-t" style="border-color: separator">
+              <Text class="text-[16px] font-bold" style="color: label" :text="'Installed macOS Apps'" />
+              <View class="flex-col">
                 <View
                   :for="(app, idx) in installedApps()"
                   :key="app.domain"
-                  class="flex-row items-center justify-between gap-[12px] px-[14px] py-[11px]"
+                  class="flex-row items-center justify-between gap-[12px] py-[11px]"
                   :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
                 >
                   <View class="flex-row items-center gap-[12px] flex-1 min-w-0">
-                    <View class="w-[34px] h-[34px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
-                      <Icon :symbol="app.symbol" class="w-[16px] h-[16px]" style="color: #ffffff" />
-                    </View>
+                    <Pressable class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]" @click="inspectApp(app)">
+                      <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
+                    </Pressable>
                     <View class="flex-col gap-[1px] flex-1 min-w-0">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                       <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.installedPath + (app.installedVersion ? (' - v' + app.installedVersion) : '')" />
                     </View>
                   </View>
                   <View class="flex-row items-center gap-[8px]">
-                    <Pressable class="h-[26px] min-w-[58px] px-[12px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="openInstalledApp(app.installedPath, app.bundleName)">
-                      <Text class="text-[10px] font-bold text-center" style="color: label" :text="'OPEN'" />
+                    <Pressable class="h-[26px] min-w-[60px] px-[12px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="openInstalledApp(app.installedPath, app.bundleName)">
+                      <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #38bdf8" :text="'OPEN'" />
                     </Pressable>
-                    <Pressable class="h-[26px] min-w-[58px] px-[11px] rounded-full items-center justify-center border" style="border-color: separator" @click="revealLocalPath(app.installedPath)">
-                      <Text class="text-[11px] font-medium text-center" style="color: label" :text="'Finder'" />
+                    <Pressable class="h-[26px] min-w-[60px] px-[11px] rounded-full items-center justify-center" style="background-color: #80808022" @click="revealLocalPath(app.installedPath)">
+                      <Text class="text-[11px] font-medium text-center pt-[2px]" style="color: label" :text="'Finder'" />
                     </Pressable>
                   </View>
                 </View>
@@ -1384,47 +1346,49 @@ onMount(() => {
         </ScrollView>
 
         <View :if="updatesTab() === 'bins'" class="flex-1 flex-col">
-          <View class="px-[22px] py-[11px] flex-row items-center justify-between gap-[8px] border-b" style="border-color: separator">
+          <View class="px-[28px] py-[11px] flex-row items-center justify-between gap-[8px] border-b" style="border-color: separator">
             <TextInput
-              class="w-[280px] h-[30px] px-[10px] rounded-[8px] border text-[12px]"
+              class="w-[280px] h-[30px] px-[10px] pt-[2px] rounded-[8px] border text-[12px]"
               style="border-color: separator"
               placeholder="Filter global CLI tools..."
               :value="binSearch()"
               @input="binSearch.set(readEventText($event))"
             />
-            <Pressable class="h-[28px] px-[12px] rounded-[8px] items-center justify-center border" style="border-color: separator" @click="revealLocalPath('~/.local/share/pantry/global/bin')">
-              <Text class="text-[11px] font-medium text-center" style="color: label" :text="'Open Bin Folder'" />
+            <Pressable class="h-[28px] px-[13px] rounded-full items-center justify-center" style="background-color: #80808028" @click="revealLocalPath('~/.local/share/pantry/global/bin')">
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Open Bin Folder'" />
             </Pressable>
           </View>
           <ScrollView class="flex-1">
-            <View class="flex-row flex-wrap gap-[8px] px-[22px] py-[16px]">
+            <View class="flex-row flex-wrap gap-[8px] px-[28px] py-[16px]">
               <View
                 :for="bin in filteredBins()"
                 :key="bin"
-                class="px-[10px] h-[28px] rounded-[7px] border items-center justify-center"
-                style="border-color: separator"
+                class="px-[11px] h-[27px] rounded-full items-center justify-center"
+                style="background-color: #80808020"
               >
-                <Text class="text-[12px] font-mono text-center" style="color: label" :text="bin" />
+                <Text class="text-[11px] font-mono text-center pt-[2px]" style="color: label" :text="bin" />
               </View>
             </View>
           </ScrollView>
         </View>
       </View>
 
-      <!-- SECTION: WORKSPACES -->
+      <!-- ================================================================ -->
+      <!-- SECTION 5: WORKSPACES                                            -->
+      <!-- ================================================================ -->
       <View :if="activeSection() === 'workspaces'" class="flex-1 flex-col min-w-0">
-        <View class="px-[22px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
+        <View class="px-[24px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
           <View class="flex-row items-center justify-between gap-[12px]">
             <View class="flex-col gap-[2px]">
-              <Text class="text-[20px] font-bold" style="color: label" :text="'Local Workspaces'" />
+              <Text class="text-[22px] font-bold" style="color: label" :text="'Workspaces'" />
               <Text class="text-[12px]" style="color: secondaryLabel" :text="counts().localProjects + ' auto-discovered Stacks and Pantry projects on this Mac.'" />
             </View>
             <View class="flex-row items-center gap-[8px]">
-              <Pressable class="h-[30px] px-[13px] rounded-full items-center justify-center border" style="border-color: separator" @click="openSettings('projects')">
-                <Text class="text-[11px] font-semibold text-center" style="color: label" :text="'Folders'" />
+              <Pressable class="h-[30px] px-[13px] rounded-full items-center justify-center" style="background-color: #80808028" @click="openSettings('projects')">
+                <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Folders'" />
               </Pressable>
               <Pressable class="h-[30px] px-[15px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="refresh(true)">
-                <Text class="text-[11px] font-bold text-center" style="color: #ffffff" :text="loading() ? 'Scanning...' : 'Rescan'" />
+                <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="loading() ? 'Scanning...' : 'Rescan'" />
               </Pressable>
             </View>
           </View>
@@ -1432,7 +1396,7 @@ onMount(() => {
           <View :if="actionStatus()" class="flex-row items-center justify-between px-[12px] py-[8px] rounded-[9px]" style="background-color: #0284c722">
             <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="actionStatus()" />
             <Pressable @click="actionStatus.set('')">
-              <Text class="text-[11px] font-semibold" style="color: #38bdf8" :text="'Clear'" />
+              <Text class="text-[11px] font-semibold pt-[1px]" style="color: #38bdf8" :text="'Clear'" />
             </Pressable>
           </View>
         </View>
@@ -1441,7 +1405,7 @@ onMount(() => {
           <View class="w-[320px] shrink-0 flex-col border-r min-h-0" style="border-color: separator">
             <View class="px-[14px] py-[11px] border-b" style="border-color: separator">
               <TextInput
-                class="w-full h-[30px] px-[10px] rounded-[8px] border text-[12px]"
+                class="w-full h-[30px] px-[10px] pt-[2px] rounded-[8px] border text-[12px]"
                 style="border-color: separator"
                 placeholder="Filter workspaces..."
                 :value="projectSearch()"
@@ -1449,12 +1413,12 @@ onMount(() => {
               />
             </View>
             <ScrollView class="flex-1">
-              <View class="flex-col px-[12px] py-[10px] gap-[4px]">
+              <View class="flex-col px-[12px] py-[10px] gap-[3px]">
                 <Pressable
                   :for="proj in filteredProjects()"
                   :key="proj.id"
-                  class="flex-col gap-[3px] px-[11px] py-[9px] rounded-[10px] border"
-                  :style="selectedProject()?.id === proj.id ? 'background-color: #0284c722; border-color: #0284c755' : 'background-color: transparent; border-color: transparent'"
+                  class="flex-col gap-[3px] px-[11px] py-[9px] rounded-[10px]"
+                  :style="selectedProject()?.id === proj.id ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedProjectId.set(proj.id)"
                 >
                   <View class="flex-row items-center justify-between gap-[8px]">
@@ -1468,87 +1432,85 @@ onMount(() => {
           </View>
 
           <ScrollView class="flex-1 min-w-0">
-            <View :if="selectedProject()" class="flex-col gap-[18px] px-[26px] py-[22px]">
-              <!-- Workspace Hero Header -->
-              <View class="flex-row items-start gap-[16px]">
-                <View class="w-[60px] h-[60px] rounded-[15px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
-                  <Icon symbol="folder.fill" class="w-[26px] h-[26px]" style="color: #ffffff" />
+            <View :if="selectedProject()" class="flex-col gap-[18px] px-[28px] py-[22px]">
+              <!-- Workspace Hero -->
+              <View class="flex-row items-start gap-[18px]">
+                <View class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                  <Icon symbol="folder.fill" class="w-[34px] h-[34px]" style="color: #ffffff" />
                 </View>
                 <View class="flex-1 flex-col gap-[3px]">
-                  <Text class="text-[22px] font-bold" style="color: label" :text="selectedProject()?.name || ''" />
+                  <Text class="text-[24px] font-bold" style="color: label" :text="selectedProject()?.name || ''" />
                   <Text class="text-[12px] font-mono" style="color: secondaryLabel" :text="selectedProject()?.path || ''" />
-                  <View class="flex-row items-center gap-[9px] pt-[7px]">
+                  <View class="flex-row items-center gap-[9px] pt-[9px]">
                     <Pressable class="h-[30px] px-[16px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="runInstallInProject(selectedProject())">
-                      <Text class="text-[12px] font-bold text-center" style="color: #ffffff" :text="runningProjectId() === selectedProject()?.id ? 'Installing...' : 'Run pantry install'" />
+                      <Text class="text-[12px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="runningProjectId() === selectedProject()?.id ? 'Installing...' : 'Run pantry install'" />
                     </Pressable>
-                    <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center border" style="border-color: separator" @click="revealLocalPath(selectedProject()?.path || '')">
-                      <Text class="text-[12px] font-medium text-center" style="color: label" :text="'Reveal in Finder'" />
+                    <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="revealLocalPath(selectedProject()?.path || '')">
+                      <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'Reveal in Finder'" />
                     </Pressable>
                   </View>
                 </View>
               </View>
 
-              <!-- 4-Column Workspace Stat Strip -->
-              <View class="flex-row items-stretch rounded-[12px] border" style="border-color: separator; background-color: #8080800c">
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+              <!-- Hairline Horizontal Stat Strip -->
+              <View class="flex-row items-stretch border-t border-b" style="border-color: separator">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'MANIFEST'" />
-                  <Text class="text-[14px] font-bold" style="color: label" :text="selectedProject()?.manifest || ''" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="selectedProject()?.manifest || ''" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Auto-detected'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'LOCKFILE'" />
-                  <Text class="text-[14px] font-bold" :style="selectedProject()?.hasLockfile ? 'color: #38bdf8' : 'color: secondaryLabel'" :text="selectedProject()?.hasLockfile ? 'Present' : 'Missing'" />
+                  <Text class="text-[15px] font-bold" :style="selectedProject()?.hasLockfile ? 'color: #38bdf8' : 'color: secondaryLabel'" :text="selectedProject()?.hasLockfile ? 'Present' : 'Missing'" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Deterministic'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'DEPS'" />
-                  <Text class="text-[14px] font-bold" style="color: label" :text="String(selectedProject()?.depCount ?? 0)" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="String(selectedProject()?.depCount ?? 0)" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Declared'" />
                 </View>
                 <View class="w-[1px] my-[10px]" style="background-color: separator" />
-                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[11px] px-[10px]">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
                   <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'HQ APPS'" />
-                  <Text class="text-[14px] font-bold" style="color: #38bdf8" :text="String(selectedProject()?.hqServices?.length ?? 0)" />
+                  <Text class="text-[15px] font-bold" style="color: #38bdf8" :text="String(selectedProject()?.hqServices?.length ?? 0)" />
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Configured'" />
                 </View>
               </View>
 
               <!-- Connected HQ Services -->
-              <View class="flex-col gap-[7px]">
-                <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'CONNECTED HQ APPS'" />
+              <View class="flex-col gap-[8px] pb-[16px] border-b" style="border-color: separator">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Connected HQ Apps'" />
                 <View :if="(selectedProject()?.hqServices?.length ?? 0) > 0" class="flex-row items-center gap-[8px] flex-wrap">
                   <Pressable
                     :for="svc in (selectedProject()?.hqServices ?? [])"
                     :key="svc"
-                    class="flex-row items-center gap-[6px] h-[30px] px-[12px] rounded-full border"
-                    style="background-color: #0284c71f; border-color: #0284c750"
+                    class="flex-row items-center justify-center gap-[6px] h-[28px] px-[12px] rounded-full"
+                    style="background-color: #0284c724"
                     @click="inspectHqService(svc)"
                   >
                     <Icon symbol="checkmark.circle.fill" class="w-[12px] h-[12px]" style="color: #38bdf8" />
-                    <Text class="text-[12px] font-semibold text-center" style="color: #38bdf8" :text="svc" />
+                    <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="svc" />
                   </Pressable>
                 </View>
-                <View :if="(selectedProject()?.hqServices?.length ?? 0) === 0" class="px-[14px] py-[11px] rounded-[10px] border" style="border-color: separator; background-color: #8080800c">
-                  <Text class="text-[12px]" style="color: secondaryLabel" :text="'No HQ read keys detected in .env yet. Open any HQ app to link this workspace.'" />
-                </View>
+                <Text :if="(selectedProject()?.hqServices?.length ?? 0) === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No HQ read keys detected in .env yet.'" />
               </View>
 
-              <!-- Workspace Metadata Table -->
-              <View class="flex-col gap-[7px]">
-                <Text class="text-[11px] font-bold tracking-wider" style="color: secondaryLabel" :text="'WORKSPACE DETAILS'" />
-                <View class="flex-col rounded-[12px] border overflow-hidden" style="border-color: separator">
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Project Path'" />
+              <!-- Information -->
+              <View class="flex-col gap-[6px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Information'" />
+                <View class="flex-col">
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Project Path'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="selectedProject()?.path || ''" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px] border-b" style="border-color: separator">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Manifest File'" />
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Manifest File'" />
                     <Text class="text-[12px] font-mono" style="color: label" :text="selectedProject()?.manifest || ''" />
                   </View>
-                  <View class="flex-row items-center justify-between px-[14px] py-[10px]">
-                    <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="'Sync Command'" />
+                  <View class="flex-row items-center justify-between py-[9px]">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Sync Command'" />
                     <Text class="text-[12px] font-mono" style="color: secondaryLabel" :text="'cd ' + (selectedProject()?.path || '') + ' && pantry install'" />
                   </View>
                 </View>
