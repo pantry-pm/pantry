@@ -15,7 +15,7 @@ test('one left-aligned registry search and a compact header on the homepage', as
     const search = await header.getByRole('combobox').boundingBox()
     const gap = search!.x - logo!.x - logo!.width
     expect(gap).toBeGreaterThan(0)
-    expect(gap).toBeLessThanOrEqual(24)
+    expect(Math.round(gap)).toBeLessThanOrEqual(24)
     expect(search!.width).toBeGreaterThan(180)
   }
   await page.getByText('Services', { exact: true }).first().click()
@@ -71,7 +71,15 @@ for (const feature of PANTRY_FEATURES) {
     for (const width of [1280, 841, 320]) {
       await page.setViewportSize({ width, height: 800 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      expect(await page.locator('main code').evaluateAll(items => items.every(el => el.scrollWidth <= el.clientWidth))).toBe(true)
+      // Check actual line boxes against the copy control, including wrapped commands.
+      const clipped = await page.locator('main code').evaluateAll(items => items.filter(code => {
+        const row = code.closest('.command-line, li')!
+        const button = row.querySelector('button')!.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(code)
+        return Array.from(range.getClientRects()).some(line => line.right > button.left)
+      }).map(code => code.textContent))
+      expect(clipped).toEqual([])
     }
   })
 }

@@ -13,7 +13,8 @@
   .reference-list { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 0.75rem; }
   .reference-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; overflow-wrap: anywhere; }
   .reference-list li + li { border-top: 1px solid var(--border); }
-  .reference-list code { font-size: 0.875rem; color: var(--accent); }
+  .reference-list li > div { min-width: 0; }
+  .reference-list code { display: block; font-size: 0.875rem; color: var(--accent); }
   .feature-body p { font-size: 0.9375rem; line-height: 1.6; color: var(--fg-muted); margin-top: 0.375rem; overflow-wrap: anywhere; }
   .feature-body h3 { font-weight: 600; line-height: 1.45; }
   .feature-benefits { padding: 1.5rem; background: var(--bg-subtle); border-radius: 0.75rem; }
