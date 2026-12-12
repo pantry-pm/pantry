@@ -3,7 +3,7 @@
  *
  * @domain `spacetimedb.com`
  * @programs `spacetime`
- * @version `2023.12.8` (75 versions available)
+ * @version `2023.12.8` (76 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install spacetimedb.com`
@@ -77,6 +77,7 @@ export const spacetimedbcomPackage = {
   versions: [
     '2023.12.8',
     '2023.8.12',
+    '2.18.0',
     '2.17.0',
     '2.16.3',
     '2.16.1',

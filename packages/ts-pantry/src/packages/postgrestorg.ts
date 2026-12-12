@@ -3,7 +3,7 @@
  *
  * @domain `postgrest.org`
  * @programs `postgrest`
- * @version `16.7` (77 versions available)
+ * @version `16.8` (78 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install postgrest.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "postgrest"
  * console.log(pkg.description) // "Serves a fully RESTful API from any existing Po..."
  * console.log(pkg.programs)    // ["postgrest"]
- * console.log(pkg.versions[0]) // "16.7" (latest)
+ * console.log(pkg.versions[0]) // "16.8" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/postgrest-org.md
@@ -68,6 +68,7 @@ export const postgrestorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '16.8',
     '16.7',
     '16.6',
     '16.5',

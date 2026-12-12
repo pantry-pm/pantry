@@ -3,7 +3,7 @@
  *
  * @domain `goreleaser.com`
  * @programs `goreleaser`
- * @version `2.20.5` (68 versions available)
+ * @version `2.20.6` (69 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install goreleaser.com`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "goreleaser"
  * console.log(pkg.description) // "Deliver Go binaries as fast and easily as possible"
  * console.log(pkg.programs)    // ["goreleaser"]
- * console.log(pkg.versions[0]) // "2.20.5" (latest)
+ * console.log(pkg.versions[0]) // "2.20.6" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/goreleaser-com.md
@@ -67,6 +67,7 @@ export const goreleasercomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.20.6',
     '2.20.5',
     '2.20.4',
     '2.20.3',

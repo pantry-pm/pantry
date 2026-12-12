@@ -3,7 +3,7 @@
  *
  * @domain `watchexec.github.io`
  * @programs `watchexec`
- * @version `lib-v2.0.0-pre.14` (60 versions available)
+ * @version `lib-v2.0.0-pre.14` (61 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install watchexec.github.io`
@@ -82,6 +82,7 @@ export const watchexecgithubioPackage = {
     'cli-v1.18.7',
     'cli-v1.18.6',
     'cli-v1.18.5',
+    '2.9.1',
     '2.9.0',
     '2.8.0',
     '2.7.4',

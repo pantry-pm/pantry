@@ -3,7 +3,7 @@
  *
  * @domain `postman.com`
  * @programs `postman`
- * @version `11.119.1` (5 versions available)
+ * @version `11.119.3` (6 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install postman.com`
@@ -22,6 +22,7 @@ export const postmancomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '11.119.3',
     '11.119.1',
     '11.117.0',
     '11.27.0',

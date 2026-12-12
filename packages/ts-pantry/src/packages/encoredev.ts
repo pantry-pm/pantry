@@ -3,7 +3,7 @@
  *
  * @domain `encore.dev`
  * @programs `encore`, `git-remote-encore`
- * @version `2.0.6` (90 versions available)
+ * @version `2.0.6` (91 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install encore.dev`
@@ -79,6 +79,7 @@ export const encoredevPackage = {
     '2.0.5',
     '2.0.4',
     '2.0.3',
+    '1.58.15',
     '1.58.14',
     '1.58.13',
     '1.58.12',

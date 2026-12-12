@@ -22,6 +22,10 @@ export const codexopenaicomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '26.1209.32027',
+    '26.1209.22210',
+    '26.1209.21633',
+    '26.1209.21055',
     '26.1204.51411',
     '26.1201.41126',
     '26.1123.101703',

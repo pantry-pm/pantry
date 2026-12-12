@@ -3,7 +3,7 @@
  *
  * @domain `digger.dev`
  * @programs `digger`
- * @version `0.6.155` (75 versions available)
+ * @version `ui/v0.1.32.12` (77 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install digger.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "digger"
  * console.log(pkg.description) // "Digger is an open source IaC orchestration tool..."
  * console.log(pkg.programs)    // ["digger"]
- * console.log(pkg.versions[0]) // "0.6.155" (latest)
+ * console.log(pkg.versions[0]) // "ui/v0.1.32.12" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/digger-dev.md
@@ -67,6 +67,51 @@ export const diggerdevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    'ui/v0.1.32.12',
+    'ui/v0.1.32.11',
+    'ui/v0.1.32.10',
+    'ui/v0.1.32.9',
+    'ui/v0.1.32.8',
+    'ui/v0.1.32.7',
+    'ui/v0.1.32.6',
+    'ui/v0.1.32.5',
+    'ui/v0.1.32.4-monitoring',
+    'test-plan-policy-extras',
+    'taco/token-service/v0.1.6.9',
+    'taco/token-service/v0.1.6.8',
+    'taco/token-service/v0.1.6.7',
+    'taco/token-service/v0.1.6.6',
+    'taco/statesman/v0.1.29.12',
+    'taco/statesman/v0.1.29.11',
+    'taco/statesman/v0.1.29.10',
+    'taco/statesman/v0.1.29.9',
+    'taco/statesman/v0.1.29.8',
+    'sandbox-sidecar/v0.1.0.6',
+    'sandbox-sidecar/v0.1.0.5',
+    'Latest',
+    'drift/v0.1.1.5',
+    'backend-ee/v0.1.7.29',
+    'backend-ee/v0.1.7.28',
+    'backend-ee/v0.1.7.27',
+    'backend-ee/v0.1.7.26',
+    'backend-ee/v0.1.7.25',
+    'backend-ee/v0.1.7.24',
+    'backend-ee/v0.1.7.23',
+    'backend-ee/v0.1.7.22',
+    'backend-ee/v0.1.7.21',
+    'backend-ee/v0.1.7.20',
+    'backend-ee/v0.1.7.19',
+    'backend-ee/v0.1.7.18',
+    'backend-ee/v0.1.7.17',
+    'backend-ee/v0.1.7.16',
+    'backend-ee/v0.1.7.15',
+    'backend-ee/v0.1.7.14',
+    'backend-ee/v0.1.7.13',
+    'backend-ee/v0.1.7.12',
+    'backend-ee/v0.1.7.11',
+    'backend-ee/v0.1.7.10',
+    '0.6.157',
+    '0.6.156',
     '0.6.155',
     '0.6.154',
     '0.6.153',
@@ -99,49 +144,6 @@ export const diggerdevPackage = {
     '0.6.127',
     '0.6.126',
     '0.6.125',
-    'ui/v0.1.32.12',
-    'ui/v0.1.32.11',
-    'ui/v0.1.32.10',
-    'ui/v0.1.32.9',
-    'ui/v0.1.32.8',
-    'ui/v0.1.32.7',
-    'ui/v0.1.32.6',
-    'ui/v0.1.32.5',
-    'ui/v0.1.32.4-monitoring',
-    'taco/statesman/v0.1.29.12',
-    'taco/statesman/v0.1.29.11',
-    'taco/statesman/v0.1.29.10',
-    'taco/statesman/v0.1.29.9',
-    'taco/statesman/v0.1.29.8',
-    'drift/v0.1.1.5',
-    'Latest',
-    'sandbox-sidecar/v0.1.0.6',
-    'sandbox-sidecar/v0.1.0.5',
-    'taco/token-service/v0.1.6.9',
-    'taco/token-service/v0.1.6.8',
-    'taco/token-service/v0.1.6.7',
-    'taco/token-service/v0.1.6.6',
-    'test-plan-policy-extras',
-    'backend-ee/v0.1.7.29',
-    'backend-ee/v0.1.7.28',
-    'backend-ee/v0.1.7.27',
-    'backend-ee/v0.1.7.26',
-    'backend-ee/v0.1.7.25',
-    'backend-ee/v0.1.7.24',
-    'backend-ee/v0.1.7.23',
-    'backend-ee/v0.1.7.22',
-    'backend-ee/v0.1.7.21',
-    'backend-ee/v0.1.7.20',
-    'backend-ee/v0.1.7.19',
-    'backend-ee/v0.1.7.18',
-    'backend-ee/v0.1.7.17',
-    'backend-ee/v0.1.7.16',
-    'backend-ee/v0.1.7.15',
-    'backend-ee/v0.1.7.14',
-    'backend-ee/v0.1.7.13',
-    'backend-ee/v0.1.7.12',
-    'backend-ee/v0.1.7.11',
-    'backend-ee/v0.1.7.10',
   ] as const,
   aliases: [] as const,
 }

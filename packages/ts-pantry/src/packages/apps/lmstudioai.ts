@@ -3,7 +3,7 @@
  *
  * @domain `lmstudio.ai`
  * @programs `lm-studio`
- * @version `0.4.30+2` (15 versions available)
+ * @version `0.4.31+1` (16 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install lmstudio.ai`
@@ -22,6 +22,7 @@ export const lmstudioaiPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '0.4.31+1',
     '0.4.30+2',
     '0.4.28-2',
     '0.4.27-2',

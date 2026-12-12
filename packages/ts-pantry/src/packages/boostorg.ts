@@ -2,7 +2,7 @@
  * **boost** - Super-project for modularized Boost
  *
  * @domain `boost.org`
- * @version `1.93.0.beta1` (24 versions available)
+ * @version `1.93.0.beta1` (25 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install boost.org`
@@ -60,29 +60,30 @@ export const boostorgPackage = {
   */
   versions: [
     '1.93.0.beta1',
-    '1.92.0',
+    '1.93.0',
     '1.92.0.beta1',
+    '1.92.0',
     '1.91.0-1',
-    '1.90.0',
     '1.90.0.beta1',
-    '1.89.0',
+    '1.90.0',
     '1.89.0.beta1',
-    '1.88.0',
+    '1.89.0',
     '1.88.0.beta1',
-    '1.87.0',
+    '1.88.0',
     '1.87.0.beta1',
-    '1.86.0',
+    '1.87.0',
     '1.86.0.beta1',
-    '1.85.0',
+    '1.86.0',
     '1.85.0.beta1',
-    '1.84.0',
+    '1.85.0',
     '1.84.0.beta1',
-    '1.83.0',
+    '1.84.0',
     '1.83.0.beta1',
-    '1.82.0',
+    '1.83.0',
     '1.82.0.beta1',
-    '1.81.0',
+    '1.82.0',
     '1.81.0.beta1',
+    '1.81.0',
   ] as const,
   aliases: [] as const,
 }

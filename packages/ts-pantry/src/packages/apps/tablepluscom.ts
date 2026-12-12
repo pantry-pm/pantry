@@ -3,7 +3,7 @@
  *
  * @domain `tableplus.com`
  * @programs `tableplus`
- * @version `27.4.0` (4 versions available)
+ * @version `27.5.0` (5 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install tableplus.com`
@@ -22,6 +22,7 @@ export const tablepluscomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '27.5.0',
     '27.4.0',
     '6.2.6',
     '6.2.5',

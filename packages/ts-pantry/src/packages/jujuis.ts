@@ -3,7 +3,7 @@
  *
  * @domain `juju.is`
  * @programs `juju`
- * @version `4.0.17` (70 versions available)
+ * @version `4.0.17` (71 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install juju.is`
@@ -77,6 +77,7 @@ export const jujuisPackage = {
     '4.0.3',
     '4.0.1',
     '4.0.0',
+    '3.6.31',
     '3.6.30',
     '3.6.29',
     '3.6.28',

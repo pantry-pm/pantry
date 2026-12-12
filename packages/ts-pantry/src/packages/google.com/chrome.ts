@@ -3,7 +3,7 @@
  *
  * @domain `google.com/chrome`
  * @programs `google-chrome-stable`
- * @version `160.0.8195.19` (12 versions available)
+ * @version `160.0.8195.19` (13 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install google.com/chrome`
@@ -96,6 +96,7 @@ export const googlecomchromePackage = {
   */
   versions: [
     '160.0.8195.19',
+    '159.0.8154.59',
     '158.0.8127.107',
     '158.0.8127.88',
     '157.0.8103.78',

@@ -3,7 +3,7 @@
  *
  * @domain `ollama.com`
  * @programs `ollama`
- * @version `0.40.21` (28 versions available)
+ * @version `0.40.22` (29 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install ollama.com`
@@ -22,6 +22,7 @@ export const ollamacomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '0.40.22',
     '0.40.21',
     '0.40.20',
     '0.40.19',

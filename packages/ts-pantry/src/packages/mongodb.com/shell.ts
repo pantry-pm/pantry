@@ -3,7 +3,7 @@
  *
  * @domain `mongodb.com/shell`
  * @programs `mongosh`
- * @version `2.14.3` (60 versions available)
+ * @version `2.14.4` (61 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install mongodb.com/shell`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "mongosh"
  * console.log(pkg.description) // "MongoDB Shell to connect, configure, query, and..."
  * console.log(pkg.programs)    // ["mongosh"]
- * console.log(pkg.versions[0]) // "2.14.3" (latest)
+ * console.log(pkg.versions[0]) // "2.14.4" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/mongodb-com/shell.md
@@ -76,6 +76,7 @@ export const mongodbcomshellPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.14.4',
     '2.14.3',
     '2.14.2',
     '2.14.1',

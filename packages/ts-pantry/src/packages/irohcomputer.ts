@@ -3,7 +3,7 @@
  *
  * @domain `iroh.computer`
  * @programs `iroh`
- * @version `1.6.0` (64 versions available)
+ * @version `1.7.0` (65 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install iroh.computer`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "iroh"
  * console.log(pkg.description) // "peer-2-peer that just works"
  * console.log(pkg.programs)    // ["iroh"]
- * console.log(pkg.versions[0]) // "1.6.0" (latest)
+ * console.log(pkg.versions[0]) // "1.7.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/iroh-computer.md
@@ -68,6 +68,7 @@ export const irohcomputerPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.7.0',
     '1.6.0',
     '1.5.0',
     '1.4.2',

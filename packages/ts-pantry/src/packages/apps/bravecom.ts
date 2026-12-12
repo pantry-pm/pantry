@@ -3,7 +3,7 @@
  *
  * @domain `brave.com`
  * @programs `brave`
- * @version `1.103.21` (72 versions available)
+ * @version `1.103.31` (78 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install brave.com`
@@ -22,11 +22,17 @@ export const bravecomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.103.31',
+    '1.103.30',
+    '1.103.27',
+    '1.103.26',
+    '1.103.25',
     '1.103.21',
     '1.103.19',
     '1.103.7',
     '1.103.6',
     '1.103.5',
+    '1.102.66',
     '1.102.65',
     '1.102.62',
     '1.102.61',

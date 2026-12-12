@@ -20,6 +20,7 @@ export const diabrowsercomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.61.0',
     '1.60.1',
     '1.58.2',
     '1.57.1',
