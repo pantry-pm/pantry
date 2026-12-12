@@ -7,6 +7,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import desktopCatalog from '../../catalog/desktop.json'
 import { BUNDLED_APP_ICONS } from './bundled-icons'
+import { buildUsageAnalytics, cleanPantryCache, recordUsageEvent, resetUsageLedger } from './pantry-analytics'
+import { readPantryServiceLogs, runPantryServiceAction, scanPantryServices } from './pantry-services'
 
 export interface PantryAppItem {
   domain: string
@@ -603,6 +605,7 @@ export function createPantryDesktopAgent(): AgentHandler {
   let cachedMetadataAt = 0
   let cachedProjects: LocalPantryProject[] | null = null
   let cachedProjectsAt = 0
+  let sessionRecorded = false
 
   function writeSecureJson(filePath: string, payload: unknown): void {
     mkdirSync(dirname(filePath), { recursive: true })
@@ -794,12 +797,18 @@ export function createPantryDesktopAgent(): AgentHandler {
   }
 
   async function buildOverview(force = false) {
+    const dataDir = defaultDataDir()
+    if (!sessionRecorded) {
+      sessionRecorded = true
+      recordUsageEvent(dataDir, 'session', 'Opened Pantry', 'Pantry')
+    }
     const settings = readSettings()
     const installedMap = scanInstalledApplications()
     const cli = findPantryCli()
     const token = detectPantryTokenStatus()
     const metaMap = await refreshBinaryMetadata(settings.registryUrl, force)
     const platform = currentPlatformKey()
+    const servicesOverview = scanPantryServices(cli.path)
 
     let projects: LocalPantryProject[] = []
     if (settings.autoScan || force) {
@@ -872,6 +881,7 @@ export function createPantryDesktopAgent(): AgentHandler {
     const hqApps = apps.filter(a => a.featured && a.domain !== 'pantry.dev')
     const installedApps = apps.filter(a => a.installed)
     const updatesCount = apps.filter(a => a.updateAvailable).length
+    const analytics = buildUsageAnalytics(dataDir, apps, projects, force)
 
     return {
       settings,
@@ -884,6 +894,8 @@ export function createPantryDesktopAgent(): AgentHandler {
       },
       apps,
       projects,
+      services: servicesOverview,
+      analytics,
       counts: {
         totalApps: apps.length,
         hqTotal: hqApps.length,
@@ -892,6 +904,8 @@ export function createPantryDesktopAgent(): AgentHandler {
         updatesAvailable: updatesCount,
         globalBins: cli.globalBins.length,
         localProjects: projects.length,
+        runningServices: servicesOverview.counts.running,
+        totalServices: servicesOverview.counts.total,
       },
       fetchedAt: new Date().toISOString(),
     }
@@ -1011,6 +1025,8 @@ export function createPantryDesktopAgent(): AgentHandler {
       if (!domain)
         return json({ ok: false, error: 'Domain is required.' }, 400)
       const result = await installAppByDomain(domain)
+      if (result.ok)
+        recordUsageEvent(defaultDataDir(), 'app_install', `Installed ${domain}`, domain)
       const overview = await buildOverview(false)
       return json({ ...result, overview }, result.ok ? 200 : 502)
     }
@@ -1020,6 +1036,8 @@ export function createPantryDesktopAgent(): AgentHandler {
       const results: Array<{ domain: string, ok: boolean, message: string }> = []
       for (const domain of hqDomains) {
         const res = await installAppByDomain(domain)
+        if (res.ok)
+          recordUsageEvent(defaultDataDir(), 'app_update', `Synced ${domain}`, domain)
         results.push({ domain, ok: res.ok, message: res.message })
       }
       const succeeded = results.filter(r => r.ok).length
@@ -1039,6 +1057,7 @@ export function createPantryDesktopAgent(): AgentHandler {
         return json({ ok: false, error: 'Application bundle not found.' }, 404)
       try {
         execFileSync('/usr/bin/open', ['-a', target], { stdio: 'ignore', timeout: 5000 })
+        recordUsageEvent(defaultDataDir(), 'app_open', `Opened ${basename(target, '.app')}`, basename(target, '.app'))
         return json({ ok: true })
       }
       catch (err) {
@@ -1061,22 +1080,122 @@ export function createPantryDesktopAgent(): AgentHandler {
     }
 
     if (request.method === 'POST' && url.pathname === '/__desktop/apps/uninstall') {
-      const payload = await request.json().catch(() => null) as { path?: string } | null
-      const target = String(payload?.path ?? '').trim()
-      if (!target.startsWith('/Applications/') || !target.endsWith('.app') || target.includes('..') || target === '/Applications/Pantry.app')
+      const payload = await request.json().catch(() => null) as { path?: string, cleanCaches?: boolean } | null
+      const target = expandTildePath(String(payload?.path ?? '').trim())
+      const userAppsDir = join(homedir(), 'Applications')
+      const inSystemApps = target.startsWith('/Applications/')
+      const inUserApps = target.startsWith(`${userAppsDir}/`)
+      if ((!inSystemApps && !inUserApps) || !target.endsWith('.app') || target.includes('..') || target === '/Applications/Pantry.app')
         return json({ ok: false, error: 'Invalid application path.' }, 400)
       if (!existsSync(target))
         return json({ ok: false, error: 'Application not installed.' }, 404)
       try {
         const appName = basename(target).slice(0, -4)
+        const plistPath = join(target, 'Contents/Info.plist')
+        const bundleId = existsSync(plistPath) ? readPlistField(plistPath, 'CFBundleIdentifier') : ''
         try { execFileSync('osascript', ['-e', `tell application "${appName}" to quit`], { stdio: 'ignore', timeout: 3000 }) } catch {}
+        try { execFileSync('pkill', ['-f', `${target}/Contents/MacOS/`], { stdio: 'ignore', timeout: 2000 }) } catch {}
         const trashTarget = join(homedir(), '.Trash', `${appName}-${Date.now()}.app`)
         renameSync(target, trashTarget)
+
+        let cleanedExtra = 0
+        if (payload?.cleanCaches && bundleId && /^[a-z0-9._-]+$/i.test(bundleId)) {
+          const cacheDir = join(homedir(), 'Library/Caches', bundleId)
+          if (existsSync(cacheDir)) {
+            try {
+              renameSync(cacheDir, join(homedir(), '.Trash', `${bundleId}-cache-${Date.now()}`))
+              cleanedExtra += 1
+            }
+            catch {}
+          }
+        }
+
+        recordUsageEvent(defaultDataDir(), 'app_uninstall', `Moved ${appName} to Trash`, appName)
         const overview = await buildOverview(false)
-        return json({ ok: true, message: `Moved ${appName}.app to Trash.`, overview })
+        const suffix = cleanedExtra > 0 ? ' and cleaned its Library cache.' : ' (recoverable from Trash).'
+        return json({ ok: true, message: `Moved ${appName}.app to Trash${suffix}`, overview })
       }
       catch (err) {
         return json({ ok: false, error: err instanceof Error ? err.message : 'Could not move app to Trash.' }, 500)
+      }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/packages/uninstall') {
+      const payload = await request.json().catch(() => null) as { name?: string, cwd?: string } | null
+      const pkgName = String(payload?.name ?? '').trim()
+      if (!pkgName)
+        return json({ ok: false, error: 'Package name is required.' }, 400)
+      const cli = findPantryCli()
+      if (!cli.path)
+        return json({ ok: false, error: 'Pantry CLI not found on this machine.' }, 404)
+      const cwd = payload?.cwd ? expandTildePath(payload.cwd) : homedir()
+      try {
+        const out = execFileSync(cli.path, ['remove', pkgName], {
+          cwd: existsSync(cwd) ? cwd : homedir(),
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 60_000,
+        })
+        recordUsageEvent(defaultDataDir(), 'pkg_uninstall', `Removed ${pkgName}`, pkgName)
+        const overview = await buildOverview(false)
+        return json({ ok: true, message: out.trim().split('\n').slice(-1)[0] || `Removed ${pkgName}.`, overview })
+      }
+      catch (err: any) {
+        const stderr = String(err?.stderr ?? err?.message ?? `Could not remove ${pkgName}.`).trim()
+        return json({ ok: false, error: stderr.split('\n').slice(-2).join(' ') }, 502)
+      }
+    }
+
+    if (request.method === 'GET' && url.pathname === '/__desktop/services') {
+      const cli = findPantryCli()
+      return json(scanPantryServices(cli.path))
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/services/action') {
+      const payload = await request.json().catch(() => null) as { service?: string, action?: string, cwd?: string } | null
+      const service = String(payload?.service ?? '').trim()
+      const action = String(payload?.action ?? '').trim() as 'start' | 'stop' | 'restart' | 'enable' | 'disable'
+      if (!service || !['start', 'stop', 'restart', 'enable', 'disable'].includes(action))
+        return json({ ok: false, error: 'Valid service and action are required.' }, 400)
+      const cli = findPantryCli()
+      const cwd = payload?.cwd ? expandTildePath(payload.cwd) : undefined
+      const result = runPantryServiceAction(cli.path, service, action, cwd)
+      if (result.ok)
+        recordUsageEvent(defaultDataDir(), 'service_action', `${action[0].toUpperCase()}${action.slice(1)} ${service}`, service)
+      const overview = await buildOverview(false)
+      return json({ ...result, overview }, result.ok ? 200 : 502)
+    }
+
+    if (request.method === 'GET' && url.pathname === '/__desktop/services/logs') {
+      const service = (url.searchParams.get('service') ?? '').trim()
+      const cli = findPantryCli()
+      return json({ ok: true, service, logs: readPantryServiceLogs(cli.path, service) })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/analytics/clean-cache') {
+      const cli = findPantryCli()
+      const result = cleanPantryCache(cli.path, defaultDataDir())
+      const overview = await buildOverview(true)
+      return json({ ...result, overview }, result.ok ? 200 : 502)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/analytics/reset') {
+      resetUsageLedger(defaultDataDir())
+      const overview = await buildOverview(false)
+      return json({ ok: true, message: 'Reset local Pantry activity ledger.', overview })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/clipboard') {
+      const payload = await request.json().catch(() => null) as { text?: string } | null
+      const text = String(payload?.text ?? '')
+      if (!text)
+        return json({ ok: false, error: 'Nothing to copy.' }, 400)
+      try {
+        execFileSync('/usr/bin/pbcopy', [], { input: text, timeout: 3000 })
+        return json({ ok: true })
+      }
+      catch (err) {
+        return json({ ok: false, error: err instanceof Error ? err.message : 'Clipboard failed.' }, 500)
       }
     }
 
@@ -1115,6 +1234,12 @@ export function createPantryDesktopAgent(): AgentHandler {
           stdio: ['ignore', 'pipe', 'pipe'],
           timeout: 120_000,
         })
+        recordUsageEvent(
+          defaultDataDir(),
+          pkgName ? 'pkg_install' : 'workspace_install',
+          pkgName ? `Installed ${pkgName}` : 'Installed workspace deps',
+          pkgName || toTildePath(cwd),
+        )
         const overview = await buildOverview(false)
         return json({ ok: true, message: out.trim().split('\n').slice(-1)[0] || `Completed pantry ${args.join(' ')}.`, overview })
       }

@@ -62,6 +62,98 @@ export interface PantrySettingsState {
   autoOpenAfterInstall: boolean
 }
 
+export interface PantryServicePortAssignment {
+  project: string
+  port: number
+  root: string
+  running: boolean
+  pid: number
+  label: string
+}
+
+export interface PantryServiceItem {
+  id: string
+  name: string
+  category: string
+  defaultPort: number
+  running: boolean
+  configured: boolean
+  autoStart: boolean
+  pid: number
+  activePort: number
+  iconUrl: string
+  assignments: PantryServicePortAssignment[]
+  hasLogs: boolean
+  hasData: boolean
+  launchAgentLabel: string
+}
+
+export interface PantryServicesOverview {
+  services: PantryServiceItem[]
+  categories: string[]
+  counts: {
+    total: number
+    running: number
+    configured: number
+    autoStart: number
+  }
+  logsDir: string
+  dataDir: string
+}
+
+export interface UsageBarItem {
+  label: string
+  valueText: string
+  bytesOrCount: number
+  pct: number
+  accent: string
+}
+
+export interface UsageActivityItem {
+  id: string
+  kind: string
+  label: string
+  target: string
+  at: string
+}
+
+export interface PantryUsageAnalytics {
+  storage: {
+    totalBytes: number
+    globalPackagesBytes: number
+    serviceDataBytes: number
+    cacheBytes: number
+    logsBytes: number
+    envsCount: number
+    bars: UsageBarItem[]
+  }
+  counters: {
+    sessions: number
+    appInstalls: number
+    appUpdates: number
+    appLaunches: number
+    appUninstalls: number
+    pkgInstalls: number
+    serviceActions: number
+    workspaceInstalls: number
+  }
+  manifests: UsageBarItem[]
+  hqAdoption: UsageBarItem[]
+  appCategories: UsageBarItem[]
+  recentActivity: UsageActivityItem[]
+  firstRecordedAt: string
+  updatedAt: string
+}
+
+export interface NativeContextMenuItem {
+  id?: string
+  title?: string
+  icon?: string
+  checked?: boolean
+  separator?: boolean
+  disabled?: boolean
+}
+
 export interface PantryOverviewData {
   settings: PantrySettingsState
   platform: string
@@ -81,6 +173,8 @@ export interface PantryOverviewData {
   }
   apps: PantryAppItem[]
   projects: LocalPantryProject[]
+  services?: PantryServicesOverview
+  analytics?: PantryUsageAnalytics
   counts: {
     totalApps: number
     hqTotal: number
@@ -89,6 +183,8 @@ export interface PantryOverviewData {
     updatesAvailable: number
     globalBins: number
     localProjects: number
+    runningServices?: number
+    totalServices?: number
   }
   fetchedAt: string
 }
@@ -211,11 +307,11 @@ export async function revealLocalPath(path: string): Promise<boolean> {
   return res.ok
 }
 
-export async function uninstallDesktopApp(path: string): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+export async function uninstallDesktopApp(path: string, cleanCaches = false): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
   const res = await fetch('/__desktop/apps/uninstall', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ path, cleanCaches }),
   })
   const body = await res.json().catch(() => ({ ok: false, error: 'Uninstall failed.' })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
   if (body.ok)
@@ -225,6 +321,102 @@ export async function uninstallDesktopApp(path: string): Promise<{ ok: boolean, 
     message: body.message || body.error || 'Done.',
     overview: body.overview,
   }
+}
+
+export async function runPantryPackageUninstall(name: string, cwd?: string): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/packages/uninstall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ name, cwd }),
+  })
+  const body = await res.json().catch(() => ({ ok: false, error: 'Uninstall failed.' })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || body.error || 'Done.',
+    overview: body.overview,
+  }
+}
+
+export async function runPantryServiceCommand(
+  service: string,
+  action: 'start' | 'stop' | 'restart' | 'enable' | 'disable',
+  cwd?: string,
+): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/services/action', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ service, action, cwd }),
+  })
+  const body = await res.json().catch(() => ({ ok: false, error: `Could not ${action} ${service}.` })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || body.error || 'Done.',
+    overview: body.overview,
+  }
+}
+
+export async function fetchPantryServiceLogs(service: string): Promise<string> {
+  const res = await fetch(`/__desktop/services/logs?service=${encodeURIComponent(service)}`, {
+    headers: { Accept: 'application/json' },
+  })
+  const body = await res.json().catch(() => ({ logs: '' })) as { logs?: string }
+  return String(body.logs ?? '')
+}
+
+export async function cleanPantryLocalCache(): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/analytics/clean-cache', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  })
+  const body = await res.json().catch(() => ({ ok: false, error: 'Cache cleanup failed.' })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || body.error || 'Cleaned Pantry cache.',
+    overview: body.overview,
+  }
+}
+
+export async function resetPantryUsageAnalytics(): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/analytics/reset', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  })
+  const body = await res.json().catch(() => ({ ok: false, error: 'Reset failed.' })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || body.error || 'Reset activity log.',
+    overview: body.overview,
+  }
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text)
+    return false
+  try {
+    const res = await fetch('/__desktop/clipboard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ text }),
+    })
+    return res.ok
+  }
+  catch {
+    return false
+  }
+}
+
+export async function showNativeContextMenu(items: NativeContextMenuItem[]): Promise<string | null> {
+  const desktop = (globalThis as any)?.craft?.desktop
+  if (desktop && typeof desktop.contextMenu === 'function') {
+    try {
+      const selected = await desktop.contextMenu(items)
+      return typeof selected === 'string' ? selected : null
+    }
+    catch {
+      return null
+    }
+  }
+  return null
 }
 
 export async function searchPantryRegistry(query: string): Promise<PantrySearchPackage[]> {

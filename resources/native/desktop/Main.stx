@@ -1,8 +1,11 @@
 <script client>
-import type { LocalPantryProject, PantryAppItem, PantryOverviewData, PantrySearchPackage } from '../pantry-client'
+import type { LocalPantryProject, NativeContextMenuItem, PantryAppItem, PantryOverviewData, PantrySearchPackage, PantryServiceItem } from '../pantry-client'
 import {
+  cleanPantryLocalCache,
+  copyTextToClipboard,
   DEFAULT_PANTRY_URL,
   fetchPantryOverview,
+  fetchPantryServiceLogs,
   formatBytes,
   formatCount,
   installAllHqApps,
@@ -11,9 +14,13 @@ import {
   openInstalledApp,
   openPantrySettings,
   readEventText,
+  resetPantryUsageAnalytics,
   revealLocalPath,
   runPantryPackageInstall,
+  runPantryPackageUninstall,
+  runPantryServiceCommand,
   searchPantryRegistry,
+  showNativeContextMenu,
   uninstallDesktopApp,
 } from '../pantry-client'
 import {
@@ -23,10 +30,17 @@ import {
   onDesktopMessage,
 } from '../desktop-sync'
 
-type Section = 'discover' | 'apps' | 'packages' | 'updates' | 'workspaces'
+type Section = 'discover' | 'apps' | 'packages' | 'services' | 'updates' | 'workspaces' | 'analytics'
 
 const requestedSection = getInitialWindowParam('section')
-const initialSection: Section = (requestedSection === 'apps' || requestedSection === 'packages' || requestedSection === 'updates' || requestedSection === 'workspaces')
+const initialSection: Section = (
+  requestedSection === 'apps'
+  || requestedSection === 'packages'
+  || requestedSection === 'services'
+  || requestedSection === 'updates'
+  || requestedSection === 'workspaces'
+  || requestedSection === 'analytics'
+)
   ? requestedSection
   : 'discover'
 
@@ -57,6 +71,15 @@ const runningProjectId = state('')
 
 const updatesTab = state<'apps' | 'bins'>('apps')
 const binSearch = state('')
+
+const serviceFilter = state<'all' | 'running' | 'configured'>('all')
+const serviceCategory = state('All')
+const serviceSearch = state('')
+const selectedServiceId = state('postgres')
+const busyServiceId = state('')
+const serviceLogs = state('')
+const serviceLogsLoading = state(false)
+const cleaningCache = state(false)
 
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
 
@@ -95,8 +118,41 @@ const counts = derived(() => {
     updatesAvailable: updateApps().length,
     globalBins: c?.globalBins ?? 0,
     localProjects: c?.localProjects ?? 0,
+    runningServices: c?.runningServices ?? 0,
+    totalServices: c?.totalServices ?? 0,
   }
 })
+
+const servicesList = derived(() => overview()?.services?.services ?? [])
+const serviceCategories = derived(() => {
+  const cats = overview()?.services?.categories ?? ['All']
+  return cats.slice(0, 7)
+})
+const filteredServices = derived(() => {
+  const f = serviceFilter()
+  const cat = serviceCategory()
+  const q = serviceSearch().trim().toLowerCase()
+  return servicesList().filter((s) => {
+    if (f === 'running' && !s.running)
+      return false
+    if (f === 'configured' && !s.configured)
+      return false
+    if (cat !== 'All' && s.category !== cat)
+      return false
+    if (q && !`${s.name} ${s.id} ${s.category} ${s.defaultPort}`.toLowerCase().includes(q))
+      return false
+    return true
+  })
+})
+const selectedService = derived(() => {
+  const list = filteredServices()
+  const match = servicesList().find(s => s.id === selectedServiceId())
+  if (match && (list.length === 0 || list.some(s => s.id === match.id)))
+    return match
+  return list[0] ?? servicesList()[0] ?? null
+})
+const serviceCounts = derived(() => overview()?.services?.counts ?? { total: 0, running: 0, configured: 0, autoStart: 0 })
+const usageAnalytics = derived(() => overview()?.analytics ?? null)
 
 const heroPrimaryCta = derived(() => {
   if (syncingAllHq())
@@ -308,6 +364,13 @@ async function refresh(force = false): Promise<void> {
       fetchedAt.set(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
       if (!selectedProjectId() && data.projects.length > 0)
         selectedProjectId.set(data.projects[0].id)
+      const svcs = data.services?.services ?? []
+      if (svcs.length > 0 && !svcs.some(s => s.id === selectedServiceId()))
+        selectedServiceId.set(svcs[0].id)
+      if (activeSection() === 'services' && selectedServiceId())
+        void loadServiceLogs(selectedServiceId())
+      if (data.analytics && data.analytics.storage.totalBytes === 0 && !force)
+        setTimeout(() => { void refresh(false) }, 5000)
       resetAutoRefreshTimer()
     }
   }
@@ -381,12 +444,12 @@ async function handleSyncAllHq(): Promise<void> {
   }
 }
 
-async function handleUninstall(app: PantryAppItem | null): Promise<void> {
+async function handleUninstall(app: PantryAppItem | null, cleanCaches = false): Promise<void> {
   if (!app || !app.installedPath || busyDomain())
     return
   busyDomain.set(app.domain)
   try {
-    const res = await uninstallDesktopApp(app.installedPath)
+    const res = await uninstallDesktopApp(app.installedPath, cleanCaches)
     if (res.overview)
       overview.set(res.overview)
     actionStatus.set(res.message)
@@ -394,6 +457,249 @@ async function handleUninstall(app: PantryAppItem | null): Promise<void> {
   finally {
     busyDomain.set('')
   }
+}
+
+async function handleUninstallPackage(name: string): Promise<void> {
+  if (!name || installingPkg())
+    return
+  installingPkg.set(name)
+  actionStatus.set(`Removing ${name} with pantry CLI...`)
+  try {
+    const res = await runPantryPackageUninstall(name)
+    if (res.overview)
+      overview.set(res.overview)
+    actionStatus.set(res.message)
+  }
+  finally {
+    installingPkg.set('')
+  }
+}
+
+async function loadServiceLogs(serviceId: string): Promise<void> {
+  if (!serviceId)
+    return
+  serviceLogsLoading.set(true)
+  try {
+    serviceLogs.set(await fetchPantryServiceLogs(serviceId))
+  }
+  finally {
+    serviceLogsLoading.set(false)
+  }
+}
+
+function selectService(svc: PantryServiceItem): void {
+  selectedServiceId.set(svc.id)
+  void loadServiceLogs(svc.id)
+}
+
+async function handleServiceAction(
+  svc: PantryServiceItem | null,
+  action: 'start' | 'stop' | 'restart' | 'enable' | 'disable',
+  cwd?: string,
+): Promise<void> {
+  if (!svc || busyServiceId())
+    return
+  busyServiceId.set(svc.id)
+  actionStatus.set(`Running pantry ${action} ${svc.id}...`)
+  try {
+    const res = await runPantryServiceCommand(svc.id, action, cwd)
+    if (res.overview)
+      overview.set(res.overview)
+    actionStatus.set(res.message)
+    if (selectedService()?.id === svc.id)
+      void loadServiceLogs(svc.id)
+  }
+  finally {
+    busyServiceId.set('')
+  }
+}
+
+async function handleCleanCache(): Promise<void> {
+  if (cleaningCache())
+    return
+  cleaningCache.set(true)
+  actionStatus.set('Cleaning stale Pantry cache entries...')
+  try {
+    const res = await cleanPantryLocalCache()
+    if (res.overview)
+      overview.set(res.overview)
+    actionStatus.set(res.message)
+  }
+  finally {
+    cleaningCache.set(false)
+  }
+}
+
+async function handleResetAnalytics(): Promise<void> {
+  const res = await resetPantryUsageAnalytics()
+  if (res.overview)
+    overview.set(res.overview)
+  actionStatus.set(res.message)
+}
+
+function formatRelativeTime(iso: string): string {
+  if (!iso)
+    return ''
+  const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
+  if (diff < 60)
+    return 'just now'
+  if (diff < 3600)
+    return `${Math.floor(diff / 60)}m ago`
+  if (diff < 86400)
+    return `${Math.floor(diff / 3600)}h ago`
+  return `${Math.floor(diff / 86400)}d ago`
+}
+
+async function copyAndNotify(text: string, label: string): Promise<void> {
+  const ok = await copyTextToClipboard(text)
+  actionStatus.set(ok ? `Copied ${label} to clipboard.` : 'Could not copy to clipboard.')
+}
+
+async function openAppMenu(app: PantryAppItem | null): Promise<void> {
+  if (!app)
+    return
+  const items: NativeContextMenuItem[] = []
+  if (app.installed)
+    items.push({ id: 'open', title: `Open ${app.name}`, icon: 'arrow.up.forward.app' })
+  if (app.updateAvailable)
+    items.push({ id: 'install', title: `Update to v${app.registryVersion}`, icon: 'arrow.down.circle' })
+  else if (!app.installed)
+    items.push({ id: 'install', title: `Install ${app.name}`, icon: 'arrow.down.circle' })
+  else if (app.registryVersion)
+    items.push({ id: 'reinstall', title: `Reinstall v${app.registryVersion}`, icon: 'arrow.clockwise' })
+  items.push({ id: 'details', title: 'View App Details', icon: 'info.circle' })
+  items.push({ separator: true })
+  if (app.installed && app.installedPath)
+    items.push({ id: 'reveal', title: 'Reveal in Finder', icon: 'folder' })
+  items.push({ id: 'website', title: 'Open Developer Website', icon: 'safari' })
+  items.push({ id: 'copy-domain', title: `Copy "${app.domain}"`, icon: 'doc.on.doc' })
+  if (app.installed && app.installedPath) {
+    items.push({ separator: true })
+    items.push({ id: 'uninstall', title: `Move ${app.name} to Trash`, icon: 'trash' })
+    items.push({ id: 'uninstall-clean', title: 'Uninstall & Clean Caches', icon: 'trash.slash' })
+  }
+
+  const chosen = await showNativeContextMenu(items)
+  if (!chosen)
+    return
+  if (chosen === 'open')
+    await openInstalledApp(app.installedPath, app.bundleName)
+  else if (chosen === 'install')
+    await handleAppAction(app)
+  else if (chosen === 'reinstall')
+    await handleForceReinstall(app)
+  else if (chosen === 'details')
+    inspectApp(app)
+  else if (chosen === 'reveal')
+    await revealLocalPath(app.installedPath)
+  else if (chosen === 'website')
+    openExternalUrl(app.homepage || registryUrl())
+  else if (chosen === 'copy-domain')
+    await copyAndNotify(app.domain, app.domain)
+  else if (chosen === 'uninstall')
+    await handleUninstall(app, false)
+  else if (chosen === 'uninstall-clean')
+    await handleUninstall(app, true)
+}
+
+async function openPackageMenu(pkg: PantrySearchPackage | null): Promise<void> {
+  if (!pkg)
+    return
+  const items: NativeContextMenuItem[] = [
+    { id: 'install', title: `Install ${pkg.name}`, icon: 'arrow.down.circle' },
+    { id: 'details', title: 'View Package Details', icon: 'info.circle' },
+    { separator: true },
+    { id: 'copy-install', title: `Copy "pantry install ${pkg.name}"`, icon: 'doc.on.doc' },
+    { id: 'copy-add', title: `Copy "pantry add ${pkg.name}"`, icon: 'doc.on.doc' },
+    { id: 'web', title: 'View on pantry.dev', icon: 'safari' },
+    { separator: true },
+    { id: 'remove', title: `Remove ${pkg.name}`, icon: 'trash' },
+  ]
+  const chosen = await showNativeContextMenu(items)
+  if (!chosen)
+    return
+  if (chosen === 'install')
+    await installRegistryPackage(pkg.name)
+  else if (chosen === 'details') {
+    selectedPkgName.set(pkg.name)
+    activeSection.set('packages')
+  }
+  else if (chosen === 'copy-install')
+    await copyAndNotify(`pantry install ${pkg.name}`, 'install command')
+  else if (chosen === 'copy-add')
+    await copyAndNotify(`pantry add ${pkg.name}`, 'add command')
+  else if (chosen === 'web')
+    openExternalUrl(`${registryUrl()}/package/${encodeURIComponent(pkg.name)}`)
+  else if (chosen === 'remove')
+    await handleUninstallPackage(pkg.name)
+}
+
+async function openServiceMenu(svc: PantryServiceItem | null): Promise<void> {
+  if (!svc)
+    return
+  const items: NativeContextMenuItem[] = [
+    svc.running
+      ? { id: 'stop', title: `Stop ${svc.name}`, icon: 'stop.circle' }
+      : { id: 'start', title: `Start ${svc.name}`, icon: 'play.circle' },
+    { id: 'restart', title: `Restart ${svc.name}`, icon: 'arrow.clockwise' },
+    { id: 'logs', title: 'View Service Logs', icon: 'doc.text' },
+    { separator: true },
+    svc.autoStart
+      ? { id: 'disable', title: 'Disable Auto-Start', icon: 'power' }
+      : { id: 'enable', title: 'Enable Auto-Start', icon: 'bolt.circle' },
+    { id: 'copy-cmd', title: `Copy "pantry start ${svc.id}"`, icon: 'doc.on.doc' },
+    { id: 'reveal-logs', title: 'Reveal Logs Folder', icon: 'folder' },
+  ]
+  const chosen = await showNativeContextMenu(items)
+  if (!chosen)
+    return
+  if (chosen === 'start' || chosen === 'stop' || chosen === 'restart' || chosen === 'enable' || chosen === 'disable')
+    await handleServiceAction(svc, chosen)
+  else if (chosen === 'logs') {
+    selectService(svc)
+    activeSection.set('services')
+  }
+  else if (chosen === 'copy-cmd')
+    await copyAndNotify(`pantry start ${svc.id}`, 'service command')
+  else if (chosen === 'reveal-logs')
+    await revealLocalPath(overview()?.services?.logsDir || '~/.local/share/pantry/logs')
+}
+
+async function openWorkspaceMenu(proj: LocalPantryProject | null): Promise<void> {
+  if (!proj)
+    return
+  const items: NativeContextMenuItem[] = [
+    { id: 'install', title: 'Run pantry install', icon: 'arrow.down.circle' },
+    { id: 'reveal', title: 'Reveal in Finder', icon: 'folder' },
+    { separator: true },
+    { id: 'copy-path', title: 'Copy Project Path', icon: 'doc.on.doc' },
+    { id: 'copy-cmd', title: 'Copy Sync Command', icon: 'terminal' },
+    { id: 'folders', title: 'Manage Scan Folders...', icon: 'gearshape' },
+  ]
+  const chosen = await showNativeContextMenu(items)
+  if (!chosen)
+    return
+  if (chosen === 'install')
+    await runInstallInProject(proj)
+  else if (chosen === 'reveal')
+    await revealLocalPath(proj.path)
+  else if (chosen === 'copy-path')
+    await copyAndNotify(proj.path, 'workspace path')
+  else if (chosen === 'copy-cmd')
+    await copyAndNotify(`cd ${proj.path} && pantry install`, 'sync command')
+  else if (chosen === 'folders')
+    openSettings('projects')
+}
+
+async function openBinMenu(bin: string): Promise<void> {
+  const chosen = await showNativeContextMenu([
+    { id: 'copy', title: `Copy "${bin}"`, icon: 'doc.on.doc' },
+    { id: 'reveal', title: 'Reveal Global Bin Folder', icon: 'folder' },
+  ])
+  if (chosen === 'copy')
+    await copyAndNotify(bin, bin)
+  else if (chosen === 'reveal')
+    await revealLocalPath('~/.local/share/pantry/global/bin')
 }
 
 function inspectApp(app: PantryAppItem): void {
@@ -523,6 +829,18 @@ onMount(() => {
 
         <Pressable
           class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'services' ? 'background-color: #ffffff26' : 'background-color: transparent'"
+          @click="activeSection.set('services'); if (selectedService()) void loadServiceLogs(selectedService()?.id || '')"
+        >
+          <Icon symbol="server.rack" class="w-[15px] h-[15px]" :style="activeSection() === 'services' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Services'" />
+          <View :if="serviceCounts().running > 0" class="min-w-[20px] h-[18px] px-[6px] rounded-full items-center justify-center" style="background-color: #22c55e">
+            <Text class="text-[10px] font-bold text-center pt-[3px]" style="color: #ffffff" :text="formatCount(serviceCounts().running)" />
+          </View>
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
           :style="activeSection() === 'updates' ? 'background-color: #ffffff26' : 'background-color: transparent'"
           @click="activeSection.set('updates')"
         >
@@ -540,6 +858,15 @@ onMount(() => {
         >
           <Icon symbol="folder.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'workspaces' ? 'color: #ffffff' : 'color: #7dd3fc'" />
           <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Workspaces'" />
+        </Pressable>
+
+        <Pressable
+          class="flex-row items-center gap-[10px] h-[34px] px-[10px] rounded-[8px]"
+          :style="activeSection() === 'analytics' ? 'background-color: #ffffff26' : 'background-color: transparent'"
+          @click="activeSection.set('analytics')"
+        >
+          <Icon symbol="chart.bar.fill" class="w-[15px] h-[15px]" :style="activeSection() === 'analytics' ? 'color: #ffffff' : 'color: #7dd3fc'" />
+          <Text class="flex-1 text-[13px] font-medium pt-[2px]" style="color: #ffffff" :text="'Usage'" />
         </Pressable>
       </View>
     </View>
@@ -649,6 +976,7 @@ onMount(() => {
                     class="flex-1 flex-col items-center gap-[5px] py-[8px] px-[2px] rounded-[10px]"
                     style="background-color: #ffffff14"
                     @click="inspectApp(app)"
+                    @contextmenu="openAppMenu(app)"
                   >
                     <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
                     <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
@@ -664,6 +992,7 @@ onMount(() => {
                     class="flex-1 flex-col items-center gap-[5px] py-[8px] px-[2px] rounded-[10px]"
                     style="background-color: #ffffff14"
                     @click="inspectApp(app)"
+                    @contextmenu="openAppMenu(app)"
                   >
                     <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
                     <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
@@ -704,13 +1033,13 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[50px] h-[50px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                    <Pressable class="w-[50px] h-[50px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] overflow-hidden" resizeMode="contain" />
                       <View :if="!app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                         <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
                       </View>
                     </Pressable>
-                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                       <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
                       <Text class="text-[10px]" style="color: #38bdf8" :numberOfLines="1" :text="appVersionSubtitle(app)" />
@@ -731,13 +1060,13 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[50px] h-[50px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                    <Pressable class="w-[50px] h-[50px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] overflow-hidden" resizeMode="contain" />
                       <View :if="!app.iconUrl" class="w-[50px] h-[50px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                         <Icon :symbol="app.symbol" class="w-[23px] h-[23px]" style="color: #ffffff" />
                       </View>
                     </Pressable>
-                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                       <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
                       <Text class="text-[10px]" style="color: #38bdf8" :numberOfLines="1" :text="appVersionSubtitle(app)" />
@@ -770,13 +1099,13 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[48px] h-[48px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                    <Pressable class="w-[48px] h-[48px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] overflow-hidden" resizeMode="contain" />
                       <View :if="!app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                         <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
                       </View>
                     </Pressable>
-                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                       <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
                     </Pressable>
@@ -796,13 +1125,13 @@ onMount(() => {
                     :key="app.domain"
                     class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                   >
-                    <Pressable class="w-[48px] h-[48px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                    <Pressable class="w-[48px] h-[48px] rounded-[12px] overflow-hidden items-center justify-center" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] overflow-hidden" resizeMode="contain" />
                       <View :if="!app.iconUrl" class="w-[48px] h-[48px] rounded-[12px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                         <Icon :symbol="app.symbol" class="w-[22px] h-[22px]" style="color: #ffffff" />
                       </View>
                     </Pressable>
-                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)">
+                    <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                       <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.desc" />
                     </Pressable>
@@ -833,11 +1162,11 @@ onMount(() => {
                   :key="pkg.name"
                   class="flex-1 min-w-0 flex-row items-center gap-[12px]"
                 >
-                  <Pressable class="w-[44px] h-[44px] rounded-[11px] overflow-hidden items-center justify-center" style="background-color: #80808018" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
+                  <Pressable class="w-[44px] h-[44px] rounded-[11px] overflow-hidden items-center justify-center" style="background-color: #80808018" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')" @contextmenu="openPackageMenu(pkg)">
                     <Image :if="pkg.iconUrl" :src="pkg.iconUrl" class="w-[44px] h-[44px] rounded-[11px] overflow-hidden" resizeMode="contain" />
                     <Icon :if="!pkg.iconUrl" symbol="shippingbox.fill" class="w-[20px] h-[20px]" style="color: #38bdf8" />
                   </Pressable>
-                  <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')">
+                  <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectedPkgName.set(pkg.name); activeSection.set('packages')" @contextmenu="openPackageMenu(pkg)">
                     <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="pkg.name" />
                     <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="pkg.description || ('v' + (pkg.version || 'latest'))" />
                   </Pressable>
@@ -924,6 +1253,7 @@ onMount(() => {
                   class="flex-row items-center gap-[11px] px-[10px] py-[9px] rounded-[10px]"
                   :style="selectedApp()?.domain === app.domain ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedAppDomain.set(app.domain)"
+                  @contextmenu="openAppMenu(app)"
                 >
                   <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
                   <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
@@ -948,7 +1278,7 @@ onMount(() => {
           <ScrollView class="flex-1 min-w-0">
             <View :if="selectedApp()" class="flex-col gap-[18px] px-[28px] py-[22px]">
               <!-- Product Hero (Big Squircle Icon + Title + Capsule Actions) -->
-              <View class="flex-row items-start gap-[18px]">
+              <Pressable class="flex-row items-start gap-[18px]" @contextmenu="openAppMenu(selectedApp())">
                 <Image :if="selectedAppIconUrl()" :src="selectedAppIconUrl()" class="w-[84px] h-[84px] rounded-[20px] overflow-hidden" resizeMode="contain" />
                 <View :if="!selectedAppIconUrl()" class="w-[84px] h-[84px] rounded-[20px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
                   <Icon :symbol="selectedAppSymbol()" class="w-[40px] h-[40px]" style="color: #ffffff" />
@@ -972,10 +1302,17 @@ onMount(() => {
                     >
                       <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'OPEN'" />
                     </Pressable>
+                    <Pressable
+                      class="w-[30px] h-[30px] rounded-full items-center justify-center"
+                      style="background-color: #80808024"
+                      @click="openAppMenu(selectedApp())"
+                    >
+                      <Icon symbol="ellipsis" class="w-[13px] h-[13px]" style="color: label" />
+                    </Pressable>
                     <Text class="text-[11px] pt-[1px]" style="color: secondaryLabel" :text="'Free - Pantry Verified'" />
                   </View>
                 </View>
-              </View>
+              </Pressable>
 
               <!-- Mac App Store Hairline Horizontal Stat Strip (No Heavy Outer Box) -->
               <View class="flex-row items-stretch border-t border-b" style="border-color: separator">
@@ -1156,6 +1493,7 @@ onMount(() => {
                   class="flex-row items-center gap-[10px] px-[10px] py-[9px] rounded-[10px]"
                   :style="selectedPkg()?.name === pkg.name ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedPkgName.set(pkg.name)"
+                  @contextmenu="openPackageMenu(pkg)"
                 >
                   <Image :if="pkg.iconUrl" :src="pkg.iconUrl" class="w-[32px] h-[32px] rounded-[8px] overflow-hidden" resizeMode="contain" />
                   <View :if="!pkg.iconUrl" class="w-[32px] h-[32px] rounded-[8px] items-center justify-center" style="background-color: #0284c724">
@@ -1191,6 +1529,9 @@ onMount(() => {
                     </Pressable>
                     <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="openExternalUrl(registryUrl() + '/package/' + encodeURIComponent(selectedPkg()?.name || ''))">
                       <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'View on pantry.dev'" />
+                    </Pressable>
+                    <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #ef444422" @click="handleUninstallPackage(selectedPkg()?.name || '')">
+                      <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #f87171" :text="'Remove'" />
                     </Pressable>
                   </View>
                 </View>
@@ -1322,19 +1663,19 @@ onMount(() => {
                   :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
                 >
                   <View class="flex-row items-center gap-[14px] flex-1 min-w-0">
-                    <Pressable class="w-[46px] h-[46px] rounded-[11px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                    <Pressable class="w-[46px] h-[46px] rounded-[11px] overflow-hidden items-center justify-center" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[46px] h-[46px] rounded-[11px] overflow-hidden" resizeMode="contain" />
                       <View :if="!app.iconUrl" class="w-[46px] h-[46px] rounded-[11px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                         <Icon :symbol="app.symbol" class="w-[21px] h-[21px]" style="color: #ffffff" />
                       </View>
                     </Pressable>
-                    <View class="flex-col gap-[2px] flex-1 min-w-0">
+                    <Pressable class="flex-col gap-[2px] flex-1 min-w-0" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <View class="flex-row items-center gap-[8px]">
                         <Text class="text-[14px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                         <Text class="text-[11px] font-medium" style="color: #38bdf8" :text="'Version ' + app.registryVersion + (app.downloadSizeBytes > 0 ? (' - ' + formatBytes(app.downloadSizeBytes)) : '')" />
                       </View>
                       <Text class="text-[12px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.whatsNew || ('Installed v' + app.installedVersion)" />
-                    </View>
+                    </Pressable>
                   </View>
                   <Pressable class="h-[27px] min-w-[74px] px-[14px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="handleAppAction(app)">
                     <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="busyDomain() === app.domain ? 'Updating...' : 'UPDATE'" />
@@ -1354,16 +1695,16 @@ onMount(() => {
                   :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
                 >
                   <View class="flex-row items-center gap-[12px] flex-1 min-w-0">
-                    <Pressable class="w-[38px] h-[38px] rounded-[9px] overflow-hidden items-center justify-center" @click="inspectApp(app)">
+                    <Pressable class="w-[38px] h-[38px] rounded-[9px] overflow-hidden items-center justify-center" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Image :if="app.iconUrl" :src="app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] overflow-hidden" resizeMode="contain" />
                       <View :if="!app.iconUrl" class="w-[38px] h-[38px] rounded-[9px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7]">
                         <Icon :symbol="app.symbol" class="w-[18px] h-[18px]" style="color: #ffffff" />
                       </View>
                     </Pressable>
-                    <View class="flex-col gap-[1px] flex-1 min-w-0">
+                    <Pressable class="flex-col gap-[1px] flex-1 min-w-0" @click="inspectApp(app)" @contextmenu="openAppMenu(app)">
                       <Text class="text-[13px] font-semibold" style="color: label" :numberOfLines="1" :text="app.name" />
                       <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="app.installedPath + (app.installedVersion ? (' - v' + app.installedVersion) : '')" />
-                    </View>
+                    </Pressable>
                   </View>
                   <View class="flex-row items-center gap-[8px]">
                     <Pressable class="h-[26px] min-w-[60px] px-[12px] rounded-full items-center justify-center" style="background-color: #8080802e" @click="openInstalledApp(app.installedPath, app.bundleName)">
@@ -1371,6 +1712,9 @@ onMount(() => {
                     </Pressable>
                     <Pressable class="h-[26px] min-w-[60px] px-[11px] rounded-full items-center justify-center" style="background-color: #80808022" @click="revealLocalPath(app.installedPath)">
                       <Text class="text-[11px] font-medium text-center pt-[2px]" style="color: label" :text="'Finder'" />
+                    </Pressable>
+                    <Pressable class="h-[26px] px-[11px] rounded-full items-center justify-center" style="background-color: #ef444420" @click="handleUninstall(app, false)">
+                      <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: #f87171" :text="busyDomain() === app.domain ? '...' : 'Uninstall'" />
                     </Pressable>
                   </View>
                 </View>
@@ -1394,14 +1738,16 @@ onMount(() => {
           </View>
           <ScrollView class="flex-1">
             <View class="flex-row flex-wrap gap-[8px] px-[28px] py-[16px]">
-              <View
+              <Pressable
                 :for="bin in filteredBins()"
                 :key="bin"
                 class="px-[11px] h-[27px] rounded-full items-center justify-center"
                 style="background-color: #80808020"
+                @click="copyAndNotify(bin, bin)"
+                @contextmenu="openBinMenu(bin)"
               >
                 <Text class="text-[11px] font-mono text-center pt-[2px]" style="color: label" :text="bin" />
-              </View>
+              </Pressable>
             </View>
           </ScrollView>
         </View>
@@ -1454,6 +1800,7 @@ onMount(() => {
                   class="flex-col gap-[3px] px-[11px] py-[9px] rounded-[10px]"
                   :style="selectedProject()?.id === proj.id ? 'background-color: #0284c726' : 'background-color: transparent'"
                   @click="selectedProjectId.set(proj.id)"
+                  @contextmenu="openWorkspaceMenu(proj)"
                 >
                   <View class="flex-row items-center justify-between gap-[8px]">
                     <Text class="text-[13px] font-semibold flex-1" style="color: label" :numberOfLines="1" :text="proj.name" />
@@ -1553,6 +1900,417 @@ onMount(() => {
             </View>
           </ScrollView>
         </View>
+      </View>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 6: SERVICES (68 Managed Local Pantry Services)           -->
+      <!-- ================================================================ -->
+      <View :if="activeSection() === 'services'" class="flex-1 flex-col min-w-0">
+        <View class="px-[24px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
+          <View class="flex-row items-center justify-between gap-[16px]">
+            <View class="flex-col gap-[2px]">
+              <Text class="text-[22px] font-bold" style="color: label" :text="'Services'" />
+              <Text class="text-[12px]" style="color: secondaryLabel" :text="serviceCounts().running + ' running - ' + serviceCounts().configured + ' configured across ' + serviceCounts().total + ' Pantry services.'" />
+            </View>
+            <View class="flex-row items-center gap-[10px]">
+              <View class="flex-row items-center gap-[2px] h-[30px] p-[3px] rounded-[9px]" style="background-color: #80808024">
+                <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="serviceFilter() === 'all' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="serviceFilter.set('all')">
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="serviceFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All'" />
+                </Pressable>
+                <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="serviceFilter() === 'running' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="serviceFilter.set('running')">
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="serviceFilter() === 'running' ? 'color: #ffffff' : 'color: label'" :text="'Running'" />
+                </Pressable>
+                <Pressable class="px-[12px] h-[24px] rounded-[6px] items-center justify-center" :style="serviceFilter() === 'configured' ? 'background-color: #0284c7' : 'background-color: transparent'" @click="serviceFilter.set('configured')">
+                  <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="serviceFilter() === 'configured' ? 'color: #ffffff' : 'color: label'" :text="'Configured'" />
+                </Pressable>
+              </View>
+              <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #80808028" @click="refresh(true)">
+                <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="loading() ? 'Refreshing...' : 'Refresh'" />
+              </Pressable>
+            </View>
+          </View>
+
+          <View class="flex-row items-center gap-[6px] flex-wrap">
+            <Pressable
+              :for="cat in serviceCategories()"
+              :key="cat"
+              class="h-[26px] px-[12px] rounded-full items-center justify-center"
+              :style="serviceCategory() === cat ? 'background-color: #0284c7' : 'background-color: #80808024'"
+              @click="serviceCategory.set(cat)"
+            >
+              <Text class="text-[11px] font-semibold text-center pt-[2px]" :style="serviceCategory() === cat ? 'color: #ffffff' : 'color: label'" :text="cat" />
+            </Pressable>
+          </View>
+
+          <View :if="actionStatus()" class="flex-row items-center justify-between px-[12px] py-[8px] rounded-[9px]" style="background-color: #0284c722">
+            <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="actionStatus()" />
+            <Pressable @click="actionStatus.set('')">
+              <Text class="text-[11px] font-semibold pt-[1px]" style="color: #38bdf8" :text="'Clear'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <View class="flex-1 flex-row min-h-0">
+          <!-- Left Service List -->
+          <View class="w-[320px] shrink-0 flex-col border-r min-h-0" style="border-color: separator">
+            <View class="px-[14px] py-[11px] border-b" style="border-color: separator">
+              <TextInput
+                class="w-full h-[30px] px-[10px] pt-[2px] rounded-[8px] border text-[12px]"
+                style="border-color: separator"
+                placeholder="Search services (postgres, redis...)"
+                :value="serviceSearch()"
+                @input="serviceSearch.set(readEventText($event))"
+              />
+            </View>
+            <ScrollView class="flex-1">
+              <View class="flex-col px-[12px] py-[10px] gap-[3px]">
+                <Pressable
+                  :for="svc in filteredServices()"
+                  :key="svc.id"
+                  class="flex-row items-center gap-[10px] px-[10px] py-[9px] rounded-[10px]"
+                  :style="selectedService()?.id === svc.id ? 'background-color: #0284c726' : 'background-color: transparent'"
+                  @click="selectService(svc)"
+                  @contextmenu="openServiceMenu(svc)"
+                >
+                  <Image :if="svc.iconUrl" :src="svc.iconUrl" class="w-[34px] h-[34px] rounded-[8px] overflow-hidden" resizeMode="contain" />
+                  <View :if="!svc.iconUrl" class="w-[34px] h-[34px] rounded-[8px] items-center justify-center" style="background-color: #0284c724">
+                    <Icon symbol="server.rack" class="w-[16px] h-[16px]" style="color: #38bdf8" />
+                  </View>
+                  <View class="flex-1 flex-col gap-[2px] min-w-0">
+                    <View class="flex-row items-center gap-[6px]">
+                      <View class="w-[7px] h-[7px] rounded-full" :style="svc.running ? 'background-color: #22c55e' : (svc.configured ? 'background-color: #eab308' : 'background-color: #80808060')" />
+                      <Text class="text-[13px] font-semibold flex-1" style="color: label" :numberOfLines="1" :text="svc.name" />
+                    </View>
+                    <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="svc.category + (svc.defaultPort > 0 ? (' - :' + svc.activePort) : '')" />
+                  </View>
+                  <View
+                    class="h-[22px] min-w-[58px] px-[9px] rounded-full items-center justify-center"
+                    :style="svc.running ? 'background-color: #22c55e28' : 'background-color: #80808024'"
+                  >
+                    <Text class="text-[10px] font-bold text-center pt-[2px]" :style="svc.running ? 'color: #4ade80' : 'color: secondaryLabel'" :text="svc.running ? 'ACTIVE' : (svc.configured ? 'READY' : 'IDLE')" />
+                  </View>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+
+          <!-- Right Service Detail Sheet -->
+          <ScrollView class="flex-1 min-w-0">
+            <View :if="selectedService()" class="flex-col gap-[18px] px-[28px] py-[22px]">
+              <!-- Service Hero -->
+              <View class="flex-row items-start gap-[18px]">
+                <Image :if="selectedService()?.iconUrl" :src="selectedService()?.iconUrl || ''" class="w-[74px] h-[74px] rounded-[18px] overflow-hidden" resizeMode="contain" />
+                <View :if="!selectedService()?.iconUrl" class="w-[74px] h-[74px] rounded-[18px] items-center justify-center bg-gradient-to-br from-[#38bdf8] to-[#0284c7] shadow-md">
+                  <Icon symbol="server.rack" class="w-[34px] h-[34px]" style="color: #ffffff" />
+                </View>
+                <View class="flex-1 flex-col gap-[3px]">
+                  <Text class="text-[24px] font-bold" style="color: label" :text="selectedService()?.name || ''" />
+                  <Text class="text-[13px]" style="color: secondaryLabel" :text="(selectedService()?.category || '') + ' - pantry ' + (selectedService()?.id || '')" />
+                  <View class="flex-row items-center gap-[9px] pt-[9px] flex-wrap">
+                    <Pressable
+                      :if="!selectedService()?.running"
+                      class="h-[30px] px-[18px] rounded-full items-center justify-center"
+                      style="background-color: #0284c7"
+                      @click="handleServiceAction(selectedService(), 'start')"
+                    >
+                      <Text class="text-[12px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="busyServiceId() === selectedService()?.id ? 'Starting...' : 'START'" />
+                    </Pressable>
+                    <Pressable
+                      :if="selectedService()?.running"
+                      class="h-[30px] px-[18px] rounded-full items-center justify-center"
+                      style="background-color: #ef444428"
+                      @click="handleServiceAction(selectedService(), 'stop')"
+                    >
+                      <Text class="text-[12px] font-bold text-center pt-[2px]" style="color: #f87171" :text="busyServiceId() === selectedService()?.id ? 'Stopping...' : 'STOP'" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[30px] px-[14px] rounded-full items-center justify-center"
+                      style="background-color: #8080802e"
+                      @click="handleServiceAction(selectedService(), 'restart')"
+                    >
+                      <Text class="text-[12px] font-semibold text-center pt-[2px]" style="color: #38bdf8" :text="'Restart'" />
+                    </Pressable>
+                    <Pressable
+                      class="h-[30px] px-[14px] rounded-full items-center justify-center"
+                      style="background-color: #80808024"
+                      @click="handleServiceAction(selectedService(), selectedService()?.autoStart ? 'disable' : 'enable')"
+                    >
+                      <Text class="text-[12px] font-medium text-center pt-[2px]" style="color: label" :text="selectedService()?.autoStart ? 'Disable Auto-Start' : 'Enable Auto-Start'" />
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+
+              <!-- Hairline Horizontal Stat Strip -->
+              <View class="flex-row items-stretch border-t border-b" style="border-color: separator">
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
+                  <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'STATUS'" />
+                  <Text class="text-[15px] font-bold" :style="selectedService()?.running ? 'color: #4ade80' : 'color: secondaryLabel'" :text="selectedService()?.running ? 'Running' : 'Stopped'" />
+                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'launchd managed'" />
+                </View>
+                <View class="w-[1px] my-[10px]" style="background-color: separator" />
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
+                  <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'PORT'" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="selectedService()?.activePort ? (':' + selectedService()?.activePort) : 'None'" />
+                  <Text class="text-[10px]" style="color: secondaryLabel" :text="selectedService()?.defaultPort ? ('Default :' + selectedService()?.defaultPort) : 'Background agent'" />
+                </View>
+                <View class="w-[1px] my-[10px]" style="background-color: separator" />
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
+                  <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'PID'" />
+                  <Text class="text-[15px] font-bold" style="color: #38bdf8" :text="selectedService()?.pid ? String(selectedService()?.pid) : '-'" />
+                  <Text class="text-[10px]" style="color: secondaryLabel" :text="selectedService()?.pid ? 'Live process' : 'Not active'" />
+                </View>
+                <View class="w-[1px] my-[10px]" style="background-color: separator" />
+                <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[12px] px-[8px]">
+                  <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'AUTO-START'" />
+                  <Text class="text-[15px] font-bold" style="color: label" :text="selectedService()?.autoStart ? 'Enabled' : 'Manual'" />
+                  <Text class="text-[10px]" style="color: secondaryLabel" :text="'LaunchAgent'" />
+                </View>
+              </View>
+
+              <!-- Assigned Project Ports -->
+              <View :if="(selectedService()?.assignments?.length ?? 0) > 0" class="flex-col gap-[8px] pb-[16px] border-b" style="border-color: separator">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Workspace Port Assignments'" />
+                <View class="flex-col">
+                  <View
+                    :for="(a, idx) in (selectedService()?.assignments ?? [])"
+                    :key="a.label"
+                    class="flex-row items-center justify-between gap-[10px] py-[9px]"
+                    :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
+                  >
+                    <View class="flex-row items-center gap-[8px] flex-1 min-w-0">
+                      <View class="w-[7px] h-[7px] rounded-full" :style="a.running ? 'background-color: #22c55e' : 'background-color: #80808060'" />
+                      <Text class="text-[12px] font-mono flex-1" style="color: label" :numberOfLines="1" :text="a.root" />
+                    </View>
+                    <View class="flex-row items-center gap-[8px]">
+                      <Text class="text-[11px] font-mono" style="color: #38bdf8" :text="a.port > 0 ? (':' + a.port) : ''" />
+                      <Text :if="a.pid > 0" class="text-[10px] font-mono" style="color: #4ade80" :text="'PID ' + a.pid" />
+                      <Pressable class="h-[24px] px-[10px] rounded-full items-center justify-center" style="background-color: #80808024" @click="revealLocalPath(a.root)">
+                        <Text class="text-[10px] font-semibold text-center pt-[2px]" style="color: label" :text="'Finder'" />
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <!-- Live Logs -->
+              <View class="flex-col gap-[8px] pb-[16px] border-b" style="border-color: separator">
+                <View class="flex-row items-center justify-between">
+                  <Text class="text-[16px] font-bold" style="color: label" :text="'Service Logs'" />
+                  <View class="flex-row items-center gap-[8px]">
+                    <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" style="background-color: #80808024" @click="loadServiceLogs(selectedService()?.id || '')">
+                      <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="serviceLogsLoading() ? 'Loading...' : 'Reload Logs'" />
+                    </Pressable>
+                    <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" style="background-color: #80808024" @click="revealLocalPath(overview()?.services?.logsDir || '~/.local/share/pantry/logs')">
+                      <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="'Logs Folder'" />
+                    </Pressable>
+                  </View>
+                </View>
+                <View class="p-[12px] rounded-[10px]" style="background-color: #80808016">
+                  <Text class="text-[11px] font-mono" style="color: secondaryLabel" :numberOfLines="10" :text="serviceLogs() || 'Click Reload Logs to inspect recent output for ' + (selectedService()?.name || 'this service') + '.'" />
+                </View>
+              </View>
+
+              <!-- CLI Commands & Information -->
+              <View class="flex-col gap-[6px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Information'" />
+                <View class="flex-col">
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Start Command'" />
+                    <Text class="text-[12px] font-mono" style="color: label" :text="'pantry start ' + (selectedService()?.id || '')" />
+                  </View>
+                  <View class="flex-row items-center justify-between py-[9px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Logs Command'" />
+                    <Text class="text-[12px] font-mono" style="color: label" :text="'pantry logs ' + (selectedService()?.id || '')" />
+                  </View>
+                  <View class="flex-row items-center justify-between py-[9px]">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'LaunchAgent Label'" />
+                    <Text class="text-[11px] font-mono" style="color: secondaryLabel" :text="selectedService()?.launchAgentLabel || ''" />
+                  </View>
+                </View>
+              </View>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+
+      <!-- ================================================================ -->
+      <!-- SECTION 7: LOCAL USAGE ANALYTICS (100% Private, On-Device)       -->
+      <!-- ================================================================ -->
+      <View :if="activeSection() === 'analytics'" class="flex-1 flex-col min-w-0">
+        <View class="px-[28px] pt-[16px] pb-[13px] flex-col gap-[12px] border-b" style="border-color: separator">
+          <View class="flex-row items-center justify-between gap-[12px]">
+            <View class="flex-col gap-[2px]">
+              <Text class="text-[22px] font-bold" style="color: label" :text="'Usage Analytics'" />
+              <Text class="text-[12px]" style="color: secondaryLabel" :text="'Private local Pantry telemetry stored only on this Mac.'" />
+            </View>
+            <View class="flex-row items-center gap-[8px]">
+              <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #80808028" @click="handleCleanCache()">
+                <Text class="text-[11px] font-semibold text-center pt-[2px]" style="color: label" :text="cleaningCache() ? 'Cleaning...' : 'Clean Cache'" />
+              </Pressable>
+              <Pressable class="h-[30px] px-[14px] rounded-full items-center justify-center" style="background-color: #0284c7" @click="refresh(true)">
+                <Text class="text-[11px] font-bold text-center pt-[2px]" style="color: #ffffff" :text="loading() ? 'Measuring...' : 'Refresh'" />
+              </Pressable>
+            </View>
+          </View>
+
+          <View :if="actionStatus()" class="flex-row items-center justify-between px-[12px] py-[8px] rounded-[9px]" style="background-color: #0284c722">
+            <Text class="text-[12px] flex-1" style="color: #38bdf8" :text="actionStatus()" />
+            <Pressable @click="actionStatus.set('')">
+              <Text class="text-[11px] font-semibold pt-[1px]" style="color: #38bdf8" :text="'Clear'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <ScrollView class="flex-1">
+          <View :if="usageAnalytics()" class="flex-col gap-[22px] px-[28px] py-[20px]">
+            <!-- 4-Column Top KPI Hairline Strip -->
+            <View class="flex-row items-stretch border-t border-b" style="border-color: separator">
+              <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[13px] px-[8px]">
+                <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'PANTRY STORAGE'" />
+                <Text class="text-[20px] font-bold" style="color: label" :text="formatBytes(usageAnalytics()?.storage?.totalBytes ?? 0)" />
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="'Packages, data & cache'" />
+              </View>
+              <View class="w-[1px] my-[10px]" style="background-color: separator" />
+              <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[13px] px-[8px]">
+                <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'INSTALLED APPS'" />
+                <Text class="text-[20px] font-bold" style="color: #38bdf8" :text="String(installedApps().length)" />
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="counts().updatesAvailable + ' updates ready'" />
+              </View>
+              <View class="w-[1px] my-[10px]" style="background-color: separator" />
+              <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[13px] px-[8px]">
+                <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'CLI BINS & ENVS'" />
+                <Text class="text-[20px] font-bold" style="color: label" :text="formatCount(globalBins().length)" />
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="formatCount(usageAnalytics()?.storage?.envsCount ?? 0) + ' cached envs'" />
+              </View>
+              <View class="w-[1px] my-[10px]" style="background-color: separator" />
+              <View class="flex-1 flex-col items-center justify-center gap-[3px] py-[13px] px-[8px]">
+                <Text class="text-[10px] font-bold tracking-wider" style="color: secondaryLabel" :text="'SERVICES'" />
+                <Text class="text-[20px] font-bold" style="color: #4ade80" :text="serviceCounts().running + ' / ' + serviceCounts().configured" />
+                <Text class="text-[10px]" style="color: secondaryLabel" :text="'Running / configured'" />
+              </View>
+            </View>
+
+            <!-- Two-Column Visual Breakdown Charts -->
+            <View class="flex-row gap-[28px]">
+              <!-- Left: Local Storage Breakdown -->
+              <View class="flex-1 flex-col gap-[12px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Storage Breakdown'" />
+                <View class="flex-col gap-[11px]">
+                  <View
+                    :for="bar in (usageAnalytics()?.storage?.bars ?? [])"
+                    :key="bar.label"
+                    class="flex-col gap-[5px]"
+                  >
+                    <View class="flex-row items-center justify-between">
+                      <Text class="text-[12px] font-medium" style="color: label" :text="bar.label" />
+                      <Text class="text-[11px] font-mono" style="color: secondaryLabel" :text="bar.valueText" />
+                    </View>
+                    <View class="w-full h-[7px] rounded-full overflow-hidden" style="background-color: #80808024">
+                      <View class="h-[7px] rounded-full" :style="'width: ' + bar.pct + '%; background-color: ' + bar.accent" />
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <!-- Right: Workspace Manifests -->
+              <View class="flex-1 flex-col gap-[12px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Workspace Manifests'" />
+                <View class="flex-col gap-[11px]">
+                  <View
+                    :for="bar in (usageAnalytics()?.manifests ?? [])"
+                    :key="bar.label"
+                    class="flex-col gap-[5px]"
+                  >
+                    <View class="flex-row items-center justify-between">
+                      <Text class="text-[12px] font-mono font-medium" style="color: label" :text="bar.label" />
+                      <Text class="text-[11px]" style="color: secondaryLabel" :text="bar.valueText" />
+                    </View>
+                    <View class="w-full h-[7px] rounded-full overflow-hidden" style="background-color: #80808024">
+                      <View class="h-[7px] rounded-full" :style="'width: ' + bar.pct + '%; background-color: ' + bar.accent" />
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            <!-- Two-Column App Categories & Activity Counters -->
+            <View class="flex-row gap-[28px] pt-[16px] border-t" style="border-color: separator">
+              <!-- Installed App Categories -->
+              <View class="flex-1 flex-col gap-[12px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Installed App Categories'" />
+                <View class="flex-col gap-[10px]">
+                  <View
+                    :for="bar in (usageAnalytics()?.appCategories ?? [])"
+                    :key="bar.label"
+                    class="flex-col gap-[4px]"
+                  >
+                    <View class="flex-row items-center justify-between">
+                      <Text class="text-[12px] font-medium" style="color: label" :text="bar.label" />
+                      <Text class="text-[11px]" style="color: secondaryLabel" :text="bar.valueText" />
+                    </View>
+                    <View class="w-full h-[6px] rounded-full overflow-hidden" style="background-color: #80808024">
+                      <View class="h-[6px] rounded-full" :style="'width: ' + bar.pct + '%; background-color: ' + bar.accent" />
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <!-- Local Action Counters -->
+              <View class="flex-1 flex-col gap-[10px]">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Local Activity Totals'" />
+                <View class="flex-col">
+                  <View class="flex-row items-center justify-between py-[8px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Pantry Sessions'" />
+                    <Text class="text-[12px] font-bold font-mono" style="color: label" :text="String(usageAnalytics()?.counters?.sessions ?? 0)" />
+                  </View>
+                  <View class="flex-row items-center justify-between py-[8px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'App Installs & Updates'" />
+                    <Text class="text-[12px] font-bold font-mono" style="color: #38bdf8" :text="String((usageAnalytics()?.counters?.appInstalls ?? 0) + (usageAnalytics()?.counters?.appUpdates ?? 0))" />
+                  </View>
+                  <View class="flex-row items-center justify-between py-[8px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'App Launches'" />
+                    <Text class="text-[12px] font-bold font-mono" style="color: label" :text="String(usageAnalytics()?.counters?.appLaunches ?? 0)" />
+                  </View>
+                  <View class="flex-row items-center justify-between py-[8px] border-b" style="border-color: separator">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Service Starts / Stops'" />
+                    <Text class="text-[12px] font-bold font-mono" style="color: #4ade80" :text="String(usageAnalytics()?.counters?.serviceActions ?? 0)" />
+                  </View>
+                  <View class="flex-row items-center justify-between py-[8px]">
+                    <Text class="text-[12px]" style="color: secondaryLabel" :text="'Packages & Workspace Syncs'" />
+                    <Text class="text-[12px] font-bold font-mono" style="color: label" :text="String((usageAnalytics()?.counters?.pkgInstalls ?? 0) + (usageAnalytics()?.counters?.workspaceInstalls ?? 0))" />
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            <!-- Recent Local Activity Timeline -->
+            <View class="flex-col gap-[8px] pt-[16px] border-t" style="border-color: separator">
+              <View class="flex-row items-center justify-between">
+                <Text class="text-[16px] font-bold" style="color: label" :text="'Recent Activity'" />
+                <Pressable class="h-[26px] px-[12px] rounded-full items-center justify-center" style="background-color: #80808024" @click="handleResetAnalytics()">
+                  <Text class="text-[11px] font-medium text-center pt-[2px]" style="color: secondaryLabel" :text="'Reset Activity'" />
+                </Pressable>
+              </View>
+              <View :if="(usageAnalytics()?.recentActivity?.length ?? 0) > 0" class="flex-col">
+                <View
+                  :for="(ev, idx) in (usageAnalytics()?.recentActivity ?? [])"
+                  :key="ev.id"
+                  class="flex-row items-center justify-between py-[9px]"
+                  :style="idx > 0 ? 'border-top-width: 1px; border-color: separator' : ''"
+                >
+                  <View class="flex-row items-center gap-[10px] flex-1 min-w-0">
+                    <View class="w-[7px] h-[7px] rounded-full" style="background-color: #38bdf8" />
+                    <Text class="text-[12px] font-medium" style="color: label" :text="ev.label" />
+                    <Text class="text-[11px] font-mono" style="color: secondaryLabel" :numberOfLines="1" :text="ev.target" />
+                  </View>
+                  <Text class="text-[11px]" style="color: secondaryLabel" :text="formatRelativeTime(ev.at)" />
+                </View>
+              </View>
+              <Text :if="(usageAnalytics()?.recentActivity?.length ?? 0) === 0" class="text-[12px]" style="color: secondaryLabel" :text="'Local installs, launches, service toggles, and uninstalls will appear here automatically.'" />
+            </View>
+          </View>
+        </ScrollView>
       </View>
 
     </View>
