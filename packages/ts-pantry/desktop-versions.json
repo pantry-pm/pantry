@@ -48,8 +48,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.176.1",
-      "published": "1.176.1",
+      "latest": "1.177.0",
+      "published": "1.177.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -66,8 +66,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "2026.11.0",
-      "published": "2026.11.0",
+      "latest": "2026.11.1",
+      "published": "2026.11.1",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -84,8 +84,8 @@
           "host": "macos"
         }
       ],
-      "latest": "5.3.0",
-      "published": "5.3.0",
+      "latest": "5.3.1",
+      "published": "5.3.1",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -102,8 +102,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.100.62",
-      "published": "1.100.62",
+      "latest": "1.101.63",
+      "published": "1.101.63",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -164,8 +164,8 @@
           "host": "macos"
         }
       ],
-      "latest": "18.35363.2",
-      "published": "18.35363.2",
+      "latest": "19.9903.1",
+      "published": "19.9903.1",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -182,8 +182,8 @@
           "host": "macos"
         }
       ],
-      "latest": "5.0.4",
-      "published": "5.0.4",
+      "latest": "5.0.5",
+      "published": "5.0.5",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -200,8 +200,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "1.149.0",
-      "published": "1.149.0",
+      "latest": "1.150.0",
+      "published": "1.150.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -218,8 +218,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "26.1201.41126",
-      "published": "26.1201.41126",
+      "latest": "26.1209.22210",
+      "published": "26.1209.22210",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -236,8 +236,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.33.23",
-      "published": "3.33.23",
+      "latest": "3.34.8",
+      "published": "3.34.8",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -272,8 +272,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.60.1",
-      "published": "1.60.1",
+      "latest": "1.61.0",
+      "published": "1.61.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -388,8 +388,8 @@
           "host": "macos"
         }
       ],
-      "latest": "161.0.1",
-      "published": "161.0.1",
+      "latest": "162.0",
+      "published": "162.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -442,8 +442,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "3.7.2",
-      "published": "3.7.2",
+      "latest": "4.0.0",
+      "published": "4.0.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -842,13 +842,13 @@
           "host": "macos"
         }
       ],
-      "latest": "0.4.30+2",
-      "published": "0.4.30+2",
+      "latest": "0.4.31+1",
+      "published": "0.4.31+1",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://lmstudio.ai/download/latest/darwin/arm64",
-      "sourceFingerprint": "[\"https://installers.lmstudio.ai/darwin/arm64/0.4.30-2/LM-Studio-0.4.30-2-arm64.dmg\",\"\\\"ee1ff1c16625eb43f659a282ded5fc4d\\\"\",\"Sat, 05 Dec 2026 01:28:44 GMT\",\"690820019\"]"
+      "sourceFingerprint": "[\"https://installers.lmstudio.ai/darwin/arm64/0.4.31-1/LM-Studio-0.4.31-1-arm64.dmg\",\"\\\"646af9946151e7321bc5990a56164319\\\"\",\"Wed, 09 Dec 2026 16:41:36 GMT\",\"696446580\"]"
     },
     {
       "domain": "logitech.com/options-plus",
@@ -1036,8 +1036,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "0.40.21",
-      "published": "0.40.21",
+      "latest": "0.40.22",
+      "published": "0.40.22",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1116,8 +1116,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "11.119.1",
-      "published": "11.119.1",
+      "latest": "11.119.3",
+      "published": "11.119.3",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1196,8 +1196,8 @@
           "host": "macos"
         }
       ],
-      "latest": "8.37.0",
-      "published": "8.37.0",
+      "latest": "8.38.0",
+      "published": "8.38.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1214,8 +1214,8 @@
           "host": "macos"
         }
       ],
-      "latest": "4.53.292",
-      "published": "4.53.292",
+      "latest": "4.53.304",
+      "published": "4.53.304",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1258,13 +1258,13 @@
           "host": "macos"
         }
       ],
-      "latest": "1.3.12.2781",
-      "published": "1.3.12.2781",
+      "latest": "1.3.13.2972",
+      "published": "1.3.13.2972",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://download.scdn.co/SpotifyARM64.dmg",
-      "sourceFingerprint": "[\"https://download.scdn.co/SpotifyARM64.dmg\",\"\\\"f421a32e27c88e9c096c434f6ac12631\\\"\",\"Thu, 03 Dec 2026 08:54:01 GMT\",\"181361212\"]"
+      "sourceFingerprint": "[\"https://download.scdn.co/SpotifyARM64.dmg\",\"\\\"dd11f995d8ceb74c3756a6aeb554221e\\\"\",\"Wed, 09 Dec 2026 10:26:14 GMT\",\"181683151\"]"
     },
     {
       "domain": "stats.app",
@@ -1296,13 +1296,13 @@
           "host": "macos"
         }
       ],
-      "latest": "27.4.0",
-      "published": "27.4.0",
+      "latest": "27.5.0",
+      "published": "27.5.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://tableplus.com/release/osx/tableplus_latest",
-      "sourceFingerprint": "[\"https://files.tableplus.com/macos/854/TablePlus.dmg\",\"\\\"9b133fe19ab4438219849be32b0a9332\\\"\",\"Sat, 21 Nov 2026 05:11:28 GMT\",\"164606417\"]"
+      "sourceFingerprint": "[\"https://files.tableplus.com/macos/862/TablePlus.dmg\",\"\\\"b04e1755668e8d1870085e090f8d3efc\\\"\",\"Fri, 11 Dec 2026 19:00:52 GMT\",\"165903082\"]"
     },
     {
       "domain": "telegram.org",
@@ -1316,8 +1316,8 @@
           "host": "macos"
         }
       ],
-      "latest": "13.4.0",
-      "published": "13.4.0",
+      "latest": "13.5.0",
+      "published": "13.5.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1406,8 +1406,8 @@
           "host": "macos"
         }
       ],
-      "latest": "0.2026.12.02.08.21.stable_02",
-      "published": "0.2026.12.02.08.21.stable_02",
+      "latest": "0.2026.12.09.08.19.stable_01",
+      "published": "0.2026.12.09.08.19.stable_01",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1424,13 +1424,13 @@
           "host": "macos"
         }
       ],
-      "latest": "26.48.23",
-      "published": "26.48.23",
+      "latest": "26.49.22",
+      "published": "26.49.22",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://web.whatsapp.com/desktop/mac_native/release/?extension=zip&configuration=Release",
-      "sourceFingerprint": "[\"https://scontent.xx.fbcdn.net/v/t39.16592-6/10000000_1918832592605336_773348269356304361_n.zip/WhatsApp-2.26.48.23.zip\",null,\"Thu, 03 Dec 2026 06:33:24 GMT\",\"383699292\"]"
+      "sourceFingerprint": "[\"https://scontent.xx.fbcdn.net/v/t39.16592-6/10000000_1469153581470284_897928760354097503_n.zip/WhatsApp-2.26.49.22.zip\",null,\"Thu, 10 Dec 2026 07:50:27 GMT\",\"396103010\"]"
     },
     {
       "domain": "zed.dev",
@@ -1444,8 +1444,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.31.0",
-      "published": "1.31.0",
+      "latest": "1.32.0",
+      "published": "1.32.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
