@@ -18,6 +18,8 @@ export interface PantryAppItem {
   accent: string
   featured: boolean
   staffPick: boolean
+  highlights: string[]
+  whatsNew: string
   installed: boolean
   installedVersion: string
   installedPath: string
@@ -73,14 +75,106 @@ interface BinaryMetadata {
   }>
 }
 
-const HQ_SUITE_META: Record<string, { bundleName: string, symbol: string, accent: string, homepage: string, order: number }> = {
-  'bughq.org': { bundleName: 'BugHQ', symbol: 'ladybug.fill', accent: '#e11d48', homepage: 'https://bughq.org', order: 1 },
-  'commshq.org': { bundleName: 'CommsHQ', symbol: 'paperplane.fill', accent: '#4f46e5', homepage: 'https://commshq.org', order: 2 },
-  'analyticshq.org': { bundleName: 'AnalyticsHQ', symbol: 'chart.bar.xaxis', accent: '#2563eb', homepage: 'https://analyticshq.org', order: 3 },
-  'loghq.org': { bundleName: 'LogHQ', symbol: 'doc.text.magnifyingglass', accent: '#d97706', homepage: 'https://loghq.org', order: 4 },
-  'statushq.org': { bundleName: 'StatusHQ', symbol: 'waveform.path.ecg', accent: '#059669', homepage: 'https://statushq.org', order: 5 },
-  'hq.support': { bundleName: 'HQ.support', symbol: 'bubble.left.and.bubble.right.fill', accent: '#0d9488', homepage: 'https://hq.support', order: 6 },
-  'pantry.dev': { bundleName: 'Pantry', symbol: 'shippingbox.fill', accent: '#0284c7', homepage: 'https://pantry.dev', order: 0 },
+const HQ_SUITE_META: Record<string, {
+  bundleName: string
+  symbol: string
+  accent: string
+  homepage: string
+  order: number
+  highlights: string[]
+  whatsNew: string
+}> = {
+  'bughq.org': {
+    bundleName: 'BugHQ',
+    symbol: 'ladybug.fill',
+    accent: '#e11d48',
+    homepage: 'https://bughq.org',
+    order: 1,
+    highlights: [
+      'Auto-discovers local Stacks projects from .env files and hq-desktop.json',
+      'Full stack trace inspector with one-click Resolve and Ignore actions',
+      'Native macOS Settings window via Cmd+, with live cross-window sync',
+    ],
+    whatsNew: 'v1.1.0 adds automatic local Stacks project discovery, sidebar quick switcher, and native macOS Settings window (Cmd+,).',
+  },
+  'commshq.org': {
+    bundleName: 'CommsHQ',
+    symbol: 'paperplane.fill',
+    accent: '#4f46e5',
+    homepage: 'https://commshq.org',
+    order: 2,
+    highlights: [
+      'Live email deliverability, bounce tracking, and audience metrics',
+      'Sending domain DNS verification status and send log inspector',
+      'Auto-discovers local COMMSHQ_READ_KEY workspaces with Cmd+, Settings',
+    ],
+    whatsNew: 'v1.1.0 adds automatic local project discovery, deduplicated workspace switching, and native macOS Settings window (Cmd+,).',
+  },
+  'analyticshq.org': {
+    bundleName: 'AnalyticsHQ',
+    symbol: 'chart.bar.xaxis',
+    accent: '#2563eb',
+    homepage: 'https://analyticshq.org',
+    order: 3,
+    highlights: [
+      'Privacy-first cookieless traffic overview with 24h, 7d, and 30d ranges',
+      'Live visitor counter, top pages, referrers, and engagement breakdown',
+      'Auto-discovers local Stacks sites from .env files with Cmd+, Settings',
+    ],
+    whatsNew: 'v1.1.0 adds automatic local Stacks site discovery, instant sidebar site switching, and native macOS Settings window (Cmd+,).',
+  },
+  'loghq.org': {
+    bundleName: 'LogHQ',
+    symbol: 'doc.text.magnifyingglass',
+    accent: '#d97706',
+    homepage: 'https://loghq.org',
+    order: 4,
+    highlights: [
+      'Structured log explorer with level filters, search, and Live Tail',
+      'Full JSON context inspector and channel volume breakdown',
+      'Auto-discovers local LOGHQ_READ_KEY projects with Cmd+, Settings',
+    ],
+    whatsNew: 'v1.1.0 adds automatic local Stacks project discovery, instant workspace switching, and native macOS Settings window (Cmd+,).',
+  },
+  'statushq.org': {
+    bundleName: 'StatusHQ',
+    symbol: 'waveform.path.ecg',
+    accent: '#059669',
+    homepage: 'https://statushq.org',
+    order: 5,
+    highlights: [
+      'Real-time uptime percentage, response latency, and endpoint status',
+      'Incident timeline viewer with active outage alerts and status filters',
+      'Auto-discovers local STATUSHQ_READ_KEY workspaces with Cmd+, Settings',
+    ],
+    whatsNew: 'v1.1.0 adds automatic local project discovery, quick workspace switching, and native macOS Settings window (Cmd+,).',
+  },
+  'hq.support': {
+    bundleName: 'HQ.support',
+    symbol: 'bubble.left.and.bubble.right.fill',
+    accent: '#0d9488',
+    homepage: 'https://hq.support',
+    order: 6,
+    highlights: [
+      'Unified customer support inbox with live reply composer',
+      'Filter conversations by open, pending, closed, and support channel',
+      'Auto-discovers local HQ.support workspaces with Cmd+, Settings',
+    ],
+    whatsNew: 'v1.1.0 adds local Stacks workspace discovery, quick workspace switcher, and native macOS Settings window (Cmd+,).',
+  },
+  'pantry.dev': {
+    bundleName: 'Pantry',
+    symbol: 'shippingbox.fill',
+    accent: '#0284c7',
+    homepage: 'https://pantry.dev',
+    order: 0,
+    highlights: [
+      'Direct one-click macOS app installs with SHA-256 and ClamAV verification',
+      'Live package search and CLI installs backed by pantry.dev',
+      'Automatic discovery of local Stacks and Pantry developer workspaces',
+    ],
+    whatsNew: 'v1.0.0 launches the native macOS Pantry Marketplace with HQ Suite installer and STX Settings.',
+  },
 }
 
 const STAFF_PICK_DOMAINS = new Set([
@@ -253,7 +347,8 @@ function readPlistField(plistPath: string, key: string): string {
 
 function scanInstalledApplications(): Map<string, InstalledAppInfo> {
   const apps = new Map<string, InstalledAppInfo>()
-  const appDirs = ['/Applications', join(homedir(), 'Applications')]
+  // Scan ~/Applications first so system /Applications takes precedence when both exist
+  const appDirs = [join(homedir(), 'Applications'), '/Applications']
   for (const dir of appDirs) {
     if (!existsSync(dir))
       continue
@@ -431,7 +526,7 @@ function scanLocalPantryProjects(scanRoots: string[]): LocalPantryProject[] {
       return
 
     for (const entry of entries) {
-      if (entry.startsWith('.') || SKIP_DIRS.has(entry))
+      if (entry.startsWith('.') || SKIP_DIRS.has(entry) || entry.endsWith('-worktrees') || entry === 'worktrees')
         continue
       const child = join(dir, entry)
       try {
@@ -628,6 +723,12 @@ export function createPantryDesktopAgent(): AgentHandler {
         accent: hq?.accent || '#0284c7',
         featured: Boolean(hq),
         staffPick: STAFF_PICK_DOMAINS.has(entry.domain),
+        highlights: hq?.highlights ?? [
+          `Distributed through the Pantry ${entry.category} catalog`,
+          'Detects existing /Applications installation automatically',
+          'One-click install and launch directly from Pantry',
+        ],
+        whatsNew: hq?.whatsNew ?? (latestVer ? `Latest release v${latestVer} available on Pantry.` : `Managed via the Pantry desktop catalog (${entry.domain}).`),
         installed: Boolean(installed),
         installedVersion: installed?.version || '',
         installedPath: installed?.path || '',

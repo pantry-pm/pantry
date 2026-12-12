@@ -16,6 +16,8 @@ export interface PantryAppItem {
   accent: string
   featured: boolean
   staffPick: boolean
+  highlights: string[]
+  whatsNew: string
   installed: boolean
   installedVersion: string
   installedPath: string
