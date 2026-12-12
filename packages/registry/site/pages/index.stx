@@ -1,355 +1,166 @@
-<!-- Hero -->
-<section class="hero-surface flex flex-col items-center justify-center px-6 pt-16 pb-20 text-center border-b border-[var(--border)]">
-  <div class="w-full max-w-4xl mx-auto animate-fade-in">
-    <!-- Eyebrow pill -->
-    <div class="mb-6">
-      <span class="brand-pill">
-        <span style="width: 6px; height: 6px; border-radius: 999px; background: var(--accent); display: inline-block; flex-shrink: 0;"></span>
-        Package Manager &amp; Optimized Registry &middot; Zig
-      </span>
-    </div>
-
-    <!-- Brand Lockup Headline -->
-    <h1 class="inline-flex items-center justify-center gap-3 sm:gap-4 font-bold tracking-tight leading-none mb-5" style="font-size: clamp(2.75rem, 8vw, 4.75rem);">
-      <svg width="48" height="48" viewBox="0 0 32 32" fill="none" aria-hidden="true" style="width: clamp(2.25rem, 6.5vw, 3.75rem); height: clamp(2.25rem, 6.5vw, 3.75rem); color: var(--accent); flex-shrink: 0;">
-        <path d="M5.5 26V6.6C5.5 5.16406 6.66406 4 8.1 4H20.4C24.3765 4 27.6 7.22355 27.6 11.2V12.6C27.6 16.5765 24.3765 19.8 20.4 19.8H11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="10.4" y="8.4" width="5.6" height="8" rx="1.6" fill="currentColor"/>
-        <rect x="17.6" y="10.8" width="5.4" height="5.6" rx="1.6" fill="currentColor" fill-opacity="0.5"/>
-        <rect x="11" y="24.4" width="15.2" height="3.2" rx="1.6" fill="currentColor" fill-opacity="0.4"/>
-      </svg>
-      <span>pantry</span>
-    </h1>
-
-    <p class="max-w-2xl mx-auto mb-6 leading-relaxed" style="font-size: clamp(1.0625rem, 2.5vw, 1.3125rem); color: var(--fg-muted);">
-      A native Zig package manager paired with a highly optimized universal registry &mdash; pre-built system binaries, npm, PHP, Zig, and desktop apps, with instant publishing and zero dependencies.
-    </p>
-
-    <!-- Ecosystem Pills -->
-    <div class="flex flex-wrap items-center justify-center gap-2 mb-9" style="font-size: 0.75rem;">
-      <a href="/packages" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-colors">
-        <span class="font-semibold font-mono" style="color: var(--accent);">{{ totalPackages }}+</span>
-        <span style="color: var(--fg-muted);">system</span>
-      </a>
-      <a href="/search?q=&type=npm" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-colors">
-        <span class="font-semibold font-mono" style="color: var(--green);">3M+</span>
-        <span style="color: var(--fg-muted);">npm</span>
-      </a>
-      <a href="/search?q=&type=php" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-colors">
-        <span class="font-semibold font-mono" style="color: var(--purple);">{{ phpPackageCount }}+</span>
-        <span style="color: var(--fg-muted);">php</span>
-      </a>
-      <a href="/search?q=&type=zig" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-colors">
-        <span class="font-semibold font-mono" style="color: var(--yellow);">{{ zigPackageCount }}</span>
-        <span style="color: var(--fg-muted);">zig</span>
-      </a>
-      <a href="/desktop-apps" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border)] hover:border-[var(--border-hover)] transition-colors">
-        <span class="font-semibold font-mono" style="color: var(--blue);">{{ desktopAppCount }}</span>
-        <span style="color: var(--fg-muted);">desktop apps</span>
-      </a>
-    </div>
-
-    <!-- Search -->
-    <form action="/search" method="get" class="flex gap-2 max-w-lg mx-auto mb-5 animate-fade-in-delay">
-      <div class="relative flex-1 min-w-0">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" style="color: var(--fg-subtle);">
-          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
-        </svg>
-        <input
-          type="text"
-          name="q"
-          placeholder="search packages..."
-          autofocus
-          aria-label="Search packages"
-          class="w-full bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg pl-10 pr-10 py-3 outline-none transition-colors focus:border-[var(--accent)]"
-          style="color: var(--fg); font-size: 0.9375rem;"
-          id="search-input"
-        />
-        <kbd class="hidden sm:inline-flex absolute right-3 top-1/2 -translate-y-1/2 bg-[var(--bg-muted)] border border-[var(--border)] rounded px-1.5 py-0.5 pointer-events-none" style="font-size: 0.6875rem; color: var(--fg-subtle);">/</kbd>
+<style>
+  .home-intro { padding-block: clamp(3rem, 7vw, 6rem); }
+  .home-intro h1 { font-size: clamp(2rem, 4.15vw, 3.375rem); }
+  .home-intro h1 span { color: var(--accent); display: block; }
+  .home-intro .command-line { margin: 1.75rem 0 1.25rem; }
+  .home-intro .terminal-card { border-color: var(--border-hover); box-shadow: 0 24px 70px color-mix(in oklch, var(--accent), transparent 90%), 0 12px 30px #0002; }
+  .home-intro .terminal-tabs { gap: 0.375rem; }
+  .home-intro .terminal-tab-label { font-size: 0.8125rem; padding: 0.5rem 0.625rem; }
+  .home-intro .terminal-panel { padding: 1.5rem; line-height: 2; min-height: 14rem; overflow-wrap: anywhere; color: var(--fg-muted); }
+  .terminal-panel > div:first-child { margin-bottom: 0.75rem; color: var(--fg); }
+  .terminal-panel > div:last-child { margin-top: 1rem; color: var(--accent); }
+  .terminal-panel > div:first-child::before { content: '$ '; color: var(--accent); }
+  .terminal-panel > div:not(:first-child, :last-child)::before { content: '✓ '; color: var(--green); }
+  .registry-strip { display: grid; grid-template-columns: repeat(5, 1fr); margin-block: 2rem 3.5rem; }
+  .registry-strip a { padding: 0.5rem 1rem; text-align: center; color: var(--fg-muted); font-size: 0.875rem; }
+  .registry-strip a + a { border-left: 1px solid var(--border); }
+  .registry-strip strong { display: block; font: 600 1.625rem/1.45 'Lilex', monospace; color: var(--fg); }
+  .registry-strip a:hover strong { color: var(--accent); }
+  .trending-table td:nth-child(2) { overflow-wrap: anywhere; }
+  @media (max-width: 480px) {
+    .trending-table :is(th, td) { padding-inline: 0.375rem; }
+    .trending-table :is(th, td):first-child { display: none; }
+  }
+  @media (max-width: 840px) {
+    .home-intro { max-width: 36rem; }
+    .home-intro h1 { font-size: clamp(1.875rem, 9vw, 3.25rem); }
+    .registry-strip { grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+    .registry-strip a { padding: 0.5rem 0; }
+    .registry-strip a + a { border: none; }
+  }
+  @media (max-width: 540px) {
+    .home-intro { padding-block: 2.5rem; }
+    .home-intro .command-line code { font-size: 0.75rem; }
+    .home-intro .command-line button { min-width: 3rem; }
+    .home-intro .command-line::before { display: none; }
+    .home-intro .terminal-tabs { padding: 0.5rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; text-align: center; }
+    .home-intro .terminal-tab-label { font-size: 0.75rem; padding: 0.625rem 0; }
+    .home-intro .terminal-panel { padding: 1rem; line-height: 1.75; min-height: 13rem; }
+    .registry-strip { grid-template-columns: 1fr; gap: 0; margin-block: 1rem 2.5rem; }
+    .registry-strip a { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; padding: 0.75rem; }
+    .registry-strip strong { font-size: 1rem; }
+    .registry-strip a + a { border-top: 1px solid var(--border); }
+  }
+</style>
+<section class="hero-surface border-b border-[var(--border)]">
+  <div class="page-wrap split-intro home-intro animate-fade-in">
+    <div>
+      <h1 class="page-title">One CLI for <span>your whole stack.</span></h1>
+      <p class="page-lead">Install system tools, project dependencies, and desktop apps. Run local services and publish packages with Pantry.</p>
+      <div class="command-line">
+        <code>curl -fsSL https://pantry.dev | sh</code>
+        <button class="copy-btn" aria-label="Copy install command" data-copy="curl -fsSL https://pantry.dev | sh">Copy</button>
       </div>
-      <button type="submit" class="rounded-lg px-5 py-3 font-medium text-sm cursor-pointer transition-colors shrink-0" style="background: var(--accent); color: var(--bg);">
-        search
-      </button>
-    </form>
-
-    <!-- Install command + primary actions -->
-    <div class="flex flex-wrap items-center justify-center gap-3 mb-12 animate-fade-in-delay-2">
-      <div class="inline-flex items-center gap-2 max-w-full bg-[var(--bg-subtle)] pl-3.5 pr-2 py-1.5 rounded-lg border border-[var(--border)]">
-        <span class="font-mono text-xs select-none" style="color: var(--accent);">$</span>
-        <code class="overflow-x-auto whitespace-nowrap" style="font-size: 0.8125rem; color: var(--fg);">curl -fsSL https://pantry.dev | sh</code>
-        <button class="copy-btn shrink-0" data-copy="curl -fsSL https://pantry.dev | sh">copy</button>
+      <div class="flex flex-wrap gap-6 items-center">
+        <a href="/docs/quickstart" class="primary-link">Get started &rarr;</a>
+        <a href="/features" class="text-link">Explore features</a>
       </div>
-      <a href="/docs" class="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm border border-[var(--border)] bg-[var(--bg-subtle)] hvr-fg hover:border-[var(--border-hover)] transition-colors" style="color: var(--fg-muted);">
-        Read docs &rarr;
-      </a>
     </div>
-
-    <!-- Interactive CLI Showcase (CSS-only tabs, accessible, zero JS) -->
-    <div class="terminal-card max-w-2xl mx-auto animate-fade-in-delay-2">
+    <div class="terminal-card" role="group" aria-label="Pantry CLI examples">
       <input type="radio" name="hero-demo" id="demo-system" class="terminal-tab-radio" checked />
       <input type="radio" name="hero-demo" id="demo-npm" class="terminal-tab-radio" />
       <input type="radio" name="hero-demo" id="demo-services" class="terminal-tab-radio" />
       <input type="radio" name="hero-demo" id="demo-publish" class="terminal-tab-radio" />
-
-      <div class="terminal-tabs" role="tablist" aria-label="Pantry CLI examples">
-        <div class="hidden sm:flex items-center gap-1.5 mr-3" aria-hidden="true">
-          <span style="width: 9px; height: 9px; border-radius: 999px; background: var(--border-hover);"></span>
-          <span style="width: 9px; height: 9px; border-radius: 999px; background: var(--border-hover);"></span>
-          <span style="width: 9px; height: 9px; border-radius: 999px; background: var(--border-hover);"></span>
-        </div>
-        <label for="demo-system" class="terminal-tab-label">system</label>
-        <label for="demo-npm" class="terminal-tab-label">npm &amp; js</label>
-        <label for="demo-services" class="terminal-tab-label">services</label>
-        <label for="demo-publish" class="terminal-tab-label">bulk publish</label>
+      <div class="terminal-tabs">
+        <label for="demo-system" class="terminal-tab-label">System</label>
+        <label for="demo-npm" class="terminal-tab-label">npm</label>
+        <label for="demo-services" class="terminal-tab-label">Services</label>
+        <label for="demo-publish" class="terminal-tab-label">Publish</label>
       </div>
-
       <div class="terminal-panel terminal-panel-system">
-        <div><span style="color: var(--accent);">$</span> <span style="color: var(--fg);">pantry install bun.sh ripgrep.rs ziglang.org</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#10003;</span> bun.sh@1.4.4 <span style="color: var(--fg-subtle);">(darwin-arm64 &middot; 18.4 MB)</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#10003;</span> ripgrep.rs@14.1.1 <span style="color: var(--fg-subtle);">(darwin-arm64 &middot; 1.8 MB)</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#10003;</span> ziglang.org@0.15.2 <span style="color: var(--fg-subtle);">(darwin-arm64 &middot; 46.2 MB)</span></div>
-        <div class="mt-1" style="color: var(--fg-muted);">Installed 3 pre-built binaries in <span style="color: var(--accent);">1.2s</span> &mdash; PATH updated automatically.</div>
+        <div>pantry install bun.sh ripgrep.rs ziglang.org</div>
+        <div>bun.sh@1.4.4</div>
+        <div>ripgrep.rs@14.1.1</div>
+        <div>ziglang.org@0.15.2</div>
+        <div>Installed 3 binaries in 1.2s</div>
       </div>
-
       <div class="terminal-panel terminal-panel-npm">
-        <div><span style="color: var(--accent);">$</span> <span style="color: var(--fg);">pantry install</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;Resolving <span style="color: var(--fg-muted);">pantry.jsonc</span> + <span style="color: var(--fg-muted);">package.json</span> (248 packages)</div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#10003;</span> Linked 248 npm dependencies from global cache</div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#10003;</span> Verified integrity hashes &amp; wrote <span style="color: var(--fg-muted);">pantry.lock</span></div>
-        <div class="mt-1" style="color: var(--fg-muted);">Workspace ready in <span style="color: var(--green);">0.48s</span> &mdash; full npm compatibility.</div>
+        <div>pantry install</div>
+        <div>Resolved package.json</div>
+        <div>Linked 248 packages from cache</div>
+        <div>Verified hashes and wrote pantry.lock</div>
+        <div>Workspace ready in 0.48s</div>
       </div>
-
       <div class="terminal-panel terminal-panel-services">
-        <div><span style="color: var(--accent);">$</span> <span style="color: var(--fg);">pantry start postgresql.org redis.io</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#9679;</span> postgresql.org@17.2 <span style="color: var(--fg-subtle);">running on 127.0.0.1:5432 (healthy)</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#9679;</span> redis.io@7.4.2 <span style="color: var(--fg-subtle);">running on 127.0.0.1:6379 (healthy)</span></div>
-        <div class="mt-1" style="color: var(--fg-muted);">Managed natively via launchd / systemd &mdash; zero Docker overhead.</div>
+        <div>pantry start postgresql.org redis.io</div>
+        <div>postgresql.org@17.2 on 127.0.0.1:5432</div>
+        <div>redis.io@7.4.2 on 127.0.0.1:6379</div>
+        <div>Health checks passed</div>
+        <div>2 services running</div>
       </div>
-
       <div class="terminal-panel terminal-panel-publish">
-        <div><span style="color: var(--accent);">$</span> <span style="color: var(--fg);">pantry publish './packages/*'</span></div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;Uploading 90 workspace packages in parallel...</div>
-        <div style="color: var(--fg-subtle);">&nbsp;&nbsp;<span style="color: var(--green);">&#10003;</span> All 90 packages verified &amp; immediately installable</div>
-        <div class="mt-1" style="color: var(--fg-muted);">Published 90 packages in <span style="color: var(--accent);">16s</span> &mdash; <span style="color: var(--green);">64&times; faster</span> than layered npm releases.</div>
+        <div>pantry publish './packages/*'</div>
+        <div>Found 90 workspace packages</div>
+        <div>Uploaded packages in parallel</div>
+        <div>Verified all 90 versions</div>
+        <div>Published 90 packages in 16s</div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- Registry stats banner -->
-<section class="px-6 py-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));">
-      <a href="/packages" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 text-center">
-        <p class="text-2xl sm:text-3xl font-bold font-mono mb-1" style="color: var(--accent);">{{ totalPackages }}+</p>
-        <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">System</p>
-        <p class="text-xs mt-1" style="color: var(--fg-subtle);">pre-built binaries</p>
-      </a>
-      <a href="/search?q=&type=npm" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 text-center">
-        <p class="text-2xl sm:text-3xl font-bold font-mono mb-1" style="color: var(--green);">3M+</p>
-        <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">npm</p>
-        <p class="text-xs mt-1" style="color: var(--fg-subtle);">full npm registry</p>
-      </a>
-      <a href="/search?q=&type=zig" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 text-center">
-        <p class="text-2xl sm:text-3xl font-bold font-mono mb-1" style="color: var(--yellow);">{{ zigPackageCount }}</p>
-        <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">Zig</p>
-        <p class="text-xs mt-1" style="color: var(--fg-subtle);">build.zig.zon</p>
-      </a>
-      <a href="/search?q=&type=php" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 text-center">
-        <p class="text-2xl sm:text-3xl font-bold font-mono mb-1" style="color: var(--purple);">{{ phpPackageCount }}+</p>
-        <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">PHP</p>
-        <p class="text-xs mt-1" style="color: var(--fg-subtle);">via Packagist</p>
-      </a>
-      <a href="/desktop-apps" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 text-center">
-        <p class="text-2xl sm:text-3xl font-bold font-mono mb-1" style="color: var(--blue);">{{ desktopAppCount }}</p>
-        <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">Desktop</p>
-        <p class="text-xs mt-1" style="color: var(--fg-subtle);">GUI apps &amp; tools</p>
-      </a>
-      <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 text-center">
-        <p class="text-2xl sm:text-3xl font-bold font-mono mb-1" style="color: var(--fg);">6</p>
-        <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">Platforms</p>
-        <p class="text-xs mt-1" style="color: var(--fg-subtle);">macOS, Linux, Win</p>
-      </div>
-    </div>
+<nav class="page-wrap registry-strip" aria-label="Package ecosystems">
+  <a href="/packages"><strong>{{ totalPackages }}</strong>System packages</a>
+  <a href="/features/registry"><strong>3M+</strong>npm packages</a>
+  <a href="/search?type=php"><strong>{{ phpPackageCount }}+</strong>PHP packages</a>
+  <a href="/search?type=zig"><strong>{{ zigPackageCount }}</strong>Zig packages</a>
+  <a href="/apps"><strong>{{ desktopAppCount }}</strong>Desktop apps</a>
+</nav>
+
+<section class="page-wrap pb-16">
+  <div class="section-row">
+    <h2 class="section-title">What you can do with Pantry</h2>
+    <a href="/features" class="text-link">All features &rarr;</a>
   </div>
-</section>
-
-<!-- How it works -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="text-center mb-10">
-      <h2 class="text-xs uppercase tracking-widest font-medium mb-2" style="color: var(--accent);">How It Works</h2>
-      <p class="text-lg font-semibold font-mono" style="color: var(--fg);">From zero to running in three commands</p>
-    </div>
-    <div class="grid gap-6" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
-      <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-6 flex flex-col items-center text-center">
-        <div class="inline-flex items-center justify-center w-10 h-10 rounded-full mb-4" style="background: color-mix(in oklch, var(--accent), transparent 85%); border: 1px solid color-mix(in oklch, var(--accent), transparent 72%);">
-          <span class="font-mono font-bold" style="color: var(--accent);">1</span>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Install</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">One command installs the static Zig binary. No runtime dependencies, no compiling.</p>
-        <div class="mt-auto inline-flex items-center gap-2 max-w-full px-2.5 py-1.5 rounded bg-[var(--bg-muted)] border border-[var(--border)]">
-          <code class="text-xs overflow-x-auto whitespace-nowrap" style="color: var(--fg);">curl -fsSL pantry.dev | sh</code>
-          <button class="copy-btn shrink-0" data-copy="curl -fsSL https://pantry.dev | sh">copy</button>
-        </div>
-      </div>
-      <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-6 flex flex-col items-center text-center">
-        <div class="inline-flex items-center justify-center w-10 h-10 rounded-full mb-4" style="background: color-mix(in oklch, var(--accent), transparent 85%); border: 1px solid color-mix(in oklch, var(--accent), transparent 72%);">
-          <span class="font-mono font-bold" style="color: var(--accent);">2</span>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Add Packages</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">Install pre-built binaries, npm packages, PHP libraries, Zig modules, or desktop apps.</p>
-        <div class="mt-auto inline-flex items-center gap-2 max-w-full px-2.5 py-1.5 rounded bg-[var(--bg-muted)] border border-[var(--border)]">
-          <code class="text-xs overflow-x-auto whitespace-nowrap" style="color: var(--fg);">pantry install bun.sh</code>
-          <button class="copy-btn shrink-0" data-copy="pantry install bun.sh">copy</button>
-        </div>
-      </div>
-      <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-6 flex flex-col items-center text-center">
-        <div class="inline-flex items-center justify-center w-10 h-10 rounded-full mb-4" style="background: color-mix(in oklch, var(--accent), transparent 85%); border: 1px solid color-mix(in oklch, var(--accent), transparent 72%);">
-          <span class="font-mono font-bold" style="color: var(--accent);">3</span>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Run</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">Pantry wires up your PATH and project-isolated environments automatically.</p>
-        <div class="mt-auto inline-flex items-center gap-2 max-w-full px-2.5 py-1.5 rounded bg-[var(--bg-muted)] border border-[var(--border)]">
-          <code class="text-xs overflow-x-auto whitespace-nowrap" style="color: var(--fg);">bun --version</code>
-          <button class="copy-btn shrink-0" data-copy="bun --version">copy</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- Why pantry: CLI + Optimized Registry -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="text-center mb-10">
-      <h2 class="text-xs uppercase tracking-widest font-medium mb-2" style="color: var(--accent);">More Than A Package Manager</h2>
-      <p class="text-lg font-semibold font-mono" style="color: var(--fg);">A native Zig CLI and a highly optimized universal registry, built together</p>
-    </div>
-
-    <!-- Dual pillars: Registry + CLI -->
-    <div class="grid gap-4 mb-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));">
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6 flex flex-col">
-        <div class="flex items-center justify-between gap-2 mb-4">
-          <div class="flex items-center gap-3">
-            <div class="feature-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-            </div>
-            <div>
-              <p class="text-xs uppercase tracking-widest font-mono" style="color: var(--accent);">The Registry</p>
-              <h3 class="font-semibold" style="font-size: 1rem;">Highly Optimized Universal Registry</h3>
-            </div>
-          </div>
-          <a href="/features/registry" class="font-mono text-xs hvr-accent shrink-0" style="color: var(--accent);">Explore &rarr;</a>
-        </div>
-        <p class="mb-4 leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">
-          Engineered from scratch for sub-second metadata, global edge CDN delivery, and instant read-after-write publishing across every ecosystem &mdash; compatible with Bun, npm, Composer, and Zig out of the box.
-        </p>
-        <ul class="flex flex-col gap-2 mt-auto" style="font-size: 0.8125rem; color: var(--fg-muted); list-style: none;">
-          <li class="flex items-start gap-2"><span style="color: var(--accent);">&#10003;</span><span><strong style="color: var(--fg);">Instant read-after-write</strong> &mdash; publish 90+ monorepo packages in parallel, installable the millisecond uploads return</span></li>
-          <li class="flex items-start gap-2"><span style="color: var(--accent);">&#10003;</span><span><strong style="color: var(--fg);">Malware scanning &amp; immutability</strong> &mdash; automated archive scanning, SHA-256 attestations, and build insurance mirrors</span></li>
-          <li class="flex items-start gap-2"><span style="color: var(--accent);">&#10003;</span><span><strong style="color: var(--fg);">Private, self-hostable &amp; monetizable</strong> &mdash; deploy on any S3-compatible bucket or sell paid packages natively</span></li>
-        </ul>
-      </div>
-
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6 flex flex-col">
-        <div class="flex items-center justify-between gap-2 mb-4">
-          <div class="flex items-center gap-3">
-            <div class="feature-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-            </div>
-            <div>
-              <p class="text-xs uppercase tracking-widest font-mono" style="color: var(--accent);">The CLI</p>
-              <h3 class="font-semibold" style="font-size: 1rem;">Native Zig Package Manager</h3>
-            </div>
-          </div>
-          <a href="/features/package-management" class="font-mono text-xs hvr-accent shrink-0" style="color: var(--accent);">Explore &rarr;</a>
-        </div>
-        <p class="mb-4 leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">
-          One static binary with zero runtime dependencies that replaces Homebrew, nvm, and fragmented language tooling with deterministic, project-isolated environments.
-        </p>
-        <ul class="flex flex-col gap-2 mt-auto" style="font-size: 0.8125rem; color: var(--fg-muted); list-style: none;">
-          <li class="flex items-start gap-2"><span style="color: var(--accent);">&#10003;</span><span><strong style="color: var(--fg);">Parallel downloads &amp; global cache</strong> &mdash; installs finish in seconds across macOS, Linux, and Windows (ARM64 &amp; x86_64)</span></li>
-          <li class="flex items-start gap-2"><span style="color: var(--accent);">&#10003;</span><span><strong style="color: var(--fg);">Automatic project isolation</strong> &mdash; reads <code class="text-xs px-1 rounded bg-[var(--bg-muted)]">pantry.jsonc</code>, <code class="text-xs px-1 rounded bg-[var(--bg-muted)]">package.json</code>, and <code class="text-xs px-1 rounded bg-[var(--bg-muted)]">deps.yaml</code></span></li>
-          <li class="flex items-start gap-2"><span style="color: var(--accent);">&#10003;</span><span><strong style="color: var(--fg);">68+ local services</strong> &mdash; start PostgreSQL, Redis, Kafka, or Vault natively via launchd / systemd</span></li>
-        </ul>
-      </div>
-    </div>
-
-    <!-- 4 quick highlights -->
-    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));">
-      <a href="/features/package-management" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Pre-Built &amp; Edge Cached</h3>
-        <p style="font-size: 0.8125rem; color: var(--fg-muted);">System binaries are pre-compiled in CI and served globally from CDN. No Xcode CLT, no local compiling.</p>
-      </a>
-      <a href="/features/environments" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Project Environments</h3>
-        <p style="font-size: 0.8125rem; color: var(--fg-muted);">Automatic per-project PATH isolation across macOS, Linux, and Windows (ARM64 &amp; x86_64) with shims.</p>
-      </a>
-      <a href="/features/services" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">68+ Local Services</h3>
-        <p style="font-size: 0.8125rem; color: var(--fg-muted);">Run PostgreSQL, Redis, Valkey, Kafka, and Vault natively via launchd / systemd &mdash; zero Docker overhead.</p>
-      </a>
-      <a href="/features/publishing" class="card-hover block bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Commit &amp; OIDC Publishing</h3>
-        <p style="font-size: 0.8125rem; color: var(--fg-muted);">Publish preview builds straight from any git commit or ship verified releases with zero long-lived secrets.</p>
-      </a>
-    </div>
-    <div class="text-center mt-6">
-      <a href="/features" class="font-mono text-xs hvr-accent transition-colors" style="color: var(--accent);">Explore all 12 features &rarr;</a>
-    </div>
+  <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));">
+    @foreach (featuredTools as tool)
+    <a href="/features/{{ tool.slug }}" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6">
+      <div class="feature-icon mb-4">{!! tool.iconSvg !!}</div>
+      <h3 class="font-semibold mb-2">{{ tool.shortName }}</h3>
+      <p class="text-sm leading-relaxed" style="color: var(--fg-muted);">{{ tool.summary }}</p>
+    </a>
+    @endforeach
   </div>
 </section>
 
 <!-- Bulk releases: npm vs Pantry, with the Releaser runs that measured it -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
+<section class="pb-16">
+  <div class="page-wrap">
     <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6 sm:p-8">
       <div class="text-center mb-8">
-        <div class="inline-flex items-center gap-2 mb-3">
-          <h2 class="text-xs uppercase tracking-widest font-medium" style="color: var(--accent);">Built For Bulk Releases</h2>
+        <div class="inline-flex flex-wrap justify-center items-center gap-3 mb-3">
+          <h2 class="section-title">Bulk releases</h2>
           <span class="font-mono text-xs px-2 py-0.5 rounded-full" style="background: color-mix(in oklch, var(--green), transparent 85%); color: var(--green); border: 1px solid color-mix(in oklch, var(--green), transparent 65%);">64&times; faster</span>
         </div>
         <p class="max-w-2xl mx-auto leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">
-          A monorepo release on npm waits twice per package: for the upload, then for the version to become readable. A package cannot go out before the packages it depends on are readable, so the workspace publishes one dependency layer at a time. The Pantry registry answers a publish with the version already installable, so <code class="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-muted)]" style="color: var(--fg);">pantry publish './packages/*'</code> uploads every package at once, and a rerun skips what is already out.
+          Pantry publishes workspace packages in parallel. Each version is ready to install when its upload finishes. Here’s how two Stacks releases compared.
         </p>
       </div>
 
       <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));">
         <div class="bg-[var(--bg)] border border-[var(--border)] rounded-lg p-6 flex flex-col">
           <div class="flex items-center justify-between mb-3">
-            <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">Before: Stacks on npm</p>
+            <p class="text-xs uppercase tracking-widest" style="color: var(--fg-subtle);">npm</p>
             <span class="font-mono text-xs" style="color: var(--fg-subtle);">89 packages</span>
           </div>
           <p class="text-3xl font-bold font-mono mb-3" style="color: var(--fg-muted);">17 min</p>
           <div class="w-full h-2 rounded-full mb-4" style="background: var(--bg-muted); overflow: hidden;" aria-hidden="true">
             <div style="width: 100%; height: 100%; background: var(--fg-subtle); opacity: 0.55; border-radius: 999px;"></div>
           </div>
-          <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">to publish the 89 framework packages of v0.75.663: 8 minutes of layered uploads, then 9 more waiting for npm to serve the set to a clean install.</p>
-          <a href="https://github.com/stacksjs/stacks/actions/runs/45243300653" class="mt-auto hvr-accent text-sm" style="color: var(--fg-subtle);" target="_blank" rel="noopener">view the npm release run &rarr;</a>
+          <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">The v0.75.663 release spent 8 minutes uploading packages in dependency order and 9 minutes waiting for a clean install.</p>
+          <a href="https://github.com/stacksjs/stacks/actions/runs/45243300653" class="mt-auto hvr-accent text-sm" style="color: var(--fg-subtle);" target="_blank" rel="noopener">View the npm release run &rarr;</a>
         </div>
         <div class="bg-[var(--bg)] border rounded-lg p-6 flex flex-col" style="border-color: var(--accent);">
           <div class="flex items-center justify-between mb-3">
-            <p class="text-xs uppercase tracking-widest" style="color: var(--accent);">After: Stacks on Pantry</p>
+            <p class="text-xs uppercase tracking-widest" style="color: var(--accent);">Pantry</p>
             <span class="font-mono text-xs" style="color: var(--accent);">90 packages</span>
           </div>
           <p class="text-3xl font-bold font-mono mb-3" style="color: var(--accent);">16 s</p>
           <div class="w-full h-2 rounded-full mb-4" style="background: var(--bg-muted); overflow: hidden;" aria-hidden="true">
-            <div style="width: 2.5%; min-width: 10px; height: 100%; background: var(--accent); border-radius: 999px;"></div>
+            <div style="width: 1.57%; height: 100%; background: var(--accent); border-radius: 999px;"></div>
           </div>
-          <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">to publish all 90 packages of v0.75.683 with one <code class="text-xs px-1 rounded bg-[var(--bg-muted)]">pantry publish</code>, every package installable the moment its upload returned. The same run then spent 18 minutes putting the set on npm and waiting for it to install. Bun and npm install from Pantry through <code class="text-xs px-1 rounded bg-[var(--bg-muted)]">/npm/</code>.</p>
-          <a href="https://github.com/stacksjs/stacks/actions/runs/45547370998" class="mt-auto hvr-accent text-sm" style="color: var(--accent);" target="_blank" rel="noopener">view the Pantry release run &rarr;</a>
+          <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">The v0.75.683 release published all 90 packages in one command. The same run took 18 minutes to publish and install them through npm.</p>
+          <a href="https://github.com/stacksjs/stacks/actions/runs/45547370998" class="mt-auto hvr-accent text-sm" style="color: var(--accent);" target="_blank" rel="noopener">View the Pantry release run &rarr;</a>
         </div>
       </div>
     </div>
@@ -357,76 +168,34 @@
 </section>
 
 <!-- For teams: what a plan buys -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-8">
-      <div>
-        <h2 class="text-xs uppercase tracking-widest font-medium mb-1" style="color: var(--accent);">For Teams &amp; Publishers</h2>
-        <p class="text-base font-semibold font-mono" style="color: var(--fg);">Supply-chain security, private mirrors, and paid packages built in</p>
-      </div>
-      <a href="/pricing" class="hvr-accent transition-colors font-mono" style="font-size: 0.8125rem; color: var(--accent);">See plans &rarr;</a>
+<section class="pb-16">
+  <div class="page-wrap">
+    <div class="section-row">
+      <h2 class="section-title">For teams and publishers</h2>
+      <a href="/pricing" class="text-link">See plans &rarr;</a>
     </div>
-    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 15.5rem), 1fr));">
-      <a href="/features/build-insurance" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Build insurance</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">
-          Every artifact you install is mirrored into your own namespace. When a dependency is
-          unpublished or retagged upstream, your build still resolves.
-        </p>
-        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry insure</code>
+    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));">
+      @foreach (teamTools as tool)
+      <a href="/features/{{ tool.slug }}" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6">
+        <div class="feature-icon mb-4">{!! tool.iconSvg !!}</div>
+        <h3 class="font-semibold mb-2">{{ tool.shortName }}</h3>
+        <p class="text-sm leading-relaxed" style="color: var(--fg-muted);">{{ tool.summary }}</p>
       </a>
-      <a href="/features/alerts-and-sboms" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Continuous alerts</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">
-          Your lockfile watched against the OSV advisory database and your own licence policy &mdash;
-          not just when you remember to run an audit.
-        </p>
-        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry alerts</code>
-      </a>
-      <a href="/features/alerts-and-sboms" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">SBOM export</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">
-          CycloneDX or SPDX for everything you install, with hashes computed from the bytes we
-          stored &mdash; not claims copied from a manifest.
-        </p>
-        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry sbom</code>
-      </a>
-      <a href="/features/paid-packages" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 flex flex-col hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
-        </div>
-        <h3 class="font-medium mb-2" style="font-size: 0.9375rem;">Sell your packages</h3>
-        <p class="mb-4" style="font-size: 0.8125rem; color: var(--fg-muted);">
-          Put a price on what you publish. Metadata stays public so people can find it; the
-          tarball is gated until an account has paid, and the purchase follows their account to
-          every machine they sign in on.
-        </p>
-        <code class="mt-auto text-xs px-2 py-1 rounded bg-[var(--bg-muted)] self-start" style="color: var(--accent);">pantry price set my-pkg 9.00</code>
-      </a>
+      @endforeach
     </div>
   </div>
 </section>
 
-
 <!-- Trending packages (top by downloads) -->
 @if (topPackages.length > 0)
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="flex items-center justify-between mb-6">
-      <h2 class="text-xs uppercase tracking-widest font-medium" style="color: var(--fg-subtle);">Trending Packages</h2>
-      <a href="/stats" class="text-xs hvr-accent transition-colors font-mono" style="color: var(--accent);">view all stats &rarr;</a>
+<section class="pb-16">
+  <div class="page-wrap">
+    <div class="section-row">
+      <h2 class="section-title">Trending packages</h2>
+      <a href="/stats" class="text-link">View all stats &rarr;</a>
     </div>
     <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg overflow-hidden">
-      <table class="w-full" style="border-collapse: collapse;">
+      <table class="trending-table w-full" style="border-collapse: collapse;">
         <thead>
           <tr style="border-bottom: 1px solid var(--border);">
             <th class="text-left px-4 py-2.5 text-xs uppercase tracking-widest font-medium" style="color: var(--fg-subtle);">#</th>
@@ -461,11 +230,11 @@
 @endif
 
 <!-- Featured packages -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="flex items-center justify-between mb-6">
-      <h2 class="text-xs uppercase tracking-widest font-medium" style="color: var(--fg-subtle);">Popular Packages</h2>
-      <a href="/packages" class="text-xs font-mono hvr-accent transition-colors" style="color: var(--accent);">Browse catalog &rarr;</a>
+<section class="pb-16">
+  <div class="page-wrap">
+    <div class="section-row">
+      <h2 class="section-title">Popular packages</h2>
+      <a href="/packages" class="text-link">Browse catalog &rarr;</a>
     </div>
 
     <div class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));">
@@ -508,11 +277,11 @@
 </section>
 
 <!-- Desktop Apps -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="flex items-center justify-between mb-6">
-      <h2 class="text-xs uppercase tracking-widest font-medium" style="color: var(--fg-subtle);">Desktop Apps</h2>
-      <a href="/desktop-apps" class="text-xs font-mono hvr-accent transition-colors" style="color: var(--accent);">View all {{ desktopAppCount }} apps &rarr;</a>
+<section class="pb-16">
+  <div class="page-wrap">
+    <div class="section-row">
+      <h2 class="section-title">Desktop apps</h2>
+      <a href="/apps" class="text-link">View all {{ desktopAppCount }} apps &rarr;</a>
     </div>
 
     <div class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));">
@@ -546,40 +315,10 @@
   </div>
 </section>
 
-<!-- Ready to get started CTA -->
-<section class="px-6 pb-16">
-  <div class="max-w-6xl mx-auto">
-    <div class="rounded-xl border p-8 sm:p-10 text-center" style="background: linear-gradient(180deg, color-mix(in oklch, var(--accent), transparent 92%), var(--bg-subtle)); border-color: color-mix(in oklch, var(--accent), transparent 72%);">
-      <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl mb-4" style="background: var(--bg); border: 1px solid color-mix(in oklch, var(--accent), transparent 68%); color: var(--accent);">
-        <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-          <path d="M5.5 26V6.6C5.5 5.16406 6.66406 4 8.1 4H20.4C24.3765 4 27.6 7.22355 27.6 11.2V12.6C27.6 16.5765 24.3765 19.8 20.4 19.8H11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <rect x="10.4" y="8.4" width="5.6" height="8" rx="1.6" fill="currentColor"/>
-          <rect x="17.6" y="10.8" width="5.4" height="5.6" rx="1.6" fill="currentColor" fill-opacity="0.5"/>
-          <rect x="11" y="24.4" width="15.2" height="3.2" rx="1.6" fill="currentColor" fill-opacity="0.4"/>
-        </svg>
-      </div>
-      <h2 class="text-2xl font-semibold tracking-tight mb-2">Stock your stack in seconds</h2>
-      <p class="max-w-xl mx-auto mb-6" style="font-size: 0.9375rem; color: var(--fg-muted);">
-        Install from the edge-cached registry, run local services, or publish your monorepo in seconds &mdash; all with one fast CLI.
-      </p>
-      <div class="flex flex-wrap items-center justify-center gap-3">
-        <div class="inline-flex items-center gap-2 max-w-full bg-[var(--bg)] pl-3.5 pr-2 py-2 rounded-lg border border-[var(--border)]">
-          <span class="font-mono text-xs select-none" style="color: var(--accent);">$</span>
-          <code class="overflow-x-auto whitespace-nowrap" style="font-size: 0.8125rem; color: var(--fg);">curl -fsSL https://pantry.dev | sh</code>
-          <button class="copy-btn shrink-0" data-copy="curl -fsSL https://pantry.dev | sh">copy</button>
-        </div>
-        <a href="/pricing" class="rounded-lg px-5 py-2.5 font-medium text-sm transition-colors" style="background: var(--accent); color: var(--bg);">
-          View plans
-        </a>
-      </div>
-    </div>
-  </div>
-</section>
-
 <!-- Get involved -->
-<section class="px-6 pb-20">
-  <div class="max-w-6xl mx-auto">
-    <h2 class="text-xs uppercase tracking-widest font-medium mb-6" style="color: var(--fg-subtle);">Get Involved</h2>
+<section class="pb-20">
+  <div class="page-wrap">
+    <h2 class="section-title mb-6">Get involved</h2>
     <div class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));">
       <a href="https://github.com/pantry-pm/pantry" target="_blank" rel="noopener" class="card-hover flex items-start gap-3.5 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg p-5 hover:bg-[var(--bg-muted)]">
         <div class="feature-icon">

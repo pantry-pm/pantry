@@ -15,26 +15,9 @@
       The page you're looking for doesn't exist or has been moved.
     </p>
 
-    <!-- Search box -->
-    <form action="/search" method="get" class="flex gap-2 max-w-sm mx-auto mb-8">
-      <input
-        type="text"
-        name="q"
-        placeholder="search for a package..."
-        autofocus
-        aria-label="Search packages"
-        class="flex-1 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg px-4 py-2.5 outline-none transition-colors focus:border-[var(--accent)]"
-        style="color: var(--fg); font-size: 0.875rem;"
-      />
-      <button type="submit" class="rounded-lg px-4 py-2.5 font-medium text-sm cursor-pointer transition-colors" style="background: var(--accent); color: var(--bg);">
-        search
-      </button>
-    </form>
-
-    <div class="flex gap-3 justify-center mb-10">
-      <a href="/" class="text-sm px-5 py-2.5 rounded-lg font-medium transition-colors" style="background: var(--accent); color: var(--bg);">Go home</a>
-      <a href="/stats" class="text-sm px-5 py-2.5 rounded-lg border border-[var(--border)] hvr-fg transition-colors" style="color: var(--fg-muted);">View stats</a>
-      <a href="/compare" class="text-sm px-5 py-2.5 rounded-lg border border-[var(--border)] hvr-fg transition-colors" style="color: var(--fg-muted);">Compare</a>
+    <div class="flex flex-wrap gap-5 items-center justify-center mb-10">
+      <a href="/" class="primary-link">Go home</a>
+      <a href="/packages" class="text-link">Browse packages &rarr;</a>
     </div>
 
     <!-- Popular packages -->

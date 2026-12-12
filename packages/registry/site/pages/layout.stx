@@ -197,10 +197,10 @@
       --bg-elevated: oklch(0.955 0 0);
       --fg: oklch(0.15 0 0);
       --fg-muted: oklch(0.4 0 0);
-      --fg-subtle: oklch(0.55 0 0);
+      --fg-subtle: oklch(0.5 0 0);
       --border: oklch(0.88 0 0);
       --border-hover: oklch(0.78 0 0);
-      --accent: oklch(0.55 0.18 230.318);
+      --accent: oklch(0.49 0.15 230.318);
       --accent-hover: oklch(0.45 0.18 230.318);
       --green: oklch(0.5 0.17 155);
       --yellow: oklch(0.6 0.15 85);
@@ -210,7 +210,7 @@
     }
 
     /* Accent colors resolve in CSS so every theme toggle stays consistent. */
-    [data-accent="blue"] { --accent-dark: oklch(0.787 0.128 230.318); --accent-light: oklch(0.55 0.18 230.318); --accent-hover-dark: oklch(0.85 0.128 230.318); --accent-hover-light: oklch(0.45 0.18 230.318); }
+    [data-accent="blue"] { --accent-dark: oklch(0.787 0.128 230.318); --accent-light: oklch(0.49 0.15 230.318); --accent-hover-dark: oklch(0.85 0.128 230.318); --accent-hover-light: oklch(0.45 0.18 230.318); }
     [data-accent="purple"] { --accent-dark: oklch(0.7 0.15 300); --accent-light: oklch(0.55 0.15 300); --accent-hover-dark: oklch(0.76 0.15 300); --accent-hover-light: oklch(0.45 0.15 300); }
     [data-accent="green"] { --accent-dark: oklch(0.723 0.15 155); --accent-light: oklch(0.5 0.17 155); --accent-hover-dark: oklch(0.78 0.15 155); --accent-hover-light: oklch(0.4 0.17 155); }
     [data-accent="amber"] { --accent-dark: oklch(0.795 0.15 85); --accent-light: oklch(0.6 0.15 85); --accent-hover-dark: oklch(0.85 0.15 85); --accent-hover-light: oklch(0.5 0.15 85); }
@@ -219,7 +219,7 @@
     [data-accent="teal"] { --accent-dark: oklch(0.75 0.12 190); --accent-light: oklch(0.5 0.15 190); --accent-hover-dark: oklch(0.8 0.12 190); --accent-hover-light: oklch(0.4 0.15 190); }
     [data-accent="orange"] { --accent-dark: oklch(0.75 0.15 55); --accent-light: oklch(0.55 0.15 55); --accent-hover-dark: oklch(0.8 0.15 55); --accent-hover-light: oklch(0.45 0.15 55); }
     :root[data-accent] { --accent: var(--accent-dark, oklch(0.787 0.128 230.318)); --accent-hover: var(--accent-hover-dark, oklch(0.85 0.128 230.318)); }
-    :root[data-theme="light"][data-accent] { --accent: var(--accent-light, oklch(0.55 0.18 230.318)); --accent-hover: var(--accent-hover-light, oklch(0.45 0.18 230.318)); }
+    :root[data-theme="light"][data-accent] { --accent: var(--accent-light, oklch(0.49 0.15 230.318)); --accent-hover: var(--accent-hover-light, oklch(0.45 0.18 230.318)); }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html { font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif !important; background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased; }
@@ -265,23 +265,53 @@
     #tab-deps:checked ~ .tab-panel-deps { display: block; }
 
     /* Copy button */
-    .copy-btn { cursor: pointer; background: none; border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.25rem 0.5rem; color: var(--fg-subtle); font-size: 0.6875rem; transition: all 0.2s; }
-    .copy-btn:hover { border-color: var(--border-hover); color: var(--fg-muted); }
+    .copy-btn { min-height: 1.875rem; cursor: pointer; background: none; border: 1px solid var(--border); border-radius: 0.375rem; padding: 0.25rem 0.5rem; color: var(--fg-subtle); font-size: 0.6875rem; transition: all 0.2s; }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
     .copy-btn.copied { border-color: var(--green); color: var(--green); }
 
-    /* Mobile header */
-    /* Desktop: horizontal nav. The display lives here (not as a crosswind
-       `flex` utility) so the mobile media query can hide/show it — a utility
-       class would win the cascade and pin the menu permanently open. */
-    .header-nav { display: flex; align-items: center; gap: 1rem; min-width: 0; }
-    .header-nav form { min-width: 0; }
-    .mobile-nav-toggle { display: none; background: none; border: none; color: var(--fg-muted); cursor: pointer; padding: 0.5rem; }
-    @media (max-width: 1099px) {
-      .mobile-nav-toggle { display: block; }
-      .header-nav { display: none; flex-direction: column; align-items: stretch; position: absolute; top: 3.5rem; left: 0; right: 0; background: var(--bg); border-bottom: 1px solid var(--border); padding: 1rem 1.5rem; gap: 0.75rem; max-height: calc(100dvh - 3.5rem); overflow-y: auto; }
-      .header-nav.open { display: flex; }
-      .header-nav form { width: 100%; }
-      .header-nav form input { width: 100%; }
+    /* Keep package search available independently of the menu. */
+    .site-bar { display: flex; align-items: center; gap: 1.5rem; height: 3.5rem; max-width: 72rem; margin: auto; padding: 0 1.5rem; }
+    .site-bar .brand-link { flex-shrink: 0; }
+    #header-search-form { position: relative; flex: 1; min-width: 0; max-width: 22rem; }
+    #header-search-form > svg { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--fg-subtle); pointer-events: none; }
+    #header-search-input { display: block; width: 100%; background: var(--bg-subtle); color: var(--fg); font-size: 0.875rem; line-height: 1.5; padding: 0.4rem 2rem 0.4rem 2.125rem; border: 1px solid var(--border-hover); border-radius: 0.55rem; }
+    #header-search-input::placeholder { color: var(--fg-subtle); }
+    #header-search-input:focus { border-color: var(--accent); outline: 3px solid color-mix(in oklch, var(--accent), transparent 82%); outline-offset: 0; }
+    #header-search-kbd { position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%); font: 0.75rem/1.125rem 'Lilex', monospace; text-align: center; width: 1.125rem; color: var(--fg-muted); background: var(--bg-muted); border: 1px solid var(--border-hover); border-radius: 0.25rem; pointer-events: none; }
+    #header-search-input:focus + kbd, #header-search-input:not(:placeholder-shown) + kbd { display: none; }
+    .header-nav { display: flex; align-items: center; gap: 1.375rem; margin-left: auto; color: var(--fg-muted); font-weight: 500; }
+    .header-nav a { display: inline-flex; align-items: center; gap: 0.625rem; min-height: 2.5rem; }
+    .header-nav a:hover { color: var(--fg); }
+    .header-nav .publish-link { min-height: 2rem; padding: 0 0.875rem; border-radius: 0.5rem; color: var(--fg); background: var(--bg-muted); border: 1px solid var(--border-hover); }
+    .header-nav .publish-link:hover { border-color: var(--accent); }
+    .nav-tools { display: flex; align-items: center; gap: 0.25rem; }
+    .nav-tools > :is(a, button) { min-width: 2.125rem; min-height: 2.125rem; justify-content: center; border: none; border-radius: 0.5rem; }
+    .nav-tools > :hover { background: var(--bg-muted); }
+    .nav-tools span { display: none; }
+    .mobile-nav-toggle { display: none; background: none; border: none; color: var(--fg-muted); cursor: pointer; width: 2.5rem; height: 2.5rem; margin-left: auto; }
+    @media (max-width: 959px) {
+      .site-bar { gap: 0.875rem; padding: 0 1rem; }
+      .mobile-nav-toggle { display: grid; place-items: center; }
+      .mobile-nav-toggle[aria-expanded="true"] { color: var(--accent); background: var(--bg-muted); border-radius: 0.5rem; }
+      .header-nav { display: none; position: absolute; top: 100%; left: 0; right: 0; background: var(--bg); border-bottom: 1px solid var(--border); padding: 0.75rem 1rem 1rem; gap: 0.25rem; max-height: calc(100dvh - 3.5rem); overflow-y: auto; box-shadow: 0 18px 24px #0002; }
+      .header-nav.open { display: grid; grid-template-columns: 1fr 1fr; }
+      .header-nav a, .header-nav .publish-link { min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.5rem; }
+      .header-nav .publish-link { grid-column: 1 / -1; justify-content: center; margin-top: 0.25rem; }
+      .header-nav a:hover { background: var(--bg-muted); }
+      .nav-tools { grid-column: 1 / -1; justify-content: space-between; margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+      .nav-tools span { display: inline; }
+      .nav-tools .theme-toggle { width: 2.75rem; height: 2.75rem; }
+      .header-nav [data-tooltip]::after { display: none; }
+      #header-search-input { font-size: 1rem; }
+    }
+    @media (max-width: 600px) {
+      .site-bar { gap: 0.625rem; padding: 0 0.75rem; }
+      .site-bar .brand-link span, #header-search-kbd { display: none; }
+      .site-bar .brand-link { height: 2.5rem; width: 2rem; justify-content: center; }
+      #header-search-form { max-width: none; }
+      #header-search-input { padding-right: 0.5rem; }
+      #header-search-dropdown { left: -2.625rem; right: -3.125rem; width: auto; }
+      .search-dropdown-item .item-desc { display: none; }
     }
 
     /* Theme toggle button */
@@ -344,11 +374,13 @@
     .pkg-sticky-header.visible { transform: translateY(0); opacity: 1; pointer-events: auto; }
 
     /* Instant search dropdown */
-    .search-dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 0.5rem; max-height: 20rem; overflow-y: auto; z-index: 60; box-shadow: 0 8px 24px oklch(0 0 0 / 0.2); display: none; }
+    .search-dropdown { position: absolute; top: calc(100% + 6px); left: 0; width: min(30rem, 65vw); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 0.5rem; max-height: min(24rem, 55dvh); overflow-y: auto; overscroll-behavior: contain; z-index: 60; box-shadow: 0 8px 24px oklch(0 0 0 / 0.2); display: none; }
     .search-dropdown.open { display: block; }
-    .search-dropdown-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.8125rem; cursor: pointer; transition: background 0.1s; }
+    .search-dropdown-item { min-height: 2.75rem; display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem; font-size: 0.8125rem; cursor: pointer; transition: background 0.1s; }
     .search-dropdown-item:hover, .search-dropdown-item.highlighted { background: var(--bg-muted); }
-    .search-dropdown-item .item-name { font-family: 'Lilex', monospace; font-weight: 500; }
+    .search-dropdown-item .col-version { color: var(--fg-subtle); font-size: 0.75rem; overflow-wrap: anywhere; }
+    #header-result-all { color: var(--accent); border-top: 1px solid var(--border); }
+    .search-dropdown-item .item-name { overflow-wrap: anywhere; font-family: 'Lilex', monospace; font-weight: 500; }
     .search-dropdown-item .item-desc { color: var(--fg-subtle); font-size: 0.75rem; margin-left: auto; max-width: 50%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 
     /* Pagination */
@@ -496,6 +528,38 @@
     #demo-services:checked ~ .terminal-panel-services,
     #demo-publish:checked ~ .terminal-panel-publish { display: block; }
 
+    /* Shared marketing and catalog layouts */
+    .page-wrap { width: min(100% - 3rem, 69rem); margin-inline: auto; }
+    .split-intro { display: grid; align-items: center; gap: clamp(2rem, 5vw, 4rem); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .page-title { font-size: clamp(2rem, 4vw, 3.125rem); line-height: 1.13; font-weight: 700; letter-spacing: -0.05em; text-wrap: balance; overflow-wrap: anywhere; }
+    .page-lead { color: var(--fg-muted); font-size: clamp(1rem, 1.6vw, 1.125rem); line-height: 1.6; margin-top: 1rem; max-width: 40rem; text-wrap: pretty; }
+    .section-title { font-size: clamp(1.25rem, 2.5vw, 1.625rem); line-height: 1.25; font-weight: 600; letter-spacing: -0.035em; }
+    .section-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.5rem; }
+    .text-link { color: var(--accent); font-size: 0.9375rem; font-weight: 500; }
+    .text-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+    .primary-link { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0.625rem 1.125rem; background: var(--accent); color: var(--bg); font-size: 0.9375rem; font-weight: 600; border-radius: 0.5rem; }
+    .primary-link:hover { background: var(--accent-hover); }
+    .command-line { display: inline-flex; align-items: center; max-width: 100%; gap: 0.625rem; padding: 0.5rem 0.5rem 0.5rem 0.875rem; border: 1px solid var(--border-hover); border-radius: 0.625rem; background: var(--bg-subtle); }
+    .command-line::before { content: '$'; font: 0.875rem 'Lilex', monospace; color: var(--accent); }
+    .command-line code { font-size: 0.875rem; line-height: 1.6; text-align: left; overflow-wrap: anywhere; }
+    .command-line button, .reference-list button { min-width: 4rem; min-height: 2.125rem; font-weight: 500; font-size: 0.8125rem; color: var(--fg-muted); background: var(--bg-muted); }
+    .jump-links { display: flex; gap: 0.625rem; flex-wrap: wrap; margin-top: 1.75rem; }
+    .jump-links a { display: flex; gap: 0.75rem; align-items: center; padding: 0.6rem 0.875rem; font-size: 0.875rem; font-weight: 500; border-radius: 0.5rem; border: 1px solid var(--border-hover); background: var(--bg-subtle); }
+    .jump-links a:hover, a.card-hover:hover { border-color: color-mix(in oklch, var(--accent), var(--border) 40%); }
+    .jump-links span { color: var(--accent); font: 0.8125rem 'Lilex', monospace; }
+    .catalog-group { padding-block: 2.75rem; scroll-margin-top: 3.5rem; }
+    .catalog-group + .catalog-group { border-top: 1px solid var(--border); }
+    .catalog-group:target h2 { color: var(--accent); }
+    @media (max-width: 840px) {
+      .split-intro { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .page-wrap { width: calc(100% - 2rem); }
+      .command-line { width: 100%; gap: 0.5rem; padding-left: 0.625rem; }
+      .command-line code { flex: 1; font-size: 0.8125rem; }
+      .catalog-group { padding-block: 2rem; }
+    }
+
     /* Site-wide email subscribe band */
     .newsletter-band {
       border-top: 1px solid var(--border);
@@ -550,9 +614,19 @@
     .footer-col-links {
       display: flex;
       flex-direction: column;
-      gap: 0.5rem;
-      font-size: 0.8125rem;
+      gap: 0.25rem;
+      font-size: 0.875rem;
       color: var(--fg-muted);
+    }
+    .footer-col-links a { width: fit-content; padding-block: 0.2rem; }
+    @media (max-width: 1023px) {
+      .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 1rem; }
+      .footer-grid > :first-child { grid-column: 1 / -1; }
+      .footer-col-links a { padding-block: 0.375rem; }
+    }
+    @media (max-width: 460px) {
+      .newsletter-form button[type="submit"] { width: 100%; }
+      .newsletter-form input[type="email"] { font-size: 1rem; }
     }
   </style>
 </head>
@@ -560,8 +634,8 @@
   <a href="#main-content" class="skip-link">Skip to content</a>
   <!-- Header -->
   <header class="sticky top-0 z-50 backdrop-blur-xl border-b border-[var(--border)]" style="background: color-mix(in oklch, var(--bg), transparent 10%);">
-    <div class="max-w-6xl mx-auto px-6 flex items-center justify-between h-14">
-      <a href="/" class="brand-link text-lg">
+    <div class="site-bar">
+      <a href="/" class="brand-link text-lg" aria-label="Pantry home">
         <svg width="22" height="22" viewBox="0 0 32 32" fill="none" aria-hidden="true">
           <path d="M5.5 26V6.6C5.5 5.16406 6.66406 4 8.1 4H20.4C24.3765 4 27.6 7.22355 27.6 11.2V12.6C27.6 16.5765 24.3765 19.8 20.4 19.8H11" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
           <rect x="10.4" y="8.4" width="5.6" height="8" rx="1.6" fill="currentColor"/>
@@ -570,50 +644,39 @@
         </svg>
         <span>pantry</span>
       </a>
+      <form action="/search" method="get" id="header-search-form" role="search" aria-label="Package registry">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+        <input id="header-search-input" name="q" type="text" placeholder="Search packages" aria-label="Search packages"
+          autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"
+          role="combobox" aria-autocomplete="list" aria-controls="header-search-dropdown" aria-expanded="false" />
+        <kbd id="header-search-kbd" aria-hidden="true">/</kbd>
+        <div class="search-dropdown" id="header-search-dropdown" role="listbox" aria-label="Package suggestions"></div>
+      </form>
       <button class="mobile-nav-toggle" aria-label="Toggle navigation" aria-controls="header-nav" aria-expanded="false" id="mobile-nav-toggle">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h14M3 10h14M3 15h14"/></svg>
       </button>
       <nav class="header-nav text-sm" aria-label="main navigation" id="header-nav">
-        <form action="/search" method="get" class="flex" style="position: relative;" id="header-search-form">
-          <input
-            type="text"
-            name="q"
-            placeholder="search packages..."
-            aria-label="Search packages"
-            autocomplete="off"
-            class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-md px-3 py-1.5 w-52 outline-none transition-colors focus:border-[var(--accent)]"
-            style="color: var(--fg); font-size: 0.8125rem;"
-            id="header-search-input" role="combobox" aria-autocomplete="list" aria-controls="header-search-dropdown" aria-expanded="false"
-          />
-          <kbd class="hidden sm:inline-flex absolute right-2 top-1/2 -translate-y-1/2 bg-[var(--bg-muted)] border border-[var(--border)] rounded px-1 py-0.5 pointer-events-none" style="font-size: 0.5625rem; color: var(--fg-subtle);" id="header-search-kbd">/</kbd>
-          <div class="search-dropdown" id="header-search-dropdown" role="listbox"></div>
-        </form>
-        <a href="/features" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="Explore all features">features</a>
-        <a href="/stats" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="View stats (t)">stats</a>
-        <a href="/compare" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="Compare packages (p)">compare</a>
-        <a href="/pricing" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="Plans and marketplace fees">pricing</a>
-        <a href="/docs" class="hvr-fg transition-colors" style="color: var(--fg-muted);">docs</a>
-        <a href="/about" class="hvr-fg transition-colors" style="color: var(--fg-muted);">about</a>
-        <a href="https://github.com/pantry-pm/pantry" aria-label="Source code" target="_blank" rel="noopener" class="hvr-fg transition-colors" style="color: var(--fg-muted);">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
-        </a>
-
-        <!-- Account / Login -->
-        <a href="/publisher" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="Publisher dashboard">Publish</a>
-        <a href="/account" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="Account" aria-label="Account" id="nav-account-link">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        </a>
-
-        <!-- Settings -->
-        <a href="/settings" class="hvr-fg transition-colors" style="color: var(--fg-muted);" data-tooltip="Settings (,)" aria-label="Settings">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </a>
-
-        <!-- Theme toggle -->
-        <button class="theme-toggle" aria-label="Toggle theme" id="theme-toggle" data-tooltip="Toggle theme (d)">
-          <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-        </button>
+        <a href="/packages">Packages</a>
+        <a href="/docs">Docs</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/blog">Blog</a>
+        <a href="/publisher" class="publish-link">Publish</a>
+        <div class="nav-tools">
+          <a href="https://github.com/pantry-pm/pantry" aria-label="GitHub" target="_blank" rel="noopener">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+            <span>GitHub</span>
+          </a>
+          <a href="/account" data-tooltip="Account" aria-label="Account" id="nav-account-link">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>Account</span>
+          </a>
+          <button class="theme-toggle" aria-label="Toggle theme" id="theme-toggle" data-tooltip="Toggle theme (d)">
+            <svg class="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          </button>
+        </div>
       </nav>
     </div>
   </header>
@@ -629,9 +692,9 @@
       <div class="flex flex-wrap items-center justify-between gap-6">
         <div class="max-w-lg min-w-0">
           <p class="text-xs uppercase tracking-widest font-mono mb-1.5" style="color: var(--accent);">Pantry Dispatch</p>
-          <h2 class="text-lg font-semibold tracking-tight mb-1.5">Stay in the loop on releases &amp; registry updates</h2>
+          <h2 class="text-lg font-semibold tracking-tight mb-1.5">Get Pantry updates</h2>
           <p style="font-size: 0.875rem; color: var(--fg-muted);">
-            New ecosystems, Zig CLI releases, registry benchmarks, and security advisories &mdash; occasional emails, zero spam, unsubscribe anytime.
+            Occasional emails about releases, registry updates, and security advisories. Unsubscribe anytime.
           </p>
         </div>
         <div class="w-full sm:w-auto min-w-0" style="flex: 1 1 20rem; max-width: 28rem;">
@@ -669,8 +732,8 @@
             </svg>
             <span>pantry</span>
           </a>
-          <p class="text-sm leading-relaxed" style="color: var(--fg-muted);">a fast, modern, universal package manager &amp; registry</p>
-          <p class="text-xs mt-3" style="color: var(--fg-subtle);">built by <a href="https://stacksjs.com" class="hvr-accent transition-colors" style="color: var(--accent);">Stacks.js</a></p>
+          <p class="text-sm leading-relaxed" style="color: var(--fg-muted);">A universal package manager and registry.</p>
+          <p class="text-xs mt-3" style="color: var(--fg-subtle);">Built by <a href="https://stacksjs.com" class="hvr-accent transition-colors" style="color: var(--accent);">Stacks.js</a></p>
         </div>
 
         <div>
@@ -707,22 +770,24 @@
           <p class="footer-col-title">Resources</p>
           <div class="footer-col-links">
             <a href="/features" class="hvr-fg transition-colors">All features</a>
-            <a href="/stats" class="hvr-fg transition-colors">stats</a>
-            <a href="/compare" class="hvr-fg transition-colors">compare</a>
-            <a href="/pricing" class="hvr-fg transition-colors">pricing</a>
-            <a href="/docs" class="hvr-fg transition-colors">docs</a>
-            <a href="/about" class="hvr-fg transition-colors">about</a>
+            <a href="/apps" class="hvr-fg transition-colors">App catalog</a>
+            <a href="/stats" class="hvr-fg transition-colors">Registry stats</a>
+            <a href="/compare" class="hvr-fg transition-colors">Compare packages</a>
+            <a href="/pricing" class="hvr-fg transition-colors">Pricing</a>
+            <a href="/docs" class="hvr-fg transition-colors">Docs</a>
+            <a href="/blog" class="hvr-fg transition-colors">Blog</a>
+            <a href="/about" class="hvr-fg transition-colors">About</a>
           </div>
         </div>
       </nav>
 
       <div class="pt-6 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-4">
         <div class="flex flex-wrap gap-5" style="font-size: 0.75rem; color: var(--fg-subtle);">
-          <a href="/settings" class="hvr-fg transition-colors">settings</a>
-          <a href="/privacy" class="hvr-fg transition-colors">privacy</a>
-          <a href="/accessibility" class="hvr-fg transition-colors">accessibility</a>
-          <a href="https://github.com/pantry-pm/pantry" target="_blank" rel="noopener" class="hvr-fg transition-colors">source</a>
-          <a href="https://discord.gg/stacksjs" target="_blank" rel="noopener" class="hvr-fg transition-colors">chat</a>
+          <a href="/settings" class="hvr-fg transition-colors">Settings</a>
+          <a href="/privacy" class="hvr-fg transition-colors">Privacy</a>
+          <a href="/accessibility" class="hvr-fg transition-colors">Accessibility</a>
+          <a href="https://github.com/pantry-pm/pantry" target="_blank" rel="noopener" class="hvr-fg transition-colors">Source</a>
+          <a href="https://discord.gg/stacksjs" target="_blank" rel="noopener" class="hvr-fg transition-colors">Chat</a>
         </div>
         <button data-open-shortcuts aria-haspopup="dialog" aria-controls="shortcuts-dialog" style="font-size: 0.6875rem; color: var(--fg-subtle); background: none; border: none; cursor: pointer;" class="hvr-fg transition-colors">
           press <kbd class="shortcut-key" style="font-size: 0.625rem; padding: 0 0.25rem;">?</kbd> for shortcuts
@@ -841,7 +906,7 @@
     function updateCurrentNavigation() {
       document.querySelectorAll('header nav a[href], footer nav a[href]').forEach(function(link) {
         var target = new URL(link.href, window.location.href)
-        var exact = target.origin === window.location.origin && target.pathname === window.location.pathname
+        var exact = target.origin === window.location.origin && target.pathname === (window.location.pathname.replace(/\/$/, '') || '/')
         var section = target.origin === window.location.origin && ['/docs', '/publisher', '/features'].includes(target.pathname) && window.location.pathname.startsWith(target.pathname + '/')
         if (exact || section) link.setAttribute('aria-current', exact ? 'page' : 'location')
         else link.removeAttribute('aria-current')
@@ -924,10 +989,13 @@
         var open = menu.classList.toggle('open')
         menuToggle.setAttribute('aria-expanded', String(open))
       })
+      document.addEventListener('focusin', function(event) {
+        if (menu.classList.contains('open') && !menu.contains(event.target) && event.target !== menuToggle) closeMenu()
+      })
       menu.addEventListener('click', function(e) {
         if (e.target.closest('a')) closeMenu()
       })
-      window.matchMedia('(min-width: 1100px)').addEventListener('change', closeMenu)
+      window.matchMedia('(min-width: 960px)').addEventListener('change', closeMenu)
       document.addEventListener('click', function(event) {
         if (menu.classList.contains('open') && !menu.contains(event.target) && !menuToggle.contains(event.target)) closeMenu()
       })
@@ -965,7 +1033,13 @@
         _pendingChord = ''
         if (e.key === 'd') { window.location.href = '/docs'; return }
       }
-      if (e.key === '/') { e.preventDefault(); var si = document.getElementById('search-input') || document.getElementById('header-search-input') || document.querySelector('input[name="q"]'); if (si) { if (menuToggle && menu.contains(si) && getComputedStyle(menuToggle).display !== 'none') { menu.classList.add('open'); menuToggle.setAttribute('aria-expanded', 'true') } si.focus() }; return }
+      if (e.key === '/') {
+        e.preventDefault()
+        closeMenu()
+        const search = document.getElementById('search-input') || document.getElementById('header-search-input')
+        search?.focus()
+        return
+      }
       if (e.key === '?') { e.preventDefault(); if (dialog) dialog.showModal(); return }
       if (e.key === 'h') { window.location.href = '/'; return }
       if (e.key === 'p') { window.location.href = '/compare'; return }
@@ -1064,7 +1138,6 @@
     ;(function() {
       var input = document.getElementById('header-search-input')
       var dropdown = document.getElementById('header-search-dropdown')
-      var kbd = document.getElementById('header-search-kbd')
       if (!input || !dropdown) return
 
       var debounceTimer = null
@@ -1084,13 +1157,7 @@
         if (controller) controller.abort()
         closeResults()
       }
-      input.addEventListener('focus', function() {
-        if (kbd) kbd.style.display = 'none'
-      })
-      input.addEventListener('blur', function() {
-        if (kbd) kbd.style.display = ''
-        cancelSearch()
-      })
+      input.addEventListener('blur', cancelSearch)
       // Retain input focus until a result's click has followed its link.
       dropdown.addEventListener('mousedown', function(e) { e.preventDefault() })
       input.addEventListener('input', function() {
@@ -1105,7 +1172,6 @@
             .then(function(data) {
               if (requestGeneration !== generation || document.activeElement !== input) return
               var results = data.results || []
-              if (results.length === 0) { closeResults(); return }
               dropdown.replaceChildren()
               results.forEach(function(result, index) {
                 var link = document.createElement('a')
@@ -1133,12 +1199,12 @@
                 dropdown.appendChild(link)
               })
               var all = document.createElement('a')
-              all.href = '/search?q=' + encodeURIComponent(q)
+              all.href = '/search?' + new URLSearchParams(new FormData(input.form))
               all.className = 'search-dropdown-item'
               all.id = 'header-result-all'
               all.setAttribute('role', 'option')
               all.setAttribute('aria-selected', 'false')
-              all.textContent = 'View all results'
+              all.textContent = results.length ? 'View all results →' : 'No suggestions. Search the full registry →'
               dropdown.appendChild(all)
               dropdown.classList.add('open')
               input.setAttribute('aria-expanded', 'true')
@@ -1158,7 +1224,10 @@
 
       function updateHighlight(items) {
         items.forEach(function(el, i) { el.classList.toggle('highlighted', i === highlightIdx); el.setAttribute('aria-selected', String(i === highlightIdx)) })
-        if (items[highlightIdx]) input.setAttribute('aria-activedescendant', items[highlightIdx].id)
+        if (items[highlightIdx]) {
+          input.setAttribute('aria-activedescendant', items[highlightIdx].id)
+          items[highlightIdx].scrollIntoView({ block: 'nearest' })
+        }
       }
     })()
 </script>

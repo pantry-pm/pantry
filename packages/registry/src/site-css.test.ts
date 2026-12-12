@@ -20,7 +20,7 @@ describe('site styling contract', () => {
     for (const utility of ['flex', 'items-center', 'mx-auto'])
       expect(html).toMatch(new RegExp(`\\.${utility}\\s*\\{`))
     expect(html).toContain('.header-nav { display: flex;')
-    expect(html).toContain('@media (max-width: 1099px)')
+    expect(html).toContain('@media (max-width: 959px)')
     expect(html).toContain('.shortcuts-dialog::backdrop')
     expect(html).toContain('--bg: oklch(')
     expect(html).toContain('<dialog id="shortcuts-dialog"')

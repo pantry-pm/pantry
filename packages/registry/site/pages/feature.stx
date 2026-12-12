@@ -1,155 +1,125 @@
-<!-- Individual Feature Page -->
-<section class="hero-surface px-6 pt-12 pb-16 border-b border-[var(--border)]">
-  <div class="max-w-5xl mx-auto animate-fade-in">
-    <!-- Breadcrumb -->
-    <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-xs font-mono mb-8" style="color: var(--fg-subtle);">
-      <a href="/features" class="hvr-fg transition-colors">features</a>
+<style>
+  .feature-hero { padding-block: 2rem 3.5rem; }
+  .feature-hero nav { color: var(--fg-muted); font-size: 0.875rem; margin-bottom: 2.5rem; }
+  .feature-hero h1 { font-size: clamp(1.875rem, 3.35vw, 2.75rem); }
+  .feature-hero .command-line { margin: 1.5rem 0; }
+  .feature-hero .terminal-card { border-color: var(--border-hover); }
+  .terminal-lines { padding: 1.25rem; font: 0.8125rem/1.7 'Lilex', monospace; overflow-wrap: anywhere; color: var(--fg-muted); }
+  .terminal-lines > div + div { margin-top: 0.5rem; }
+  .terminal-lines .cmd { color: var(--fg); }
+  .terminal-lines .cmd::before { content: '$ '; color: var(--accent); }
+  .terminal-lines .ok::before { content: '✓ '; color: var(--green); }
+  .terminal-lines .accent { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--accent); }
+  .reference-list { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 0.75rem; }
+  .reference-list li { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: 1rem 1.25rem; overflow-wrap: anywhere; }
+  .reference-list li + li { border-top: 1px solid var(--border); }
+  .reference-list code { font-size: 0.875rem; color: var(--accent); }
+  .feature-body p { font-size: 0.9375rem; line-height: 1.6; color: var(--fg-muted); margin-top: 0.375rem; overflow-wrap: anywhere; }
+  .feature-body h3 { font-weight: 600; line-height: 1.45; }
+  .feature-benefits { padding: 1.5rem; background: var(--bg-subtle); border-radius: 0.75rem; }
+  .feature-benefits h3::before { content: '✓ '; color: var(--green); }
+  @media (max-width: 600px) {
+    .feature-hero { padding-block: 1.25rem 2rem; }
+    .feature-hero nav { margin-bottom: 1.75rem; }
+    .reference-list li { align-items: flex-start; gap: 0.625rem; padding: 0.875rem; }
+    .reference-list code { font-size: 0.8125rem; }
+  }
+</style>
+<section class="hero-surface border-b border-[var(--border)]">
+  <div class="page-wrap feature-hero animate-fade-in">
+    <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2">
+      <a href="/features" class="hvr-accent">Features</a>
       <span aria-hidden="true">/</span>
-      <a href="/features#cat-{{ feature.category }}" class="hvr-fg transition-colors">{{ feature.categoryLabel }}</a>
-      <span aria-hidden="true">/</span>
-      <span style="color: var(--accent);">{{ feature.shortName }}</span>
+      <a href="/features#cat-{{ feature.category }}" class="hvr-accent">{{ feature.categoryLabel }}</a>
     </nav>
-
-    <div class="grid gap-10 items-center" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));">
+    <div class="split-intro">
       <div>
-        <div class="flex items-center gap-3 mb-5">
-          <div class="feature-icon">
-            {!! feature.iconSvg !!}
-          </div>
-          <span class="brand-pill">{{ feature.eyebrow }}</span>
+        <div class="flex items-center gap-3 mb-4">
+          <span class="feature-icon">{!! feature.iconSvg !!}</span>
+          <span class="font-mono text-sm" style="color: var(--accent);">{{ feature.shortName }}</span>
         </div>
-
-        <h1 class="font-bold tracking-tight leading-tight mb-4" style="font-size: clamp(1.875rem, 4.5vw, 2.75rem);">
-          {{ feature.headline }}
-        </h1>
-
-        <p class="leading-relaxed mb-7" style="font-size: 1rem; color: var(--fg-muted);">
-          {{ feature.tagline }}
-        </p>
-
-        <!-- Hero Command -->
-        <div class="inline-flex items-center gap-2 max-w-full bg-[var(--bg-subtle)] pl-3.5 pr-2 py-2 rounded-lg border border-[var(--border)] mb-6">
-          <span class="font-mono text-xs select-none" style="color: var(--accent);">$</span>
-          <code class="overflow-x-auto whitespace-nowrap" style="font-size: 0.8125rem; color: var(--fg);">{{ feature.heroCommand }}</code>
-          <button class="copy-btn shrink-0" data-copy="{{ feature.heroCommand }}">copy</button>
+        <h1 class="page-title">{{ feature.headline }}</h1>
+        <p class="page-lead">{{ feature.tagline }}</p>
+        <div class="command-line">
+          <code>{{ feature.heroCommand }}</code>
+          <button class="copy-btn" data-copy="{{ feature.heroCommand }}" aria-label="Copy {{ feature.shortName }} command">Copy</button>
         </div>
-
-        <div class="flex flex-wrap items-center gap-3">
-          <a href="{{ feature.ctaHref }}" class="rounded-lg px-5 py-2.5 font-medium text-sm transition-colors" style="background: var(--accent); color: var(--bg);">
-            {{ feature.ctaLabel }}
-          </a>
-          <a href="{{ feature.docsHref }}" class="rounded-lg px-4 py-2.5 text-sm border border-[var(--border)] bg-[var(--bg-subtle)] hvr-fg hover:border-[var(--border-hover)] transition-colors" style="color: var(--fg-muted);">
-            Read docs &rarr;
-          </a>
+        <div class="flex flex-wrap items-center gap-5">
+          <a href="{{ feature.ctaHref }}" class="primary-link">{{ feature.ctaLabel }}</a>
+          @if (feature.docsHref !== feature.ctaHref)
+          <a href="{{ feature.docsHref }}" class="text-link">Read docs &rarr;</a>
+          @else
+          <a href="#commands" class="text-link">Commands &darr;</a>
+          @endif
         </div>
       </div>
-
-      <!-- Terminal Showcase -->
-      <div class="terminal-card animate-fade-in-delay">
-        <div class="terminal-tabs" aria-hidden="true">
-          <div class="flex items-center gap-1.5 mr-3">
-            <span style="width: 9px; height: 9px; border-radius: 999px; background: var(--border-hover);"></span>
-            <span style="width: 9px; height: 9px; border-radius: 999px; background: var(--border-hover);"></span>
-            <span style="width: 9px; height: 9px; border-radius: 999px; background: var(--border-hover);"></span>
-          </div>
-          <span class="font-mono text-xs" style="color: var(--fg-subtle);">{{ feature.terminalTitle }}</span>
-        </div>
-        <div class="p-5 font-mono leading-relaxed overflow-x-auto" style="font-size: 0.8125rem;">
+      <figure class="terminal-card">
+        <figcaption class="terminal-tabs font-mono text-xs" style="color: var(--fg-muted);">
+          <svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6" fill="none" aria-hidden="true" class="mr-2"><path d="m3 5 5 5-5 5m7 0h7"/></svg>
+          {{ feature.terminalTitle }}
+        </figcaption>
+        <div class="terminal-lines">
           @foreach (feature.terminalLines as line)
-            @if (line.kind === 'cmd')
-            <div class="mb-1"><span style="color: var(--accent);">$</span> <span style="color: var(--fg);">{{ line.text }}</span></div>
-            @elseif (line.kind === 'ok')
-            <div class="mb-1" style="color: var(--fg-muted);"><span style="color: var(--green);">&#10003;</span> {{ line.text }}</div>
-            @elseif (line.kind === 'accent')
-            <div class="mt-2 pt-2 border-t border-[var(--border)]" style="color: var(--accent);">{{ line.text }}</div>
-            @else
-            <div class="mb-1" style="color: var(--fg-subtle);">{{ line.text }}</div>
-            @endif
+          <div class="{{ line.kind }}">{{ line.text }}</div>
           @endforeach
         </div>
-      </div>
+      </figure>
     </div>
   </div>
 </section>
 
-<!-- Capabilities grid -->
-<section class="px-6 py-16">
-  <div class="max-w-5xl mx-auto">
-    <div class="mb-8">
-      <h2 class="text-xs uppercase tracking-widest font-medium font-mono mb-2" style="color: var(--accent);">What's Included</h2>
-      <p class="text-lg font-semibold font-mono">Built for speed, reliability, and everyday ergonomics</p>
+<div class="page-wrap feature-body">
+  <section class="catalog-group" id="commands">
+    <div class="section-row">
+      <h2 class="section-title">Command reference</h2>
+      <a href="{{ feature.docsHref }}" class="text-link">Documentation &rarr;</a>
     </div>
-
-    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));">
-      @foreach (feature.highlights as item)
-      <div class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6">
-        <h3 class="font-semibold mb-2" style="font-size: 0.9375rem;">{{ item.title }}</h3>
-        <p class="leading-relaxed" style="font-size: 0.875rem; color: var(--fg-muted);">{{ item.description }}</p>
-      </div>
-      @endforeach
-    </div>
-  </div>
-</section>
-
-<!-- Why teams switch -->
-<section class="px-6 pb-16">
-  <div class="max-w-5xl mx-auto">
-    <div class="bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-6 sm:p-8">
-      <h2 class="text-xs uppercase tracking-widest font-medium font-mono mb-6" style="color: var(--accent);">Why Teams Choose Pantry For {{ feature.shortName }}</h2>
-      <div class="grid gap-6" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));">
-        @foreach (feature.benefits as benefit)
-        <div>
-          <p class="font-semibold mb-1.5 flex items-center gap-2" style="font-size: 0.9375rem;">
-            <span style="color: var(--green);">&#10003;</span>
-            <span>{{ benefit.label }}</span>
-          </p>
-          <p class="leading-relaxed" style="font-size: 0.8125rem; color: var(--fg-muted);">{{ benefit.detail }}</p>
-        </div>
-        @endforeach
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- CLI Quick Reference -->
-<section class="px-6 pb-16">
-  <div class="max-w-5xl mx-auto">
-    <div class="flex flex-wrap items-baseline justify-between gap-2 mb-6">
-      <h2 class="text-xs uppercase tracking-widest font-medium font-mono" style="color: var(--accent);">From The Terminal</h2>
-      <a href="{{ feature.docsHref }}" class="font-mono text-xs hvr-accent" style="color: var(--fg-subtle);">Full documentation &rarr;</a>
-    </div>
-    <div class="flex flex-col gap-2.5">
+    <ul class="reference-list">
       @foreach (feature.commands as cmd)
-      <div class="flex flex-wrap items-center justify-between gap-3 bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg px-4 py-3">
-        <div class="min-w-0 flex-1">
-          <code class="block text-sm overflow-x-auto whitespace-nowrap mb-0.5" style="color: var(--accent);">{{ cmd.command }}</code>
-          <p style="font-size: 0.8125rem; color: var(--fg-muted);">{{ cmd.description }}</p>
+      <li>
+        <div>
+          <code>{{ cmd.command }}</code>
+          <p>{{ cmd.description }}</p>
         </div>
-        <button class="copy-btn shrink-0" data-copy="{{ cmd.command }}">copy</button>
+        <button class="copy-btn" data-copy="{{ cmd.command }}" aria-label="Copy {{ cmd.command }}">Copy</button>
+      </li>
+      @endforeach
+    </ul>
+  </section>
+
+  <section class="catalog-group">
+    <h2 class="section-title mb-6">How it works</h2>
+    <div class="grid gap-7 mb-8" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));">
+      @foreach (feature.highlights as item)
+      <div>
+        <h3>{{ item.title }}</h3>
+        <p>{{ item.description }}</p>
       </div>
       @endforeach
     </div>
-  </div>
-</section>
-
-<!-- Related Features -->
-<section class="px-6 pb-16">
-  <div class="max-w-5xl mx-auto">
-    <div class="flex items-center justify-between gap-2 mb-6">
-      <h2 class="text-xs uppercase tracking-widest font-medium font-mono" style="color: var(--fg-subtle);">Explore Related Features</h2>
-      <a href="/features" class="font-mono text-xs hvr-accent" style="color: var(--accent);">All features &rarr;</a>
+    <div class="feature-benefits grid gap-6" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
+      @foreach (feature.benefits as benefit)
+      <div>
+        <h3>{{ benefit.label }}</h3>
+        <p>{{ benefit.detail }}</p>
+      </div>
+      @endforeach
     </div>
-    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));">
+  </section>
+
+  <section class="catalog-group">
+    <div class="section-row">
+      <h2 class="section-title">Related features</h2>
+      <a href="/features" class="text-link">All features &rarr;</a>
+    </div>
+    <div class="grid gap-4" style="grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));">
       @foreach (relatedFeatures as rel)
-      <a href="/features/{{ rel.slug }}" class="card-hover flex flex-col bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-5 hover:bg-[var(--bg-muted)]">
-        <div class="feature-icon mb-3">
-          {!! rel.iconSvg !!}
-        </div>
-        <h3 class="font-semibold mb-1.5" style="font-size: 0.9375rem;">{{ rel.name }}</h3>
-        <p class="mb-3 leading-relaxed" style="font-size: 0.8125rem; color: var(--fg-muted);">{{ rel.summary }}</p>
-        <span class="mt-auto font-mono text-xs" style="color: var(--accent);">Learn more &rarr;</span>
+      <a href="/features/{{ rel.slug }}" class="card-hover bg-[var(--bg-subtle)] border border-[var(--border)] rounded-xl p-5">
+        <span class="feature-icon mb-4">{!! rel.iconSvg !!}</span>
+        <h3>{{ rel.shortName }} <span aria-hidden="true" style="color: var(--accent);">&rarr;</span></h3>
+        <p>{{ rel.summary }}</p>
       </a>
       @endforeach
     </div>
-  </div>
-</section>
+  </section>
+</div>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-for (const width of [320, 375, 640, 768, 1024, 1099, 1100, 1280, 2048]) {
+for (const width of [320, 375, 640, 768, 959, 960, 1024, 1099, 1100, 1280, 2048]) {
   test(`pricing layout fits ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/pricing')
@@ -9,7 +9,7 @@ for (const width of [320, 375, 640, 768, 1024, 1099, 1100, 1280, 2048]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     const nav = page.getByRole('navigation', { name: 'main navigation' })
     const toggle = page.getByRole('button', { name: 'Toggle navigation' })
-    if (width < 1100) {
+    if (width < 960) {
       await expect(nav).toBeHidden()
       await expect(toggle).toBeVisible()
       await toggle.click()
@@ -169,12 +169,12 @@ test('clearing a pending query prevents the network request', async ({ page }) =
   expect(requests).toEqual([])
 })
 
-test('mobile search shortcut opens the menu and focuses search', async ({ page }) => {
+test('mobile search shortcut focuses search directly', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 })
   await page.goto('/pricing')
   await page.keyboard.press('/')
   await expect(page.getByRole('combobox', { name: 'Search packages' })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('navigation', { name: 'main navigation' })).toBeHidden()
 })

@@ -2478,7 +2478,7 @@ export function createHandler(
           }))
           return htmlResponse(await renderSitePage('features.stx', {
             title: 'Features',
-            metaDescription: 'Explore all 12 Pantry capabilities across the native Zig package manager, highly optimized universal registry, local services, and supply-chain security.',
+            metaDescription: 'Explore the Pantry CLI, package registry, local services, and tools for securing and publishing packages.',
             canonicalUrl: 'https://pantry.dev/features',
             sections,
             featureCount: PANTRY_FEATURES.length,
@@ -2504,6 +2504,31 @@ export function createHandler(
 
       // Static pages
       if (path === '/packages') return htmlResponse(await renderPackagesPage())
+      if (path === '/blog' || path === '/blog/') {
+        return cachedPublicResponse('blog', async () =>
+          htmlResponse(await renderSitePage('blog.stx', {
+            title: 'Blog',
+            metaDescription: 'Release notes, benchmarks, and stories from the team building the Pantry CLI and registry.',
+            canonicalUrl: 'https://pantry.dev/blog',
+          })))
+      }
+      // Keep /desktop-apps as the JSON API used by the desktop client.
+      if (path === '/apps' || path === '/apps/') {
+        return cachedPublicResponse('apps', async () => {
+          const groups = [...new Set(DESKTOP_APPS.map(app => app.category))].sort().map(category => ({
+            id: category.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+            category,
+            apps: DESKTOP_APPS.filter(app => app.category === category).sort((a, b) => a.label.localeCompare(b.label)),
+          }))
+          return htmlResponse(await renderSitePage('apps.stx', {
+            title: 'Desktop apps',
+            metaDescription: 'Browse desktop apps by category and copy install commands for the Pantry CLI.',
+            canonicalUrl: 'https://pantry.dev/apps',
+            groups,
+            appCount: DESKTOP_APPS.length,
+          }))
+        })
+      }
       if (path === '/about') {
         return cachedPublicResponse('about', async () =>
           htmlResponse(await renderSitePage('about.stx', { title: 'About', canonicalUrl: 'https://pantry.dev/about' })))
@@ -7821,7 +7846,16 @@ async function handleSiteHome(binaryStorage?: BinaryStorage, analyticsStorage?: 
     .filter(Boolean)
   const desktopAppCount = DESKTOP_APPS.length
 
-  const html = await renderSitePage('index.stx', { packages, totalPackages, zigPackageCount, phpPackageCount, topPackages, stats, desktopApps, desktopAppCount, canonicalUrl: 'https://pantry.dev/' })
+  const featuredTools = PANTRY_FEATURES.filter(feature =>
+    ['package-management', 'environments', 'services', 'desktop-apps', 'registry', 'publishing'].includes(feature.slug),
+  )
+  const teamTools = PANTRY_FEATURES.filter(feature =>
+    ['paid-packages', 'build-insurance', 'alerts-and-sboms'].includes(feature.slug),
+  )
+  const html = await renderSitePage('index.stx', {
+    featuredTools, teamTools, packages, totalPackages, zigPackageCount, phpPackageCount,
+    topPackages, stats, desktopApps, desktopAppCount, canonicalUrl: 'https://pantry.dev/',
+  })
   return htmlResponse(html)
 }
 
@@ -7961,14 +7995,14 @@ async function handleSiteSearch(
       )
       results = [...enriched, ...results.slice(enrichLimit)]
     }
+  }
 
-    // Sort results
-    if (sort === 'downloads') {
-      results.sort((a: any, b: any) => (b.downloadCount || 0) - (a.downloadCount || 0))
-    }
-    else if (sort === 'name') {
-      results.sort((a: any, b: any) => (a.name || '').localeCompare(b.name || ''))
-    }
+  // The sort control is also available on single-ecosystem results.
+  if (sort === 'downloads') {
+    results.sort((a, b) => (b.downloadCount || 0) - (a.downloadCount || 0))
+  }
+  else if (sort === 'name') {
+    results.sort((a, b) => (a.name || '').localeCompare(b.name || ''))
   }
 
   // Pagination
@@ -7995,12 +8029,12 @@ async function handleSiteSearch(
   const html = await renderSitePage('search.stx', {
     query,
     encodedQuery: encodeURIComponent(query),
-    results: pagedResults,
+    results: pagedResults.map(result => ({ ...result, platforms: result.platforms ?? [] })),
     sort,
     view,
     type,
     count: totalResults,
-    hasResults: totalResults > 0 || type === 'zig' || type === 'php',
+    hasResults: totalResults > 0,
     hasQuery: query.length > 0 || type === 'zig' || type === 'php',
     suggestions,
     page: safePage,

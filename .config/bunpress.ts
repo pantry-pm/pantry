@@ -8,7 +8,7 @@ const config = {
     { text: 'Quick Start', link: '/quickstart' },
     { text: 'Configuration', link: '/config' },
     { text: 'Pricing', link: '/pricing' },
-    { text: 'Features', link: '/features/package-management' },
+    { text: 'Blog', link: 'https://pantry.dev/blog' },
     {
       text: 'Ecosystem',
       items: [

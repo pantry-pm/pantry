@@ -2,8 +2,9 @@
 <section class="py-12 px-6 pb-20">
   <div class="max-w-3xl mx-auto">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-8">
-      <h1 class="text-3xl font-semibold tracking-tight">search</h1>
+    <div class="flex flex-wrap gap-3 items-center justify-between mb-8">
+      <h1 class="text-3xl font-semibold tracking-tight">Search</h1>
+      <a href="/compare" class="text-link">Compare packages &rarr;</a>
     </div>
 
     <!-- Search form with sort and view controls -->
@@ -15,16 +16,15 @@
             type="text"
             name="q"
             value="{{ query }}"
-            placeholder="search packages..."
-            autofocus
+            placeholder="Search packages"
             aria-label="Search packages"
             class="w-full bg-[var(--bg-subtle)] border border-[var(--border)] rounded-lg px-4 py-3 outline-none transition-colors focus:border-[var(--accent)]"
-            style="color: var(--fg); font-size: 0.9375rem;"
+            style="color: var(--fg); font-size: 1rem;"
             id="search-input"
           />
         </div>
         <button type="submit" class="rounded-lg px-5 py-3 font-medium text-sm cursor-pointer transition-colors" style="background: var(--accent); color: var(--bg);">
-          search
+          Search
         </button>
       </div>
 
@@ -98,8 +98,14 @@
 
     @if (hasQuery && !hasResults)
     <div class="text-center py-12">
-      <p class="mb-2" style="color: var(--fg-muted); font-size: 0.9375rem;">No packages found for &ldquo;{{ query }}&rdquo;</p>
-      <p class="mb-6" style="color: var(--fg-subtle); font-size: 0.8125rem;">Try a different search term or browse popular packages on the <a href="/" class="hvr-accent" style="color: var(--accent);">homepage</a>.</p>
+      <p class="mb-2" role="status" style="color: var(--fg-muted); overflow-wrap: anywhere;">
+        @if (query)
+        No packages found for &ldquo;{{ query }}&rdquo;
+        @else
+        No packages available for this filter
+        @endif
+      </p>
+      <p class="mb-6 text-sm" style="color: var(--fg-muted);">Try a different name or <a href="/search?q={{ encodedQuery }}" class="text-link">search all package types</a>.</p>
       <div>
         <p class="text-xs uppercase tracking-widest font-medium mb-3" style="color: var(--fg-subtle);">Try these instead</p>
         <div class="flex flex-wrap justify-center gap-2">
@@ -156,7 +162,7 @@
             {{ result.downloads }}
           </span>
           @endif
-          @if (result.platforms)
+          @if (result.platforms.length)
           <div class="flex gap-1">
             @foreach (result.platforms as plat)
             <span class="rounded px-1.5 py-0.5 bg-[var(--bg-muted)]" style="font-size: 0.625rem; color: var(--fg-subtle);">{{ plat }}</span>
@@ -202,7 +208,7 @@
               {{ result.version }}
             </td>
             <td class="col-platform hidden sm:table-cell">
-              @if (result.platforms)
+              @if (result.platforms.length)
               <div class="flex flex-wrap gap-1 justify-end">
                 @foreach (result.platforms as plat)
                 <span class="rounded px-1 py-0.5 bg-[var(--bg-muted)]" style="font-size: 0.5625rem; color: var(--fg-subtle);">{{ plat }}</span>
@@ -253,7 +259,7 @@
         @if (result.description)
         <p style="font-size: 0.8125rem; color: var(--fg-muted);">{{ result.description }}</p>
         @endif
-        @if (result.platforms)
+        @if (result.platforms.length)
         <div class="flex flex-wrap gap-1 mt-2">
           @foreach (result.platforms as plat)
           <span class="rounded px-1.5 py-0.5 bg-[var(--bg-muted)]" style="font-size: 0.625rem; color: var(--fg-subtle);">{{ plat }}</span>

@@ -27,3 +27,10 @@ test('comparison inputs remain human-readable after a submitted list', async ({ 
   await page.goto('/compare?packages=curl.se%2Ccurl.se')
   await expect(page.getByRole('textbox', { name: 'Package names to compare' })).toHaveValue('curl.se,curl.se')
 })
+
+test('empty filtered searches provide a way back to the full registry', async ({ page }) => {
+  await page.goto('/search?type=zig')
+  await expect(page.locator('main [role=status]')).toContainText('No packages available for this filter')
+  await page.getByRole('link', { name: 'search all package types' }).click()
+  await expect(page.getByText('Popular searches')).toBeVisible()
+})

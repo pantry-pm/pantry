@@ -1,9 +1,13 @@
 <section class="py-12 px-6 pb-20">
   <div class="max-w-6xl mx-auto">
     <!-- Header -->
-    <div class="flex items-center justify-between mb-2">
-      <h1 class="text-3xl font-semibold tracking-tight">packages &amp; builds</h1>
-      <a href="/" class="hvr-fg transition-colors" style="font-size: 0.8125rem; color: var(--fg-subtle);">&larr; back</a>
+    <div class="flex flex-wrap gap-3 items-center justify-between mb-2">
+      <h1 class="text-3xl font-semibold tracking-tight">Packages &amp; builds</h1>
+      <div class="flex flex-wrap gap-4">
+        <a class="text-link" href="/apps">Desktop apps</a>
+        <a class="text-link" href="/compare">Compare</a>
+        <a class="text-link" href="/stats">Stats</a>
+      </div>
     </div>
     <p class="leading-relaxed mb-8" style="font-size: 0.9375rem; color: var(--fg-muted);">
       Every package and its per-platform build coverage. Rows pulse while a build is in flight — click a row to watch its build log stream live.
