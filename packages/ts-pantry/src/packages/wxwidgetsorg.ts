@@ -3,7 +3,7 @@
  *
  * @domain `wxwidgets.org`
  * @programs `wx-config`, `wxrc`
- * @version `3.3.4` (47 versions available)
+ * @version `3.4.0` (48 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install wxwidgets.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "wxwidgets"
  * console.log(pkg.description) // "Cross-Platform C++ GUI Library"
  * console.log(pkg.programs)    // ["wx-config", "wxrc"]
- * console.log(pkg.versions[0]) // "3.3.4" (latest)
+ * console.log(pkg.versions[0]) // "3.4.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/wxwidgets-org.md
@@ -86,6 +86,7 @@ export const wxwidgetsorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.4.0',
     '3.3.4',
     '3.3.3',
     '3.3.2',
