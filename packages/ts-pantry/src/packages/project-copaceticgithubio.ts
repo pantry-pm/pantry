@@ -3,7 +3,7 @@
  *
  * @domain `project-copacetic.github.io`
  * @programs `copa`
- * @version `0.15.0` (20 versions available)
+ * @version `0.15.1` (21 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install project-copacetic.github.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "copa"
  * console.log(pkg.description) // "Tool to directly patch container images given t..."
  * console.log(pkg.programs)    // ["copa"]
- * console.log(pkg.versions[0]) // "0.15.0" (latest)
+ * console.log(pkg.versions[0]) // "0.15.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/project-copacetic-github-io.md
@@ -67,6 +67,7 @@ export const projectcopaceticgithubioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.15.1',
     '0.15.0',
     '0.14.2',
     '0.14.1',
