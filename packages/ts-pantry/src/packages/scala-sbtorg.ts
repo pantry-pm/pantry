@@ -3,7 +3,7 @@
  *
  * @domain `scala-sbt.org`
  * @programs `sbt`
- * @version `2.1.2` (57 versions available)
+ * @version `2.1.3` (58 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install scala-sbt.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "sbt"
  * console.log(pkg.description) // "sbt, the interactive build tool"
  * console.log(pkg.programs)    // ["sbt"]
- * console.log(pkg.versions[0]) // "2.1.2" (latest)
+ * console.log(pkg.versions[0]) // "2.1.3" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/scala-sbt-org.md
@@ -67,6 +67,7 @@ export const scalasbtorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.1.3',
     '2.1.2',
     '2.1.1',
     '2.1.0',

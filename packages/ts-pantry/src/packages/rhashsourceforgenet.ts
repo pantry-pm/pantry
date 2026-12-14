@@ -3,7 +3,7 @@
  *
  * @domain `rhash.sourceforge.net`
  * @programs `whirlpool-hash`, `tiger-hash`, `tth-hash`, `rhash`, `sfv-hash`, ... (+7 more)
- * @version `1.4.6` (4 versions available)
+ * @version `1.4.7` (13 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install rhash.sourceforge.net`
@@ -17,7 +17,7 @@
  * console.log(pkg.name)        // "rhash.sourceforge"
  * console.log(pkg.description) // "Utility for computing and verifying hash sums o..."
  * console.log(pkg.programs)    // ["whirlpool-hash", "tiger-hash", ...]
- * console.log(pkg.versions[0]) // "1.4.6" (latest)
+ * console.log(pkg.versions[0]) // "1.4.7" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/rhash-sourceforge-net.md
@@ -71,6 +71,7 @@ export const rhashsourceforgenetPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.4.7',
     '1.4.6',
     '1.4.5',
     '1.4.4',

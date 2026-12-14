@@ -3,7 +3,7 @@
  *
  * @domain `moonrepo.dev/moon`
  * @programs `moon`
- * @version `2.6.9` (126 versions available)
+ * @version `2.6.10` (127 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install moonrepo.dev/moon`
@@ -17,7 +17,7 @@
  * console.log(pkg.name)        // "moon"
  * console.log(pkg.description) // "A build system and monorepo management tool for..."
  * console.log(pkg.programs)    // ["moon"]
- * console.log(pkg.versions[0]) // "2.6.9" (latest)
+ * console.log(pkg.versions[0]) // "2.6.10" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/moonrepo-dev/moon.md
@@ -60,6 +60,7 @@ export const moonrepodevmoonPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.6.10',
     '2.6.9',
     '2.6.8',
     '2.6.6',

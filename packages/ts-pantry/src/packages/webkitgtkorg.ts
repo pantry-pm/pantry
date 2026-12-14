@@ -2,7 +2,7 @@
  * **webkitgtk** - WebKit rendering engine for GTK, providing the webkit2gtk-4.1 API
  *
  * @domain `webkitgtk.org`
- * @version `2.55.1` (20 versions available)
+ * @version `2.55.1` (21 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install webkitgtk.org`
@@ -90,6 +90,7 @@ export const webkitgtkorgPackage = {
   */
   versions: [
     '2.55.1',
+    '2.54.5',
     '2.54.4',
     '2.54.3',
     '2.54.2',
