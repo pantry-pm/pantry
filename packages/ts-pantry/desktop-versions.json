@@ -218,8 +218,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "26.1209.32027",
-      "published": "26.1209.32027",
+      "latest": "26.1212.21740",
+      "published": "26.1212.21740",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -236,8 +236,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.34.14",
-      "published": "3.34.14",
+      "latest": "3.34.23",
+      "published": "3.34.23",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -824,8 +824,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.32.9",
-      "published": "1.32.9",
+      "latest": "1.32.10",
+      "published": "1.32.10",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1000,8 +1000,8 @@
           "host": "macos"
         }
       ],
-      "latest": "7.46.1",
-      "published": "7.46.1",
+      "latest": "7.48.0",
+      "published": "7.48.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1278,8 +1278,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.1.3",
-      "published": "3.1.3",
+      "latest": "3.1.4",
+      "published": "3.1.4",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1424,13 +1424,13 @@
           "host": "macos"
         }
       ],
-      "latest": "26.49.22",
-      "published": "26.49.22",
+      "latest": "27.1.14",
+      "published": "27.1.14",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://web.whatsapp.com/desktop/mac_native/release/?extension=zip&configuration=Release",
-      "sourceFingerprint": "[\"https://scontent.xx.fbcdn.net/v/t39.16592-6/10000000_1469153581470284_897928760354097503_n.zip/WhatsApp-2.26.49.22.zip\",null,\"Thu, 10 Dec 2026 07:50:27 GMT\",\"396103010\"]"
+      "sourceFingerprint": "[\"https://scontent.xx.fbcdn.net/v/t39.16592-6/10000000_1223916559979542_204120210272169413_n.zip/WhatsApp-2.27.1.14.zip\",null,\"Fri, 11 Dec 2026 08:45:58 GMT\",\"399870553\"]"
     },
     {
       "domain": "zed.dev",
