@@ -1,0 +1,30 @@
+{
+  "id": "49595040256-1",
+  "domains": [
+    "claude.ai",
+    "cnquery.io",
+    "dart.dev",
+    "depot.dev",
+    "flipt.io",
+    "freetds.org",
+    "github.com/chainguard-dev/apko",
+    "github.com/ggerganov/llama.cpp",
+    "hasura.io",
+    "jenkins-x.io",
+    "ko.build",
+    "kpt.dev",
+    "libcxx.llvm.org",
+    "libgit2.org",
+    "llvm.org",
+    "mise.jdx.dev",
+    "openmp.llvm.org",
+    "pcre.org/v2",
+    "proj.org",
+    "projen.io",
+    "railway.app",
+    "stripe.com",
+    "tailscale.com",
+    "tox.wiki",
+    "virtualenv.pypa.io"
+  ]
+}

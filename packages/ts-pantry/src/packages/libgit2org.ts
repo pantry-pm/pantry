@@ -3,7 +3,7 @@
  *
  * @domain `libgit2.org`
  * @programs `git2`
- * @version `1.9.2` (14 versions available)
+ * @version `1.9.8` (57 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install libgit2.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "git2"
  * console.log(pkg.description) // "A cross-platform, linkable library implementati..."
  * console.log(pkg.programs)    // ["git2"]
- * console.log(pkg.versions[0]) // "1.9.2" (latest)
+ * console.log(pkg.versions[0]) // "1.9.8" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/libgit2-org.md
@@ -74,6 +74,7 @@ export const libgit2orgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.9.8',
     '1.9.7',
     '1.9.6',
     '1.9.5',
@@ -82,6 +83,7 @@ export const libgit2orgPackage = {
     '1.9.2',
     '1.9.1',
     '1.9.0',
+    '1.8.8',
     '1.8.7',
     '1.8.6',
     '1.8.5',

@@ -3,7 +3,7 @@
  *
  * @domain `railway.app`
  * @programs `railway`
- * @version `5.81.1` (293 versions available)
+ * @version `5.89.0` (305 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install railway.app`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "railway"
  * console.log(pkg.description) // "Develop and deploy code with zero configuration"
  * console.log(pkg.programs)    // ["railway"]
- * console.log(pkg.versions[0]) // "5.81.1" (latest)
+ * console.log(pkg.versions[0]) // "5.89.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/railway-app.md
@@ -68,6 +68,18 @@ export const railwayappPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '5.89.0',
+    '5.88.0',
+    '5.87.0',
+    '5.86.1',
+    '5.86.0',
+    '5.85.2',
+    '5.85.1',
+    '5.85.0',
+    '5.84.1',
+    '5.84.0',
+    '5.83.0',
+    '5.82.0',
     '5.81.1',
     '5.81.0',
     '5.80.5',

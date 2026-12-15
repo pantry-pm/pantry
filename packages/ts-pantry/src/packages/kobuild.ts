@@ -3,7 +3,7 @@
  *
  * @domain `ko.build`
  * @programs `ko`
- * @version `0.18.1` (5 versions available)
+ * @version `0.19.2` (38 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install ko.build`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "ko"
  * console.log(pkg.description) // "Build and deploy Go applications on Kubernetes"
  * console.log(pkg.programs)    // ["ko"]
- * console.log(pkg.versions[0]) // "0.18.1" (latest)
+ * console.log(pkg.versions[0]) // "0.19.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/ko-build.md
@@ -67,6 +67,7 @@ export const kobuildPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.19.2',
     '0.19.1',
     '0.19.0',
     '0.18.1',
