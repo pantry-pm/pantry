@@ -9,8 +9,8 @@ import { loadNativeEnvironment } from './environment'
 import { readNativeAppConfig } from './config'
 import { prepareNativeAppStoreRelease, prepareNativeRelease } from './pipeline'
 import type { NativePipelineResult } from './pipeline'
-import { deliverReleaseToAppStore } from './release-app-store'
-import type { AppStoreReleaseReceipt } from './release-app-store'
+import { deliverReleaseToAppStore, deliverTvOsTestFlight } from './release-app-store'
+import type { AppStoreReleaseReceipt, TvOsTestFlightReleaseReceipt } from './release-app-store'
 
 export type NativeAppStoreMetadata = Omit<AppStoreMetadata, 'reviewContact'> & {
   reviewContact?: AppStoreMetadata['reviewContact']
@@ -116,4 +116,75 @@ export async function submitNativeApple(root: string, options: { buildNumber: st
     await waitForAppStoreBuilds(client, app.id, versions, options.buildNumber)
     return await submitAppStore(metadata, { bundleId, version: pkg.version, keyId: env.APP_STORE_CONNECT_API_KEY_ID, issuerId: env.APP_STORE_CONNECT_ISSUER_ID, keyPath, cwd: root, submit: options.submitForReview ?? false })
   })
+}
+
+export interface NativeTvOsOptions {
+  ipaPath?: string
+  bundleId?: string
+  version?: string
+  buildNumber: string
+  validateOnly?: boolean
+  dryRun?: boolean
+  betaGroupName?: string
+  testers?: string[]
+  whatsNew?: string
+  submitForReview?: boolean
+}
+
+export interface NativeTvOsPublication {
+  testflight?: TvOsTestFlightReleaseReceipt
+  submission?: AppStoreSubmissionResult
+}
+
+/** Validate, upload, and distribute a signed tvOS `.ipa` to TestFlight (and optionally App Store Review). */
+export async function publishNativeTvOs(root: string, options: NativeTvOsOptions): Promise<NativeTvOsPublication> {
+  if (!/^[1-9]\d*$/.test(options.buildNumber))
+    throw new Error('tvOS build number must be a positive integer')
+  const config = readNativeAppConfig(root, false)
+  const env = { ...process.env, ...loadNativeEnvironment(root, config?.environment ?? 'production') }
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version?: string }
+  const version = options.version ?? pkg.version ?? '1.0.0'
+  const ipaPath = options.ipaPath ?? (config?.tvos?.ipa ? join(root, config.tvos.ipa) : '')
+  if (!ipaPath || !existsSync(ipaPath))
+    throw new Error(`tvOS IPA does not exist: ${ipaPath || '(set native.tvos.ipa or pass ipaPath)'}`)
+  const bundleId = options.bundleId ?? config?.tvos?.bundleId
+  if (!bundleId)
+    throw new Error('tvOS publishing requires bundleId (in native.tvos.bundleId or options.bundleId)')
+
+  const testflight = await deliverTvOsTestFlight({
+    package: ipaPath,
+    bundleId,
+    version,
+    buildNumber: options.buildNumber,
+    sourceRevision: env.GITHUB_SHA,
+    apiKeyId: env.APP_STORE_CONNECT_API_KEY_ID ?? '',
+    issuerId: env.APP_STORE_CONNECT_ISSUER_ID ?? env.APP_STORE_CONNECT_API_ISSUER_ID ?? '',
+    privateKey: env.APP_STORE_CONNECT_PRIVATE_KEY ?? '',
+    validateOnly: options.validateOnly ?? false,
+    retryExisting: true,
+    dryRun: options.dryRun ?? false,
+    betaGroupName: options.betaGroupName ?? config?.tvos?.testflightGroups?.[0] ?? 'Internal Testers',
+    testers: options.testers,
+    whatsNew: options.whatsNew,
+  })
+
+  if (options.dryRun || options.validateOnly || !options.submitForReview)
+    return { testflight }
+
+  const metadata = await readAppStoreMetadata(root, env)
+  const submission = await withStoreClient(env, async (client) => {
+    const app = await client.findApp(bundleId)
+    if (!app) throw new Error(`Create the tvOS App Store Connect record for ${bundleId} before submitting`)
+    const versions = await ensureAppStoreVersions(client, app.id, [{ platform: 'TV_OS', version }])
+    if (versions.some(v => v.status !== 'ready')) throw new Error('The tvOS App Store version is not editable')
+    const builds = await waitForAppStoreBuilds(client, app.id, versions, options.buildNumber)
+    return await prepareAppStoreSubmission(
+      client,
+      metadata,
+      app.id,
+      versions.map(v => ({ platform: 'tvos', id: v.id, buildId: builds.find(b => b.versionId === v.id)?.buildId })),
+      { cwd: root, submit: true },
+    )
+  })
+  return { testflight, submission }
 }

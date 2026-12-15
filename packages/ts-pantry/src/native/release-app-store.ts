@@ -7,7 +7,7 @@ import { runNativeCommand } from './command'
 
 function sha256File(file: string): string { return createHash('sha256').update(fs.readFileSync(file)).digest('hex') }
 
-export type AppStorePlatform = 'macos' | 'ios'
+export type AppStorePlatform = 'macos' | 'ios' | 'tvos'
 
 export interface AppStoreReleaseOptions {
   package: string
@@ -57,11 +57,16 @@ interface AppStoreDependencies {
 export function resolveAppStorePlatform(packagePath: string, requested: AppStorePlatform | 'auto' = 'auto'): AppStorePlatform {
   const ext = path.extname(packagePath).toLowerCase()
   if (ext !== '.pkg' && ext !== '.ipa')
-    throw new Error('App Store delivery requires a signed .pkg (macOS) or .ipa (iOS) artifact')
-  const detected: AppStorePlatform = ext === '.ipa' ? 'ios' : 'macos'
-  if (requested !== 'auto' && requested !== detected)
+    throw new Error('App Store delivery requires a signed .pkg (macOS) or .ipa (iOS/tvOS) artifact')
+  if (ext === '.pkg') {
+    if (requested !== 'auto' && requested !== 'macos')
+      throw new Error(`App Store platform "${requested}" does not match artifact extension "${ext}"`)
+    return 'macos'
+  }
+  // .ipa archives carry either iOS or tvOS builds.
+  if (requested === 'macos')
     throw new Error(`App Store platform "${requested}" does not match artifact extension "${ext}"`)
-  return detected
+  return requested === 'tvos' ? 'tvos' : 'ios'
 }
 
 export function parseAppStoreDeliveryId(output: string): string | undefined {
@@ -143,6 +148,8 @@ export async function deliverReleaseToAppStore(
   const env = { ...process.env, API_PRIVATE_KEYS_DIR: privateKeysDirectory }
   const authArgs = ['--apiKey', options.apiKeyId, '--apiIssuer', options.issuerId]
 
+  const altoolType = storePlatform === 'tvos' ? 'appletvos' : storePlatform
+
   try {
     const validation = await command('xcrun', [
       'altool',
@@ -150,7 +157,7 @@ export async function deliverReleaseToAppStore(
       '-f',
       options.package,
       '-t',
-      storePlatform,
+      altoolType,
       ...authArgs,
     ], env)
     assertSucceeded('App Store validation', validation)
@@ -163,7 +170,7 @@ export async function deliverReleaseToAppStore(
         '-f',
         options.package,
         '-t',
-        storePlatform,
+        altoolType,
         ...authArgs,
       ], env)
       const output = `${upload.stdout}\n${upload.stderr}`
@@ -266,6 +273,107 @@ export async function deliverIosTestFlight(
     const { group } = await client.ensureInternalBetaGroup(app.id, options.betaGroupName || 'Internal Testers')
     // Internal groups with hasAccessToAllBuilds=true automatically distribute every valid build;
     // explicitly POSTing relationships/builds returns HTTP 409 Conflict from App Store Connect.
+    if (!group.attributes.hasAccessToAllBuilds) {
+      await client.addBuildToBetaGroup(group.id, processedBuildId)
+    }
+
+    let whatsNewUpdated = false
+    if (options.whatsNew?.trim()) {
+      await client.setBetaBuildWhatToTest(processedBuildId, options.locale || 'en-US', options.whatsNew.trim())
+      whatsNewUpdated = true
+    }
+
+    const testersAdded: string[] = []
+    for (const email of options.testers ?? []) {
+      const trimmed = email.trim()
+      if (!trimmed) continue
+      await client.ensureUserVisibleApp(trimmed, app.id).catch(() => false)
+      await client.ensureBetaTester(trimmed, group.id)
+      testersAdded.push(trimmed)
+    }
+
+    return {
+      delivery,
+      appId: app.id,
+      buildId: processedBuildId,
+      betaGroupId: group.id,
+      betaGroupName: group.attributes.name,
+      testersAdded,
+      whatsNewUpdated,
+    }
+  }
+  finally {
+    fs.rmSync(keyDir, { recursive: true, force: true })
+  }
+}
+
+export type TvOsTestFlightReleaseOptions = IosTestFlightReleaseOptions
+export type TvOsTestFlightReleaseReceipt = IosTestFlightReleaseReceipt
+
+/**
+ * Deliver a signed tvOS `.ipa` to App Store Connect (`altool -t appletvos`),
+ * wait for TV_OS build processing, attach it to an internal TestFlight group,
+ * invite testers, and set "What to Test" notes.
+ */
+export async function deliverTvOsTestFlight(
+  options: TvOsTestFlightReleaseOptions,
+  dependencies: AppStoreDependencies & { sleep?: (ms: number) => Promise<void>, fetch?: typeof globalThis.fetch } = {},
+): Promise<TvOsTestFlightReleaseReceipt> {
+  const delivery = await deliverReleaseToAppStore({ ...options, platform: 'tvos' }, dependencies)
+  if (options.dryRun || options.validateOnly || !delivery.uploaded)
+    return { delivery }
+
+  const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-tvos-tf-key-'))
+  const keyPath = path.join(keyDir, `AuthKey_${options.apiKeyId}.p8`)
+  fs.writeFileSync(keyPath, options.privateKey.endsWith('\n') ? options.privateKey : `${options.privateKey}\n`, { mode: 0o600 })
+  try {
+    const client = new AppStoreConnectClient({
+      keyId: options.apiKeyId,
+      issuerId: options.issuerId,
+      keyPath,
+      ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
+    })
+    const app = await client.findApp(options.bundleId)
+    if (!app)
+      throw new Error(`App Store Connect app record not found for ${options.bundleId}`)
+
+    const timeoutMs = options.waitTimeoutMs ?? 20 * 60 * 1000
+    const pollMs = options.pollIntervalMs ?? 15_000
+    const sleep = dependencies.sleep ?? (ms => new Promise<void>(resolve => setTimeout(resolve, ms)))
+    const deadline = Date.now() + timeoutMs
+    let processedBuildId: string | undefined
+
+    while (Date.now() <= deadline) {
+      const builds = await client.listBuilds(app.id, options.buildNumber)
+      const tvBuild = builds.find(b => b.platform === 'TV_OS' && b.buildNumber === options.buildNumber)
+      if (tvBuild) {
+        if (tvBuild.processingState === 'VALID') {
+          processedBuildId = tvBuild.id
+          break
+        }
+        if (tvBuild.processingState === 'INVALID' || tvBuild.processingState === 'FAILED') {
+          throw new Error(`App Store Connect rejected tvOS build ${options.buildNumber} (${tvBuild.processingState})`)
+        }
+      }
+      else if (delivery.deliveryId) {
+        const upload = await client.getBuildUpload(delivery.deliveryId).catch(() => undefined)
+        const uploadState = upload?.attributes?.state
+        if (uploadState?.state === 'FAILED') {
+          const details = (uploadState.errors ?? [])
+            .map(err => [err.code ? `[${err.code}]` : '', err.description ?? ''].filter(Boolean).join(' '))
+            .filter(Boolean)
+            .join('; ')
+          throw new Error(`App Store Connect rejected uploaded tvOS build ${options.buildNumber}${details ? `: ${details}` : ''}`)
+        }
+      }
+      if (Date.now() + pollMs > deadline) break
+      await sleep(pollMs)
+    }
+
+    if (!processedBuildId)
+      throw new Error(`Timed out waiting for tvOS build ${options.buildNumber} to finish processing in App Store Connect`)
+
+    const { group } = await client.ensureInternalBetaGroup(app.id, options.betaGroupName || 'Internal Testers')
     if (!group.attributes.hasAccessToAllBuilds) {
       await client.addBuildToBetaGroup(group.id, processedBuildId)
     }

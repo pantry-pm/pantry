@@ -25,6 +25,12 @@ export interface NativeAppConfig {
     appStore?: boolean
     appStoreResources?: Record<string, string>
   }
+  tvos?: {
+    bundleId?: string
+    ipa?: string
+    appStore?: boolean
+    testflightGroups?: string[]
+  }
   android?: { bundle: string, packageName: string, track: string, status: 'draft' | 'completed' | 'inProgress', userFraction?: number }
   registry?: { domain: string, url?: string }
   release?: { draft?: boolean }
@@ -74,6 +80,9 @@ export function readNativeAppConfig(root: string, required = false): NativeAppCo
         throw new Error('Native registry URL must use HTTPS, or HTTP on loopback for testing')
     }
     if (!config.macos?.notarize) throw new Error('Native registry apps require notarized macOS distribution')
+  }
+  if (config.tvos?.ipa) {
+    insideProject(root, config.tvos.ipa)
   }
   if (config.android) {
     insideProject(root, config.android.bundle)

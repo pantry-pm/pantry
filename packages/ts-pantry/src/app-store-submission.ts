@@ -4,11 +4,11 @@ import { basename, resolve } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { AppStoreConnectClient } from './app-store-connect'
 
-export type AppStorePlatform = 'macos' | 'ios'
+export type AppStorePlatform = 'macos' | 'ios' | 'tvos'
 /** Compatibility names; placement groups are resolved from Apple's live catalog. */
-export type AppStoreScreenshotDisplayType = 'APP_DESKTOP' | 'APP_IPHONE_67' | 'APP_IPAD_PRO_3GEN_129'
+export type AppStoreScreenshotDisplayType = 'APP_DESKTOP' | 'APP_IPHONE_67' | 'APP_IPAD_PRO_3GEN_129' | 'APP_APPLE_TV'
 export interface AppStoreScreenshotGroup {
-  platform: 'MAC_APP_STORE' | 'IPHONE_APP_STORE' | 'IPAD_APP_STORE'
+  platform: 'MAC_APP_STORE' | 'IPHONE_APP_STORE' | 'IPAD_APP_STORE' | 'APPLE_TV_APP_STORE'
   files: string[]
 }
 export type AppStoreReleaseType = 'MANUAL' | 'AFTER_APPROVAL' | 'SCHEDULED'
@@ -129,7 +129,7 @@ interface UploadOperation {
 }
 
 interface ReviewSubmissionAttributes extends Record<string, unknown> {
-  platform: 'IOS' | 'MAC_OS'
+  platform: 'IOS' | 'MAC_OS' | 'TV_OS'
   state: string
 }
 
@@ -207,7 +207,8 @@ function ageRatingAttributes(config: AppStoreAgeRating = {}): Record<string, boo
   return attributes
 }
 
-function applePlatform(platform: AppStorePlatform): 'IOS' | 'MAC_OS' {
+function applePlatform(platform: AppStorePlatform): 'IOS' | 'MAC_OS' | 'TV_OS' {
+  if (platform === 'tvos') return 'TV_OS'
   return platform === 'ios' ? 'IOS' : 'MAC_OS'
 }
 
@@ -493,7 +494,12 @@ async function readyImage(client: AppStoreConnectClient, id: string, timeoutMs: 
 
 function screenshotGroups(value: AppStoreMetadata['screenshots']): AppStoreScreenshotGroup[] {
   if (Array.isArray(value)) return value
-  const platforms = { APP_DESKTOP: 'MAC_APP_STORE', APP_IPHONE_67: 'IPHONE_APP_STORE', APP_IPAD_PRO_3GEN_129: 'IPAD_APP_STORE' } as const
+  const platforms = {
+    APP_DESKTOP: 'MAC_APP_STORE',
+    APP_IPHONE_67: 'IPHONE_APP_STORE',
+    APP_IPAD_PRO_3GEN_129: 'IPAD_APP_STORE',
+    APP_APPLE_TV: 'APPLE_TV_APP_STORE',
+  } as const
   return Object.entries(value).flatMap(([name, files]) => files ? [{ platform: platforms[name as AppStoreScreenshotDisplayType], files }] : [])
 }
 
@@ -745,7 +751,11 @@ export async function prepareAppStoreSubmission(
     await updateVersion(client, version, store)
     const localizationId = await ensureVersionLocalization(client, version.id, store)
     await ensureReviewDetail(client, version.id, store)
-    const screenshots = screenshotGroups(store.screenshots).filter(set => version.platform === 'macos' ? set.platform === 'MAC_APP_STORE' : set.platform !== 'MAC_APP_STORE')
+    const screenshots = screenshotGroups(store.screenshots).filter((set) => {
+      if (version.platform === 'macos') return set.platform === 'MAC_APP_STORE'
+      if (version.platform === 'tvos') return set.platform === 'APPLE_TV_APP_STORE'
+      return set.platform === 'IPHONE_APP_STORE' || set.platform === 'IPAD_APP_STORE'
+    })
     await syncScreenshotPlacements(client, appId, localizationId, screenshots, cwd, timeoutMs, pollIntervalMs)
     results.push({ platform: version.platform, versionId: version.id, localizationId })
   }

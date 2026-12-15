@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 const APP_STORE_CONNECT_BASE_URL = 'https://api.appstoreconnect.apple.com/v1'
 
 export type BundleIdPlatform = 'IOS' | 'MAC_OS' | 'UNIVERSAL'
-export type AppStoreVersionPlatform = 'IOS' | 'MAC_OS'
+export type AppStoreVersionPlatform = 'IOS' | 'MAC_OS' | 'TV_OS'
 /**
  * Certificates a Mac App Store build can be signed or packaged with.
  * `DISTRIBUTION` is Apple's unified "Apple Distribution" certificate, which
@@ -15,7 +15,7 @@ export type AppStoreVersionPlatform = 'IOS' | 'MAC_OS'
  */
 export type MacDistributionCertificateType = 'MAC_APP_DISTRIBUTION' | 'MAC_INSTALLER_DISTRIBUTION' | 'DISTRIBUTION'
 export type AppleDistributionCertificateType = MacDistributionCertificateType | 'IOS_DISTRIBUTION'
-export type AppleStoreProfileType = 'MAC_APP_STORE' | 'IOS_APP_STORE'
+export type AppleStoreProfileType = 'MAC_APP_STORE' | 'IOS_APP_STORE' | 'TVOS_APP_STORE'
 
 export interface AppStoreConnectAuth {
   keyId?: string
@@ -415,6 +415,10 @@ export class AppStoreConnectClient {
 
   async createIosAppStoreProfile(name: string, bundleIdId: string, certificateId: string): Promise<AppStoreConnectResource<ProfileAttributes>> {
     return this.createProfile(name, bundleIdId, certificateId, 'IOS_APP_STORE')
+  }
+
+  async createTvOsAppStoreProfile(name: string, bundleIdId: string, certificateId: string): Promise<AppStoreConnectResource<ProfileAttributes>> {
+    return this.createProfile(name, bundleIdId, certificateId, 'TVOS_APP_STORE')
   }
 
   async listBetaGroups(appId: string): Promise<Array<AppStoreConnectResource<BetaGroupAttributes>>> {
@@ -1287,6 +1291,184 @@ export async function provisionIosApp(options: IosAppProvisionOptions): Promise<
       exists: Boolean(app),
       id: app?.id,
       ...(!app ? { manualAction: 'Create the app record in App Store Connect; Apple does not expose an app-creation API.' } : {}),
+    },
+    actions,
+  }
+}
+
+export type TvOsAppProvisionOptions = IosAppProvisionOptions
+export type TvOsAppProvisionResult = IosAppProvisionResult
+
+/**
+ * Provision a Universal/tvOS Bundle ID, capabilities, Apple Distribution
+ * certificate, and TVOS_APP_STORE provisioning profile through App Store Connect.
+ */
+export async function provisionTvOsApp(options: TvOsAppProvisionOptions): Promise<TvOsAppProvisionResult> {
+  const client = new AppStoreConnectClient(options)
+  const checkOnly = options.checkOnly !== false
+  const actions: string[] = []
+  const platform = options.platform ?? 'UNIVERSAL'
+  const ensuredBundleId = await client.ensureBundleId(options.identifier, options.name, {
+    checkOnly,
+    platform,
+  })
+  const bundleId = ensuredBundleId.bundleId
+  if (!bundleId)
+    actions.push(`Register ${platform} Bundle ID ${options.identifier}`)
+
+  const capabilityResults: TvOsAppProvisionResult['capabilities'] = []
+  const requestedCapabilities = [...new Set(options.capabilities ?? [])].filter(Boolean).sort()
+  const existingCapabilities = bundleId ? await client.listBundleIdCapabilities(bundleId.id) : []
+  for (const capabilityType of requestedCapabilities) {
+    const existing = existingCapabilities.find(capability => capability.attributes.capabilityType === capabilityType)
+    if (existing) {
+      capabilityResults.push({ type: capabilityType, enabled: true, created: false })
+      continue
+    }
+    actions.push(`Enable ${capabilityType} for ${options.identifier}`)
+    if (!checkOnly && bundleId) {
+      await client.enableBundleIdCapability(bundleId.id, capabilityType)
+      capabilityResults.push({ type: capabilityType, enabled: true, created: true })
+    }
+    else {
+      capabilityResults.push({ type: capabilityType, enabled: false, created: false })
+    }
+  }
+
+  const local = new Set((options.signingFingerprints ?? []).map(fingerprint => fingerprint.toUpperCase()))
+  const kinds: AppleDistributionCertificateType[] = ['DISTRIBUTION', 'IOS_DISTRIBUTION']
+  let certificateResult: TvOsAppProvisionResult['certificate'] | undefined
+
+  if (!options.distributionCertificateCsr && local.size > 0) {
+    for (const kind of kinds) {
+      const candidates = (await client.listCertificates(kind))
+        .filter(certificate => local.has(certificateFingerprint(certificate.attributes.certificateContent) ?? ''))
+      const usable = activeCertificate(candidates)
+      if (usable) {
+        certificateResult = {
+          type: kind,
+          id: usable.id,
+          exists: true,
+          created: false,
+          expirationDate: usable.attributes.expirationDate,
+          certificateContent: usable.attributes.certificateContent,
+          localKey: true,
+        }
+        break
+      }
+    }
+  }
+
+  if (!certificateResult) {
+    const csrKey = options.distributionCertificateCsr ? certificateRequestPublicKey(options.distributionCertificateCsr) : undefined
+    if (options.distributionCertificateCsr && !csrKey)
+      throw new Error('[pantry] tvOS distribution CSR could not be read; is it a PEM certificate request?')
+
+    for (const kind of kinds) {
+      const listed = await client.listCertificates(kind)
+      const existing = activeCertificate(csrKey
+        ? listed.filter(certificate => certificatePublicKey(certificate.attributes.certificateContent) === csrKey)
+        : listed)
+      if (existing) {
+        certificateResult = {
+          type: kind,
+          id: existing.id,
+          exists: true,
+          created: false,
+          expirationDate: existing.attributes.expirationDate,
+          certificateContent: existing.attributes.certificateContent,
+          ...(local.size > 0 && !csrKey ? { localKey: local.has(certificateFingerprint(existing.attributes.certificateContent) ?? '') } : {}),
+        }
+        break
+      }
+    }
+  }
+
+  if (!certificateResult) {
+    actions.push('Create DISTRIBUTION certificate for tvOS App Store signing')
+    if (!checkOnly) {
+      if (!options.distributionCertificateCsr)
+        throw new Error('[pantry] An active Apple Distribution certificate is missing; provide distributionCertificateCsr to create one')
+      const created = await client.createCertificate('DISTRIBUTION', options.distributionCertificateCsr)
+      certificateResult = {
+        type: 'DISTRIBUTION',
+        id: created.id,
+        exists: true,
+        created: true,
+        expirationDate: created.attributes.expirationDate,
+        certificateContent: created.attributes.certificateContent,
+      }
+    }
+    else {
+      certificateResult = { type: 'DISTRIBUTION', exists: false, created: false }
+    }
+  }
+
+  const profileName = options.profileName || `${options.name} tvOS App Store`
+  const profiles = bundleId ? await client.listProfiles(bundleId.id, 'TVOS_APP_STORE') : []
+  const activeProfile = profiles.find(profile => (
+    profile.attributes.profileState === 'ACTIVE'
+    && (!profile.attributes.expirationDate || Date.parse(profile.attributes.expirationDate) > Date.now())
+    && (!certificateResult?.id || relationshipIds(profile, 'certificates').includes(certificateResult.id))
+  ))
+  let profile: TvOsAppProvisionResult['profile']
+  if (activeProfile) {
+    profile = {
+      id: activeProfile.id,
+      name: activeProfile.attributes.name,
+      uuid: activeProfile.attributes.uuid,
+      exists: true,
+      created: false,
+      expirationDate: activeProfile.attributes.expirationDate,
+      profileContent: activeProfile.attributes.profileContent,
+    }
+  }
+  else {
+    actions.push(`Create TVOS_APP_STORE profile ${profileName}`)
+    if (!checkOnly) {
+      if (!bundleId)
+        throw new Error('[pantry] Bundle ID was not created')
+      if (!certificateResult?.id)
+        throw new Error('[pantry] A DISTRIBUTION or IOS_DISTRIBUTION certificate is required to create the tvOS profile')
+      const created = await client.createTvOsAppStoreProfile(
+        profiles.some(item => item.attributes.name === profileName) ? `${profileName} ${certificateResult.id.slice(0, 8)}` : profileName,
+        bundleId.id,
+        certificateResult.id,
+      )
+      profile = {
+        id: created.id,
+        name: created.attributes.name,
+        uuid: created.attributes.uuid,
+        exists: true,
+        created: true,
+        expirationDate: created.attributes.expirationDate,
+        profileContent: created.attributes.profileContent,
+      }
+    }
+    else {
+      profile = { name: profileName, exists: false, created: false }
+    }
+  }
+
+  const app = await client.findApp(options.identifier)
+  if (!app)
+    actions.push(`Create the ${options.identifier} app record in App Store Connect (via Pantry store-browser or App Store Connect UI)`)
+
+  return {
+    mode: checkOnly ? 'plan' : 'apply',
+    bundleId: {
+      identifier: options.identifier,
+      id: bundleId?.id,
+      exists: Boolean(bundleId),
+      created: ensuredBundleId.created,
+    },
+    capabilities: capabilityResults,
+    certificate: certificateResult,
+    profile,
+    appRecord: {
+      exists: Boolean(app),
+      id: app?.id,
+      ...(!app ? { manualAction: 'Create the tvOS app record in App Store Connect using createAppStoreConnectApp({ platforms: ["tvos"] }) or the App Store Connect web UI.' } : {}),
     },
     actions,
   }
