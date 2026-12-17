@@ -327,6 +327,49 @@ export async function startNativeService(service: ServiceSpec, binDir: string, t
       if (!info.stdout.includes(`redis_version:${version}\r\n`)) throw new Error('Redis readiness version mismatch')
       return { state, version, environment: { REDIS_HOST: '127.0.0.1', REDIS_PORT: String(port), REDIS_USERNAME: 'default', REDIS_PASSWORD: password, REDISCLI_AUTH: password, REDIS_URL: `redis://default:${password}@127.0.0.1:${port}/0`, REDIS_SERVICE_VERSION: version } }
     }
+    if (service.name === 'zig-search') {
+      const apiKey = secret()
+      const data = join(directory, 'data')
+      mkdirSync(data)
+      const bin = join(binDir, 'zig-search')
+      await spawnNativeService(state, bin, ['serve', data, '--host', '127.0.0.1', '--port', String(port)], { ...env, ZIG_SEARCH_ADMIN_KEY: apiKey }, options.onState)
+      const url = `http://127.0.0.1:${port}`
+      const deadline = Date.now() + 30_000
+      let ready = false
+      let version = service.expectedVersion || '0.1.1'
+      while (Date.now() < deadline) {
+        if (!state.pid || !serviceAlive(state.pid)) throw new Error('zig-search exited before becoming healthy')
+        try {
+          const health = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) })
+          if (health.ok) {
+            const healthBody = await health.json() as { ok?: boolean, version?: string }
+            if (healthBody.ok) {
+              const collections = await fetch(`${url}/v1/collections`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(2000) })
+              if (collections.ok) {
+                if (healthBody.version) version = String(healthBody.version)
+                ready = true
+                break
+              }
+            }
+          }
+        }
+        catch { /* Wait for local zig-search listener. */ }
+        await pause(100)
+      }
+      if (!ready) throw new Error('zig-search did not answer an authenticated readiness request')
+      return {
+        state,
+        version,
+        environment: {
+          ZIG_SEARCH_HOST: '127.0.0.1',
+          ZIG_SEARCH_PORT: String(port),
+          ZIG_SEARCH_PROTOCOL: 'http',
+          ZIG_SEARCH_API_KEY: apiKey,
+          ZIG_SEARCH_URL: url,
+          ZIG_SEARCH_SERVICE_VERSION: version,
+        },
+      }
+    }
     const apiKey = secret()
     const data = join(directory, 'data')
     mkdirSync(data)

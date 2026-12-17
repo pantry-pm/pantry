@@ -70,6 +70,11 @@ describe('GitHub Actions services', () => {
       { name: 'postgres', packageSpec: 'postgresql.org@17.10', expectedVersion: '17.10' },
       { name: 'typesense', packageSpec: 'typesense.org@30.2', expectedVersion: '30.2' },
     ])
+    expect(parseServiceSpecs('zig-search@0.1.1')).toEqual([
+      { name: 'zig-search', packageSpec: 'github.com/zig-utils/zig-search@0.1.1', expectedVersion: '0.1.1' },
+    ])
+    expect(() => parseServiceSpecs('zig-search@0.1.1 zigsearch@0.1.1')).toThrow('Duplicate')
+    expect(() => parseServiceSpecs('zig-search@0.1')).toThrow('exact semantic versions')
     expect(() => parseServiceSpecs('postgres@17.10 postgresql.org@17.10')).toThrow('Duplicate')
     expect(() => parseServiceSpecs('typesense@^30.2')).toThrow('exact semantic versions')
     expect(() => parseServiceSpecs('typesense@30.2@other')).toThrow('Invalid')

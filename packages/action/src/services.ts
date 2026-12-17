@@ -5,7 +5,7 @@ import { recipeBuildVersion } from '../../ts-pantry/scripts/package-revisions'
 import { recipe as postgresRecipe } from '../../ts-pantry/src/recipes/postgresql.org'
 
 export interface ServiceSpec {
-  name: 'redis' | 'postgres' | 'typesense' | 'mysql' | 'dynamodb'
+  name: 'redis' | 'postgres' | 'typesense' | 'zig-search' | 'mysql' | 'dynamodb'
   packageSpec: string
   /** The server's vendor version, distinct from a repaired package identity. */
   expectedVersion?: string
@@ -18,6 +18,9 @@ const serviceAliases: Record<string, ServiceSpec['name']> = {
   'postgresql.org': 'postgres',
   typesense: 'typesense',
   'typesense.org': 'typesense',
+  'zig-search': 'zig-search',
+  zigsearch: 'zig-search',
+  'github.com/zig-utils/zig-search': 'zig-search',
   mysql: 'mysql',
   'mysql.com': 'mysql',
   dynamodb: 'dynamodb',
@@ -29,6 +32,7 @@ const serviceDomains: Record<ServiceSpec['name'], string> = {
   redis: 'redis',
   postgres: 'postgresql.org',
   typesense: 'typesense.org',
+  'zig-search': 'github.com/zig-utils/zig-search',
   mysql: 'mysql.com',
   dynamodb: 'aws.amazon.com/dynamodb-local',
 }
@@ -48,7 +52,7 @@ export function parseServiceSpecs(input: string): ServiceSpec[] {
     if (seen.has(name)) throw new Error(`Duplicate Pantry Action service: ${name}`)
     // PostgreSQL's own versions are two components; a Pantry build revision of
     // one is spelled 17.11.pantry1, never as a vendor patch release.
-    if (version !== undefined && !(name === 'redis' || name === 'mysql' || name === 'dynamodb' ? /^\d+\.\d+\.\d+$/ : /^\d+\.\d+(?:\.\d+|\.pantry[1-9]\d*)?$/).test(version))
+    if (version !== undefined && !(name === 'redis' || name === 'mysql' || name === 'dynamodb' || name === 'zig-search' ? /^\d+\.\d+\.\d+$/ : /^\d+\.\d+(?:\.\d+|\.pantry[1-9]\d*)?$/).test(version))
       throw new Error(`Service versions must be exact semantic versions: ${raw}`)
     seen.add(name)
     const domain = serviceDomains[name]
