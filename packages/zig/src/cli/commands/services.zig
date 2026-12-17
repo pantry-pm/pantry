@@ -339,6 +339,7 @@ fn servicesCommandJson(allocator: std.mem.Allocator) !CommandResult {
         .{ .name = "mariadb", .description = "MariaDB", .port = 3306, .category = "databases" },
         .{ .name = "mongodb", .description = "MongoDB", .port = 27017, .category = "databases" },
         .{ .name = "meilisearch", .description = "Meilisearch", .port = 7700, .category = "databases" },
+        .{ .name = "zig-search", .description = "zig-search (on-disk full-text & vector)", .port = 8108, .category = "databases" },
         .{ .name = "elasticsearch", .description = "Elasticsearch", .port = 9200, .category = "databases" },
         .{ .name = "memcached", .description = "Memcached", .port = 11211, .category = "databases" },
         .{ .name = "kafka", .description = "Apache Kafka", .port = 9092, .category = "queues" },
@@ -403,6 +404,7 @@ fn servicesCommandHuman() CommandResult {
     style.print("  {s: <16} Cassandra                    (port 9042)\n", .{"cassandra"});
     style.print("  {s: <16} SurrealDB                    (port 8000)\n", .{"surrealdb"});
     style.print("  {s: <16} Typesense                    (port 8108)\n", .{"typesense"});
+    style.print("  {s: <16} zig-search                   (port 8108)\n", .{"zig-search"});
     style.print("  {s: <16} TiDB                         (port 4000)\n", .{"tidb"});
     style.print("  {s: <16} Valkey                       (port 6379)\n", .{"valkey"});
     style.print("  {s: <16} DragonflyDB                  (port 6379)\n", .{"dragonflydb"});
@@ -1188,6 +1190,8 @@ fn getServiceConfigRaw(allocator: std.mem.Allocator, name: []const u8, project_r
         return try Services.dragonflydb(allocator, port);
     } else if (std.mem.eql(u8, name, "typesense")) {
         return try Services.typesenseWithContext(allocator, port, project_root);
+    } else if (std.mem.eql(u8, name, "zig-search") or std.mem.eql(u8, name, "zigsearch")) {
+        return try Services.zigSearchWithContext(allocator, port, project_root);
     } else if (std.mem.eql(u8, name, "ferretdb")) {
         return try Services.ferretdb(allocator, port);
     } else if (std.mem.eql(u8, name, "tidb")) {
@@ -1441,6 +1445,8 @@ fn getServiceConfigWithPortRaw(allocator: std.mem.Allocator, name: []const u8, p
         return try Services.dragonflydb(allocator, port);
     } else if (std.mem.eql(u8, name, "typesense")) {
         return try Services.typesenseWithContext(allocator, port, project_root);
+    } else if (std.mem.eql(u8, name, "zig-search") or std.mem.eql(u8, name, "zigsearch")) {
+        return try Services.zigSearchWithContext(allocator, port, project_root);
     } else if (std.mem.eql(u8, name, "ferretdb")) {
         return try Services.ferretdb(allocator, port);
     } else if (std.mem.eql(u8, name, "tidb")) {

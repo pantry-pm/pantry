@@ -206,6 +206,8 @@ pub fn resolvePackageAlias(name: []const u8) []const u8 {
         // Misc
         .{ "meilisearch", "meilisearch.com" },
         .{ "typesense", "typesense.org" },
+        .{ "zig-search", "github.com/zig-utils/zig-search" },
+        .{ "zigsearch", "github.com/zig-utils/zig-search" },
         .{ "goreleaser", "goreleaser.com" },
         .{ "act", "github.com/nektos/act" },
         .{ "dive", "github.com/wagoodman/dive" },

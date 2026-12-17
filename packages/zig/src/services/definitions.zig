@@ -2057,6 +2057,71 @@ pub const Services = struct {
         };
     }
 
+    /// zig-search on-disk full-text & vector search service
+    pub fn zigSearch(allocator: std.mem.Allocator, port: u16) !ServiceConfig {
+        return zigSearchWithContext(allocator, port, null);
+    }
+
+    pub fn zigSearchWithContext(allocator: std.mem.Allocator, port: u16, project_root: ?[]const u8) !ServiceConfig {
+        const io_helper = @import("../io_helper.zig");
+        var env_vars = std.StringHashMap([]const u8).init(allocator);
+
+        const home = io_helper.getEnvVarOwned(allocator, "HOME") catch null;
+        defer if (home) |h| allocator.free(h);
+
+        // Project-scoped data dir by default; override with ZIG_SEARCH_DATA_DIR for dedicated clusters.
+        const data_dir = if (io_helper.getEnvVarOwned(allocator, "ZIG_SEARCH_DATA_DIR") catch null) |d|
+            d
+        else if (project_root) |root| blk: {
+            const scope = try projectScopeId(allocator, root);
+            defer allocator.free(scope);
+            break :blk try serviceDataDirScoped(allocator, home, "zig-search", scope);
+        } else if (home) |h|
+            try std.fmt.allocPrint(allocator, "{s}/.local/share/pantry/data/zig-search", .{h})
+        else
+            try allocator.dupe(u8, "/tmp/zig-search-data");
+        defer allocator.free(data_dir);
+
+        io_helper.makePath(data_dir) catch {};
+
+        // Honor ZIG_SEARCH_ADMIN_KEY from env or project .env (passed via systemd/launchd env,
+        // never on the CLI) with a local dev fallback so zero-config setups start cleanly.
+        const env_key = try @import("environment.zig").get(allocator, "ZIG_SEARCH_ADMIN_KEY", project_root);
+        if (env_key) |k| {
+            if (k.len > 0) {
+                try env_vars.put("ZIG_SEARCH_ADMIN_KEY", k);
+            } else {
+                allocator.free(k);
+                try env_vars.put("ZIG_SEARCH_ADMIN_KEY", try allocator.dupe(u8, "pantry-dev"));
+            }
+        } else {
+            try env_vars.put("ZIG_SEARCH_ADMIN_KEY", try allocator.dupe(u8, "pantry-dev"));
+        }
+
+        const zs_bin = try resolveServiceBinary(allocator, "zig-search", project_root, home);
+        const start_cmd = try std.fmt.allocPrint(
+            allocator,
+            "{s} serve {s} --host 127.0.0.1 --port {d}",
+            .{ zs_bin, data_dir, port },
+        );
+        allocator.free(zs_bin);
+
+        const working_dir = try allocator.dupe(u8, data_dir);
+
+        return ServiceConfig{
+            .name = try allocator.dupe(u8, "zig-search"),
+            .display_name = try allocator.dupe(u8, "zig-search"),
+            .description = try allocator.dupe(u8, "On-disk full-text and vector search engine"),
+            .start_command = start_cmd,
+            .env_vars = env_vars,
+            .port = port,
+            .auto_start = false,
+            .keep_alive = true,
+            .working_directory = working_dir,
+            .health_check = try std.fmt.allocPrint(allocator, "curl -sf http://127.0.0.1:{d}/health", .{port}),
+        };
+    }
+
     /// FerretDB service (MongoDB-compatible on PostgreSQL)
     pub fn ferretdb(allocator: std.mem.Allocator, port: u16) !ServiceConfig {
         const env_vars = std.StringHashMap([]const u8).init(allocator);
@@ -2893,6 +2958,7 @@ pub const Services = struct {
         if (std.mem.eql(u8, service_name, "surrealdb")) return 8000;
         if (std.mem.eql(u8, service_name, "dragonflydb")) return 6379;
         if (std.mem.eql(u8, service_name, "typesense")) return 8108;
+        if (std.mem.eql(u8, service_name, "zig-search") or std.mem.eql(u8, service_name, "zigsearch")) return 8108;
         if (std.mem.eql(u8, service_name, "ferretdb")) return 27018;
         if (std.mem.eql(u8, service_name, "tidb")) return 4000;
         if (std.mem.eql(u8, service_name, "scylladb")) return 9042;
