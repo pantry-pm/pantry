@@ -22,6 +22,7 @@ export interface ActionInputs {
   releasePrerelease: boolean
   releaseNotes: string
   releaseChangelog: string
+  releaseAttachChangelog: string
   releaseChecksums: string
   releaseToken: string
   releaseDryRun: boolean

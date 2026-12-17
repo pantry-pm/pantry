@@ -10,6 +10,12 @@ import {
   resolveReleaseFilePatterns,
 } from './release-assets'
 import { normalizeReleaseMakeLatest, resolveReleasePrerelease, resolveSemanticMakeLatest } from './release-latest'
+import {
+  extractChangelogSection,
+  normalizeAttachChangelogMode,
+  prepareChangelogAttachments,
+  resolveReleaseAssetContentType,
+} from './release-changelog'
 import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
 import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
@@ -765,6 +771,7 @@ export async function run(): Promise<void> {
       ),
       releaseNotes: core.getInput('release-notes') || '',
       releaseChangelog: core.getInput('release-changelog') || 'CHANGELOG.md',
+      releaseAttachChangelog: core.getInput('release-attach-changelog') || 'false',
       releaseChecksums: core.getInput('release-checksums') || '',
       releaseToken: core.getInput('release-token') || process.env.GITHUB_TOKEN || '',
       releaseDryRun: boolInput('release-dry-run', false),
@@ -1420,37 +1427,9 @@ function extractChangelogForVersion(changelogPath: string, tag: string): string 
     }
 
     const content = fs.readFileSync(changelogPath, 'utf-8')
-    const version = tag.startsWith('v') ? tag.substring(1) : tag
-    // Escape dots for regex and match version with optional v prefix to handle both "0.2.0" and "v0.2.0"
-    const versionRe = new RegExp(`\\bv?${version.replace(/\./g, '\\.')}\\b`)
-
-    const lines = content.split('\n')
-    let capturing = false
-    const result: string[] = []
-
-    for (const line of lines) {
-      const lower = line.toLowerCase()
-
-      // Match [compare changes] links or ## headings containing our exact version
-      const isVersionHeader = (lower.includes('[compare changes]') || /^#{1,3}\s/.test(line)) && versionRe.test(line)
-
-      if (!capturing && isVersionHeader) {
-        capturing = true
-        result.push(line)
-        continue
-      }
-
-      // Stop at the next version section
-      if (capturing && (lower.includes('[compare changes]') || /^#{1,3}\s+v?\d+\.\d+\.\d+/.test(line)))
-        break
-
-      if (capturing)
-        result.push(line)
-    }
-
-    const extracted = result.join('\n').trim()
+    const extracted = extractChangelogSection(content, tag)
     if (extracted)
-      core.info(`Extracted ${result.length} lines from changelog for ${tag}`)
+      core.info(`Extracted ${extracted.split('\n').length} lines from changelog for ${tag}`)
     else
       core.warning(`No changelog content found for ${tag}`)
 
@@ -1965,6 +1944,18 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     throw new Error('Release tag is required (set release-tag input or push a tag)')
   }
   const makeLatestMode = normalizeReleaseMakeLatest(inputs.releaseMakeLatest)
+  const attachChangelogMode = normalizeAttachChangelogMode(inputs.releaseAttachChangelog)
+  const releaseDirectory = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'pantry-release-'))
+
+  // `release-changelog: auto` generates this release's notes from git history
+  // with logsmith (no pre-committed CHANGELOG.md needed); `none` preserves an
+  // existing draft's body without re-running logsmith; any other value is a
+  // path to extract the tag's section from. All fall back to `release-notes`.
+  const body = (inputs.releaseChangelog === 'auto'
+    ? await generateReleaseNotes(tag, true)
+    : inputs.releaseChangelog === 'none'
+      ? ''
+      : extractChangelogForVersion(inputs.releaseChangelog, tag)) || inputs.releaseNotes
 
   // Resolve file patterns — auto-discover if no explicit files given
   const requestedFilePatterns = resolveReleaseFilePatterns(inputs.releaseFiles)
@@ -1989,6 +1980,19 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   core.info(`Matched ${files.length} file(s) from ${filePatterns.length} pattern(s)`)
   if (omittedRawAssets > 0)
     core.info(`Omitted ${omittedRawAssets} raw or duplicate asset(s) with packaged equivalents`)
+
+  const attachedChangelogs = prepareChangelogAttachments({
+    mode: attachChangelogMode,
+    tag,
+    body,
+    changelogPath: inputs.releaseChangelog,
+    outDir: releaseDirectory,
+    existingFiles: files,
+  })
+  for (const changelogFile of attachedChangelogs) {
+    files.push(changelogFile)
+    core.info(`Attached changelog asset: ${path.basename(changelogFile)}`)
+  }
 
   // Optionally generate a checksums manifest over the resolved assets and upload
   // it alongside them, so releases are verifiable without a manual sha256sum
@@ -2015,7 +2019,6 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   }
 
   const releaseFiles = [...files]
-  const releaseDirectory = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'pantry-release-'))
   const manifestPath = path.join(releaseDirectory, 'release-manifest.json')
   const manifest = createReleaseManifest({
     repository: `${owner}/${repo}`,
@@ -2025,7 +2028,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     digests: precomputedSha256,
   })
   writeReleaseManifest(manifestPath, manifest)
-  const notesOnlyFinalize = requestedFilePatterns !== null && requestedFilePatterns.length === 0
+  const notesOnlyFinalize = requestedFilePatterns !== null && requestedFilePatterns.length === 0 && files.length === 0
   if (!notesOnlyFinalize && !files.some(file => path.basename(file) === 'release-manifest.json'))
     files.push(manifestPath)
   core.setOutput('release-manifest', manifestPath)
@@ -2035,15 +2038,6 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   let releaseId: number
   let releaseUrl = ''
   let publishCreatedDraft = false
-  // `release-changelog: auto` generates this release's notes from git history
-  // with logsmith (no pre-committed CHANGELOG.md needed); `none` preserves an
-  // existing draft's body without re-running logsmith; any other value is a
-  // path to extract the tag's section from. All fall back to `release-notes`.
-  const body = (inputs.releaseChangelog === 'auto'
-    ? await generateReleaseNotes(tag, true)
-    : inputs.releaseChangelog === 'none'
-      ? ''
-      : extractChangelogForVersion(inputs.releaseChangelog, tag)) || inputs.releaseNotes
   if (inputs.releaseDryRun) {
     await runReleaseTargets({
       inputs,
@@ -2190,7 +2184,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
             name,
             data: data as unknown as string,
             headers: {
-              'content-type': 'application/octet-stream',
+              'content-type': resolveReleaseAssetContentType(file),
               'content-length': size,
             },
           })

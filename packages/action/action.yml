@@ -101,6 +101,10 @@ inputs:
     description: 'Release notes source. A file path extracts the tag''s section from it (default CHANGELOG.md); "auto" generates the notes from git history with logsmith (previous tag → this tag).'
     required: false
     default: CHANGELOG.md
+  release-attach-changelog:
+    description: 'Attach Markdown changelog file(s) as GitHub Release assets: false (default), true/section (attaches CHANGELOG-<tag>.md), full (attaches CHANGELOG.md), or both.'
+    required: false
+    default: 'false'
   release-checksums:
     description: Generate a checksums.txt manifest over the release files and attach it. Set to "true" (sha256) or a named algorithm (e.g. "sha512").
     required: false
