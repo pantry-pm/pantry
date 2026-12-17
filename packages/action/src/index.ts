@@ -9,7 +9,7 @@ import {
   releaseArchiveName,
   resolveReleaseFilePatterns,
 } from './release-assets'
-import { normalizeReleaseMakeLatest, resolveSemanticMakeLatest } from './release-latest'
+import { normalizeReleaseMakeLatest, resolveReleasePrerelease, resolveSemanticMakeLatest } from './release-latest'
 import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
 import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
@@ -759,7 +759,10 @@ export async function run(): Promise<void> {
       releaseTag: core.getInput('release-tag') || process.env.GITHUB_REF_NAME || '',
       releaseMakeLatest: core.getInput('release-make-latest') || 'auto',
       releaseDraft: boolInput('release-draft', false),
-      releasePrerelease: boolInput('release-prerelease', false),
+      releasePrerelease: resolveReleasePrerelease(
+        core.getInput('release-prerelease') || 'auto',
+        core.getInput('release-tag') || process.env.GITHUB_REF_NAME || '',
+      ),
       releaseNotes: core.getInput('release-notes') || '',
       releaseChangelog: core.getInput('release-changelog') || 'CHANGELOG.md',
       releaseChecksums: core.getInput('release-checksums') || '',
@@ -1638,8 +1641,9 @@ async function configureNativeRelease(inputs: ActionInputs): Promise<void> {
     const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version
     const explicitTag = core.getInput('release-tag')
     inputs.releaseTag = explicitTag || `v${version}`
-    const pairedMatch = /^v(\d+\.\d+\.\d+)(?:-build\.\d+)?$/.exec(inputs.releaseTag)
-    if (!pairedMatch || pairedMatch[1] !== version) throw new Error('Native release tag must match package.json version')
+    const pairedMatch = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)(?:-build\.\d+)?$/.exec(inputs.releaseTag)
+    if (!pairedMatch || (pairedMatch[1] !== version && !inputs.releaseTag.startsWith(`v${version}`)))
+      throw new Error('Native release tag must match package.json version')
     inputs.releaseChangelog = core.getInput('release-changelog') || 'auto'
     inputs.releaseChecksums = core.getInput('release-checksums') || 'sha256'
     const { owner, repo } = github.context.repo
@@ -1865,47 +1869,53 @@ async function runReleaseTargets(options: {
   }
 
   if (inputs.releasePantry) {
-    core.startGroup(inputs.releaseDryRun ? 'Plan Pantry registry publication' : 'Pantry registry publication')
-    try {
-      const configuredArtifact = inputs.releasePantryArtifact
-        ? path.resolve(inputs.releasePantryArtifact)
-        : ''
-      const dmgArtifacts = releaseFiles.filter(file => path.extname(file).toLowerCase() === '.dmg')
-      const tarArtifacts = releaseFiles.filter(file => /\.(?:tar\.gz|tgz)$/i.test(file))
-      const artifactPath = configuredArtifact
-        || (dmgArtifacts.length === 1 ? dmgArtifacts[0] : '')
-        || (!dmgArtifacts.length && tarArtifacts.length === 1 ? tarArtifacts[0] : '')
-      if (!artifactPath)
-        throw new Error(`Pantry registry publication needs release-pantry-artifact or a single .dmg/.tar.gz in release-files; found ${dmgArtifacts.length} .dmg and ${tarArtifacts.length} .tar.gz`)
-      if (!inputs.releasePantryDomain.trim())
-        throw new Error('Pantry registry publication requires release-pantry-domain (e.g. github.com/owner/repo)')
-      const version = (inputs.releasePantryVersion || manifest.tag).trim().replace(/^v/, '')
-      const platforms = inputs.releasePantryPlatform
-        ? inputs.releasePantryPlatform.split(',').map(item => item.trim()).filter(Boolean)
-        : undefined
-      const result = await publishDesktopArtifactToPantryRegistry({
-        artifactPath,
-        domain: inputs.releasePantryDomain,
-        version,
-        ...(platforms?.length ? { platforms } : {}),
-        registryUrl: inputs.registryUrl,
-        token: inputs.token || process.env.PANTRY_TOKEN || undefined,
-        outputDirectory: releaseDirectory,
-        sourceRevision: inputs.releaseSourceRevision || undefined,
-        dryRun: inputs.releaseDryRun,
-      })
-      receiptFiles.push(result.receipt)
-      core.setOutput('release-pantry-receipt', result.receipt)
-      if (result.generatedArchive && !inputs.releaseDryRun) {
-        receiptFiles.push(result.archive)
-        core.setOutput('release-pantry-archive', result.archive)
-      }
-      core.info(inputs.releaseDryRun
-        ? `Planned Pantry registry publication: ${result.domain}@${result.version} (${result.platforms.join(', ')})`
-        : `Published ${result.domain}@${result.version} (${result.platforms.join(', ')}) to ${result.registryUrl}`)
+    const pantryToken = inputs.token || process.env.PANTRY_TOKEN || ''
+    if (!pantryToken && !inputs.releaseDryRun) {
+      core.warning('Skipping Pantry registry publication: PANTRY_TOKEN is not configured; GitHub Release will still be published.')
     }
-    finally {
-      core.endGroup()
+    else {
+      core.startGroup(inputs.releaseDryRun ? 'Plan Pantry registry publication' : 'Pantry registry publication')
+      try {
+        const configuredArtifact = inputs.releasePantryArtifact
+          ? path.resolve(inputs.releasePantryArtifact)
+          : ''
+        const dmgArtifacts = releaseFiles.filter(file => path.extname(file).toLowerCase() === '.dmg')
+        const tarArtifacts = releaseFiles.filter(file => /\.(?:tar\.gz|tgz)$/i.test(file))
+        const artifactPath = configuredArtifact
+          || (dmgArtifacts.length === 1 ? dmgArtifacts[0] : '')
+          || (!dmgArtifacts.length && tarArtifacts.length === 1 ? tarArtifacts[0] : '')
+        if (!artifactPath)
+          throw new Error(`Pantry registry publication needs release-pantry-artifact or a single .dmg/.tar.gz in release-files; found ${dmgArtifacts.length} .dmg and ${tarArtifacts.length} .tar.gz`)
+        if (!inputs.releasePantryDomain.trim())
+          throw new Error('Pantry registry publication requires release-pantry-domain (e.g. github.com/owner/repo)')
+        const version = (inputs.releasePantryVersion || manifest.tag).trim().replace(/^v/, '')
+        const platforms = inputs.releasePantryPlatform
+          ? inputs.releasePantryPlatform.split(',').map(item => item.trim()).filter(Boolean)
+          : undefined
+        const result = await publishDesktopArtifactToPantryRegistry({
+          artifactPath,
+          domain: inputs.releasePantryDomain,
+          version,
+          ...(platforms?.length ? { platforms } : {}),
+          registryUrl: inputs.registryUrl,
+          token: pantryToken || undefined,
+          outputDirectory: releaseDirectory,
+          sourceRevision: inputs.releaseSourceRevision || undefined,
+          dryRun: inputs.releaseDryRun,
+        })
+        receiptFiles.push(result.receipt)
+        core.setOutput('release-pantry-receipt', result.receipt)
+        if (result.generatedArchive && !inputs.releaseDryRun) {
+          receiptFiles.push(result.archive)
+          core.setOutput('release-pantry-archive', result.archive)
+        }
+        core.info(inputs.releaseDryRun
+          ? `Planned Pantry registry publication: ${result.domain}@${result.version} (${result.platforms.join(', ')})`
+          : `Published ${result.domain}@${result.version} (${result.platforms.join(', ')}) to ${result.registryUrl}`)
+      }
+      finally {
+        core.endGroup()
+      }
     }
   }
 
@@ -2082,10 +2092,12 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   else {
     const created = await retryGitHubReleaseOperation(`Creation of release ${tag}`, async () => {
       try {
+        const targetCommitish = inputs.releaseSourceRevision || github.context.sha || undefined
         const response = await octokit.rest.repos.createRelease({
           owner,
           repo,
           tag_name: tag,
+          ...(targetCommitish ? { target_commitish: targetCommitish } : {}),
           name: tag,
           body,
           // Attach every asset before publication. This is required when release
@@ -2223,16 +2235,24 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   if (uploadFailures.length > 0)
     throw new Error(`Failed to upload ${uploadFailures.length} release asset(s): ${uploadFailures.join('; ')}`)
 
-  const receiptFiles = await runReleaseTargets({
-    inputs,
-    releaseFiles,
-    releaseDirectory,
-    manifest,
-    manifestPath,
-    releaseNotes: body || '',
-    owner,
-    repo,
-  })
+  let secondaryTargetError: unknown = null
+  let receiptFiles: string[] = []
+  try {
+    receiptFiles = await runReleaseTargets({
+      inputs,
+      releaseFiles,
+      releaseDirectory,
+      manifest,
+      manifestPath,
+      releaseNotes: body || '',
+      owner,
+      repo,
+    })
+  }
+  catch (err) {
+    secondaryTargetError = err
+    core.warning(`Secondary release target failed before GitHub Release publication: ${err instanceof Error ? err.message : String(err)}. Publishing GitHub Release first so assets are not stranded in draft.`)
+  }
 
   for (const receiptFile of receiptFiles) {
     await uploadFile(receiptFile)
@@ -2257,6 +2277,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
         repo,
         release_id: releaseId,
         draft: false,
+        prerelease: inputs.releasePrerelease,
         make_latest: makeLatest,
       }),
       { onRetry: message => core.warning(message) },
@@ -2266,7 +2287,13 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   else if (!inputs.releaseDraft && !existingImmutable) {
     await retryGitHubReleaseOperation(
       `Latest release reconciliation for ${tag}`,
-      () => octokit.rest.repos.updateRelease({ owner, repo, release_id: releaseId, make_latest: makeLatest }),
+      () => octokit.rest.repos.updateRelease({
+        owner,
+        repo,
+        release_id: releaseId,
+        prerelease: inputs.releasePrerelease,
+        make_latest: makeLatest,
+      }),
       { onRetry: message => core.warning(message) },
     )
     core.info(`Reconciled latest release setting for ${tag}: ${makeLatest}`)
@@ -2277,6 +2304,9 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
 
   core.info(`Release complete: ${files.length} file(s) attached`)
   core.endGroup()
+
+  if (secondaryTargetError)
+    throw secondaryTargetError
 }
 
 run()

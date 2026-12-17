@@ -90,9 +90,9 @@ inputs:
     required: false
     default: 'false'
   release-prerelease:
-    description: Mark release as prerelease
+    description: 'Mark release as prerelease: auto detects semver prerelease tags such as v1.0.0-rc.1; true and false override.'
     required: false
-    default: 'false'
+    default: auto
   release-notes:
     description: Custom release notes (used if changelog extraction finds nothing)
     required: false

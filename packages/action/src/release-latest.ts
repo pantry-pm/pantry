@@ -7,6 +7,28 @@ interface ParsedSemver {
   patch: number
 }
 
+/**
+ * True when `tag` carries a semver prerelease identifier (e.g. `v1.0.0-rc.1`, `1.0.0-beta.2`).
+ */
+export function isSemverPrereleaseTag(tag: string): boolean {
+  return /^v?\d+\.\d+\.\d+-[0-9A-Za-z][0-9A-Za-z.-]*(?:\+[0-9A-Za-z.-]+)?$/.test(tag.trim())
+}
+
+/**
+ * Resolve `release-prerelease` input: `'true'` / `'false'` are honored explicitly,
+ * while `'auto'` (or empty) detects semver prerelease tags such as `v1.0.0-rc.1`.
+ */
+export function resolveReleasePrerelease(value: string, tag: string): boolean {
+  const normalized = value.trim().toLowerCase()
+  if (normalized === 'true' || normalized === '1' || normalized === 'yes')
+    return true
+  if (normalized === 'false' || normalized === '0' || normalized === 'no')
+    return false
+  if (normalized === '' || normalized === 'auto')
+    return isSemverPrereleaseTag(tag)
+  throw new Error('release-prerelease must be one of: auto, true, false')
+}
+
 export function normalizeReleaseMakeLatest(value: string): ReleaseMakeLatestInput {
   const normalized = value.trim().toLowerCase()
   if (normalized === '' || normalized === 'auto')
@@ -25,7 +47,7 @@ export function resolveSemanticMakeLatest(
 ): GitHubMakeLatest {
   if (mode !== 'auto')
     return mode
-  if (prerelease)
+  if (prerelease || isSemverPrereleaseTag(tag))
     return 'false'
 
   const target = parseStableSemver(tag)

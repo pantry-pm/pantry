@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'bun:test'
-import { normalizeReleaseMakeLatest, resolveSemanticMakeLatest } from './release-latest'
+import { isSemverPrereleaseTag, normalizeReleaseMakeLatest, resolveReleasePrerelease, resolveSemanticMakeLatest } from './release-latest'
+
+describe('isSemverPrereleaseTag & resolveReleasePrerelease', () => {
+  it('detects semver prerelease tags like v1.0.0-rc.1', () => {
+    expect(isSemverPrereleaseTag('v1.0.0-rc.1')).toBe(true)
+    expect(isSemverPrereleaseTag('1.0.0-beta.2')).toBe(true)
+    expect(isSemverPrereleaseTag('v1.0.0')).toBe(false)
+    expect(isSemverPrereleaseTag('nightly')).toBe(false)
+  })
+
+  it('resolves auto, true, and false prerelease modes', () => {
+    expect(resolveReleasePrerelease('auto', 'v1.0.0-rc.1')).toBe(true)
+    expect(resolveReleasePrerelease('', 'v1.0.0-rc.1')).toBe(true)
+    expect(resolveReleasePrerelease('auto', 'v1.0.0')).toBe(false)
+    expect(resolveReleasePrerelease('false', 'v1.0.0-rc.1')).toBe(false)
+    expect(resolveReleasePrerelease('true', 'v1.0.0')).toBe(true)
+  })
+})
 
 describe('normalizeReleaseMakeLatest', () => {
   it('defaults to automatic semantic ordering', () => {
