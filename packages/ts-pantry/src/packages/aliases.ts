@@ -1777,6 +1777,8 @@ export const aliases: Record<string, string> = {
   'zellij': 'crates.io/zellij',
   'zeromq': 'zeromq.org',
   'zig': 'ziglang.org',
+  'zig-search': 'github.com/zig-utils/zig-search',
+  'zigsearch': 'github.com/zig-utils/zig-search',
   'zimg': 'github.com/sekrit-twc/zimg',
   'zip': 'info-zip.org/zip',
   'zippy': 'github.com/thinkst/zippy',

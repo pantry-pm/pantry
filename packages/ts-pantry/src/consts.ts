@@ -726,6 +726,7 @@ export const ALL_KNOWN_PACKAGES: readonly string[] = [
   'github.com/maaslalani/invoice',
   'github.com/mac-cain13/R.swift',
   'github.com/mail-os/mail',
+  'github.com/zig-utils/zig-search',
   'github.com/mamba-org/mamba',
   'github.com/mamba-org/micro',
   'github.com/markuskimius/SDL2_Pango',

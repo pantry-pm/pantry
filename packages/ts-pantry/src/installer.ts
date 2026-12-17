@@ -215,6 +215,20 @@ const resolvers: Record<string, PackageResolver> = {
     },
   },
 
+  'github.com/zig-utils/zig-search': {
+    getDownloadUrl(version: string, platform: Platform): string {
+      const archSlug = platform.arch === 'aarch64' ? 'arm64' : 'x64'
+      const osSlug = platform.os === 'darwin' ? 'darwin' : platform.os === 'linux' ? 'linux' : platform.os === 'windows' ? 'windows' : platform.os
+      return `https://github.com/zig-utils/zig-search/releases/download/v${version}/zig-search-${osSlug}-${archSlug}.tar.gz`
+    },
+    getArchiveFormat() {
+      return 'tar.gz' as const
+    },
+    getBinaries(platform: Platform) {
+      return platform.os === 'windows' ? ['zig-search.exe'] : ['zig-search']
+    },
+  },
+
   'ziglang.org': {
     getDownloadUrl(version: string, platform: Platform): string {
       return ziglangOfficialDownload(version, platform).url
@@ -801,6 +815,19 @@ export async function resolveLatestVersion(domain: string, platform: Platform = 
     const fallback = await latestFromPackageMetadata(domain)
     if (fallback) return fallback
     throw new Error('Failed to resolve latest github.com/mail-os/mail version')
+  }
+  if (domain === 'github.com/zig-utils/zig-search') {
+    const resp = await fetchJSON('https://api.github.com/repos/zig-utils/zig-search/releases/latest').catch(() => null)
+    const releaseTag = (resp as { tag_name?: string } | null)?.tag_name?.replace(/^v/, '') || ''
+    if (releaseTag) return releaseTag
+
+    const tags = await fetchJSON('https://api.github.com/repos/zig-utils/zig-search/tags?per_page=1').catch(() => null)
+    const tag = ((tags as Array<{ name?: string }> | null)?.[0]?.name || '').replace(/^v/, '')
+    if (tag) return tag
+
+    const fallback = await latestFromPackageMetadata(domain)
+    if (fallback) return fallback
+    throw new Error('Failed to resolve latest github.com/zig-utils/zig-search version')
   }
   // Anything else pantry publishes: the registry is the only list that proves
   // an artifact exists for this runner's platform, which is exactly the

@@ -760,6 +760,7 @@ import { luvPackage } from './github.com/luvit/luv'
 import { invoicePackage } from './github.com/maaslalani/invoice'
 import { rswiftPackage } from './github.com/mac-cain13/R.swift'
 import { mailPackage } from './github.com/mail-os/mail'
+import { zigSearchPackage } from './github.com/zig-utils/zig-search'
 import { mambaPackage } from './github.com/mamba-org/mamba'
 import { microPackage } from './github.com/mamba-org/micro'
 import { sdl2_pangoPackage } from './github.com/markuskimius/SDL2_Pango'
@@ -3089,6 +3090,7 @@ export interface Pantry {
   githubcommaccain13: typeof rswiftPackage
 
   githubcommailos: typeof mailPackage
+  githubcomzigutilszigsearch: typeof zigSearchPackage
 
   githubcommambaorg: typeof mambaPackage
 
@@ -5668,6 +5670,8 @@ export interface Pantry {
   mactop: typeof mactopPackage
   macvim: typeof macvimorgPackage
   mail: typeof mailPackage
+  'zig-search': typeof zigSearchPackage
+  zigsearch: typeof zigSearchPackage
   mailpit: typeof mailpitPackage
   make: typeof gnuorgmakePackage
   'mako-render': typeof makotemplatesorgPackage
@@ -7832,6 +7836,7 @@ export const pantry: Pantry = {
   githubcommaccain13: rswiftPackage,
 
   githubcommailos: mailPackage,
+  githubcomzigutilszigsearch: zigSearchPackage,
 
   githubcommambaorg: mambaPackage,
 
@@ -10411,6 +10416,8 @@ export const pantry: Pantry = {
   mactop: mactopPackage,
   macvim: macvimorgPackage,
   mail: mailPackage,
+  'zig-search': zigSearchPackage,
+  zigsearch: zigSearchPackage,
   mailpit: mailpitPackage,
   make: gnuorgmakePackage,
   'mako-render': makotemplatesorgPackage,

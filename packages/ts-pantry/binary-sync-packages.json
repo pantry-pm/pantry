@@ -15,6 +15,7 @@
     "den.sh",
     "memcached.org",
     "github.com/mail-os/mail",
+    "github.com/zig-utils/zig-search",
     "typesense.org",
     "min.io",
     "valkey.io",
@@ -46,6 +47,7 @@
     ]
   },
   "allowEmptyDomains": [
-    "github.com/mail-os/mail"
+    "github.com/mail-os/mail",
+    "github.com/zig-utils/zig-search"
   ]
 }
