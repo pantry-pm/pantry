@@ -2167,11 +2167,12 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
 
   // Upload assets concurrently (bounded to 4 in flight to avoid GitHub rate limits)
   const uploadFailures: string[] = []
+  const hasProxyEnv = Boolean(process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy)
   const uploadFile = async (file: string): Promise<void> => {
     const name = path.basename(file)
     try {
       const data = fs.readFileSync(file)
-      const size = fs.statSync(file).size
+      const size = data.byteLength
       const result = await uploadReleaseAssetReliably({
         name,
         size,
@@ -2187,6 +2188,9 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
               'content-type': resolveReleaseAssetContentType(file),
               'content-length': size,
             },
+            // Avoid dual-bundled undici dispatcher mismatch (`invalid content-length header`)
+            // when `@actions/github` and `@actions/http-client` bundle separate undici copies.
+            ...(!hasProxyEnv ? { request: { fetch: globalThis.fetch } } : {}),
           })
         },
         listAssets: async () => {
@@ -2264,7 +2268,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   )
 
   if (publishCreatedDraft || (existingRelease?.draft && !inputs.releaseDraft && !existingImmutable)) {
-    await retryGitHubReleaseOperation(
+    const published = await retryGitHubReleaseOperation(
       `Publication of release ${tag}`,
       () => octokit.rest.repos.updateRelease({
         owner,
@@ -2276,6 +2280,8 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
       }),
       { onRetry: message => core.warning(message) },
     )
+    if (published?.data?.html_url)
+      releaseUrl = published.data.html_url
     core.info(`Published release: ${tag}`)
   }
   else if (!inputs.releaseDraft && !existingImmutable) {
