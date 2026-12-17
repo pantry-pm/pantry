@@ -1,12 +1,12 @@
 //! Release Command — bump version, generate changelog, commit, tag, push.
 //!
-//! Wraps the `bump` CLI (from zig-bump) and `changelog` CLI (from zig-changelog)
-//! into a single `pantry release <type>` command.
-//!
-//! Flow:
-//!   1. Generate changelog via `changelog` (if available)
-//!   2. Bump version via `bump <type>` (commits, tags, pushes)
-//!   → GitHub Action triggers → creates release → publishes to registry
+//! Self-contained release automation (`pantry release <type>`):
+//!   1. Preflight working tree cleanliness & CI publish credentials
+//!   2. Reconcile build.zig.zon version drift against git tags
+//!   3. Bump version across build.zig.zon, package.json, Dockerfile, and Formula/*.rb
+//!   4. Generate/prepend a categorized Conventional Commits section in CHANGELOG.md
+//!   5. Commit `chore: release v<version>`, tag `v<version>`, and push
+//!   → GitHub Action triggers → creates GitHub Release (with changelog) → publishes to registry
 
 const std = @import("std");
 const io_helper = @import("../../io_helper.zig");
@@ -854,50 +854,256 @@ fn gitRun(allocator: std.mem.Allocator, args: []const []const u8) bool {
     return true;
 }
 
-/// Regenerate CHANGELOG.md with a new section for `new_version` built from the
-/// git commit subjects since the previous tag. Self-contained — no external
-/// changelog binary required.
-fn generateChangelog(allocator: std.mem.Allocator, new_version: []const u8) void {
-    const prev = latestTagVersion(allocator);
-    const range: ?[]const u8 = if (prev) |p| std.fmt.allocPrint(allocator, "v{d}.{d}.{d}..HEAD", .{ p.major, p.minor, p.patch }) catch null else null;
-    defer if (range) |r| allocator.free(r);
+const ChangelogCategory = enum(usize) {
+    breaking = 0,
+    feat = 1,
+    perf = 2,
+    fix = 3,
+    refactor = 4,
+    docs = 5,
+    @"test" = 6,
+    build_ci = 7,
+    chore = 8,
+    other = 9,
 
-    const log = if (range) |r|
-        gitCapture(allocator, &.{ "git", "log", r, "--no-merges", "--pretty=format:- %s (%h)" })
-    else
-        gitCapture(allocator, &.{ "git", "log", "--no-merges", "--pretty=format:- %s (%h)" });
-    defer if (log) |l| allocator.free(l);
+    const count = 10;
 
-    const date = gitCapture(allocator, &.{ "git", "log", "-1", "--pretty=format:%cs" }) orelse allocator.dupe(u8, "") catch return;
-    defer allocator.free(date);
+    fn heading(self: ChangelogCategory) []const u8 {
+        return switch (self) {
+            .breaking => "Breaking Changes",
+            .feat => "Features",
+            .perf => "Performance Improvements",
+            .fix => "Bug Fixes",
+            .refactor => "Refactoring",
+            .docs => "Documentation",
+            .@"test" => "Tests",
+            .build_ci => "Build & CI",
+            .chore => "Chores",
+            .other => "Other Changes",
+        };
+    }
+};
 
-    const body = if (log) |l| (if (l.len > 0) l else "- No notable changes") else "- No notable changes";
+const ParsedCommit = struct {
+    category: ChangelogCategory,
+    scope: ?[]const u8,
+    description: []const u8,
+    short_hash: []const u8,
+    full_hash: []const u8,
+    breaking: bool,
+};
 
-    const existing = io_helper.readFileAlloc(allocator, "CHANGELOG.md", 1 << 22) catch allocator.dupe(u8, "") catch return;
-    defer allocator.free(existing);
+fn categoryFromCommitType(raw_type: []const u8) ?ChangelogCategory {
+    if (std.ascii.eqlIgnoreCase(raw_type, "feat")) return .feat;
+    if (std.ascii.eqlIgnoreCase(raw_type, "perf")) return .perf;
+    if (std.ascii.eqlIgnoreCase(raw_type, "fix")) return .fix;
+    if (std.ascii.eqlIgnoreCase(raw_type, "refactor")) return .refactor;
+    if (std.ascii.eqlIgnoreCase(raw_type, "docs")) return .docs;
+    if (std.ascii.eqlIgnoreCase(raw_type, "test")) return .@"test";
+    if (std.ascii.eqlIgnoreCase(raw_type, "build") or std.ascii.eqlIgnoreCase(raw_type, "ci")) return .build_ci;
+    if (std.ascii.eqlIgnoreCase(raw_type, "chore") or
+        std.ascii.eqlIgnoreCase(raw_type, "style") or
+        std.ascii.eqlIgnoreCase(raw_type, "revert")) return .chore;
+    return null;
+}
+
+fn isAutomatedReleaseCommit(subject: []const u8) bool {
+    const trimmed = std.mem.trim(u8, subject, " \t\r");
+    return std.mem.startsWith(u8, trimmed, "chore: release v") or
+        std.mem.startsWith(u8, trimmed, "chore(release): ");
+}
+
+/// Parse a Conventional Commits subject line (`type[(scope)][!]: description`)
+/// into a categorized changelog entry. Non-conventional subjects land in `.other`.
+pub fn parseChangelogCommit(full_hash: []const u8, short_hash: []const u8, subject: []const u8) ?ParsedCommit {
+    const trimmed = std.mem.trim(u8, subject, " \t\r");
+    if (trimmed.len == 0 or isAutomatedReleaseCommit(trimmed)) return null;
+
+    if (std.mem.indexOfScalar(u8, trimmed, ':')) |colon| {
+        const prefix = trimmed[0..colon];
+        const desc = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
+        if (desc.len > 0 and prefix.len > 0) {
+            var header = prefix;
+            var breaking = false;
+            if (header.len > 0 and header[header.len - 1] == '!') {
+                breaking = true;
+                header = header[0 .. header.len - 1];
+            }
+
+            var type_str = header;
+            var scope: ?[]const u8 = null;
+            if (std.mem.indexOfScalar(u8, header, '(')) |open| {
+                if (header.len > open + 1 and header[header.len - 1] == ')') {
+                    type_str = header[0..open];
+                    const raw_scope = std.mem.trim(u8, header[open + 1 .. header.len - 1], " \t");
+                    if (raw_scope.len > 0) scope = raw_scope;
+                }
+            }
+
+            if (categoryFromCommitType(type_str)) |cat| {
+                return .{
+                    .category = if (breaking) .breaking else cat,
+                    .scope = scope,
+                    .description = desc,
+                    .short_hash = short_hash,
+                    .full_hash = full_hash,
+                    .breaking = breaking,
+                };
+            }
+        }
+    }
+
+    return .{
+        .category = .other,
+        .scope = null,
+        .description = trimmed,
+        .short_hash = short_hash,
+        .full_hash = full_hash,
+        .breaking = false,
+    };
+}
+
+/// Format a grouped Markdown changelog section for `new_version` from
+/// `git log --pretty=format:%H%x1f%h%x1f%s` output.
+pub fn formatChangelogSection(
+    allocator: std.mem.Allocator,
+    new_version: []const u8,
+    date: []const u8,
+    raw_log: []const u8,
+    prev_tag: ?[]const u8,
+    repo_slug: ?[]const u8,
+) ![]u8 {
+    var buckets: [ChangelogCategory.count]std.ArrayList(ParsedCommit) = @splat(.empty);
+    defer for (&buckets) |*b| b.deinit(allocator);
+
+    var total_commits: usize = 0;
+    var lines = std.mem.splitScalar(u8, raw_log, '\n');
+    while (lines.next()) |line| {
+        const clean = std.mem.trimEnd(u8, line, "\r");
+        if (clean.len == 0) continue;
+        var fields = std.mem.splitScalar(u8, clean, 0x1f);
+        const full_hash = fields.next() orelse continue;
+        const short_hash = fields.next() orelse continue;
+        const subject = fields.rest();
+        const parsed = parseChangelogCommit(full_hash, short_hash, subject) orelse continue;
+        try buckets[@backingInt(parsed.category)].append(allocator, parsed);
+        total_commits += 1;
+    }
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    if (date.len > 0) {
+        try out.print(allocator, "## v{s} ({s})\n", .{ new_version, date });
+    } else {
+        try out.print(allocator, "## v{s}\n", .{new_version});
+    }
+
+    if (repo_slug) |slug| {
+        if (prev_tag) |prev| {
+            try out.print(
+                allocator,
+                "\n[Compare changes](https://github.com/{s}/compare/{s}...v{s})\n",
+                .{ slug, prev, new_version },
+            );
+        }
+    }
+
+    if (total_commits == 0) {
+        try out.appendSlice(allocator, "\n- No notable changes\n");
+        return try out.toOwnedSlice(allocator);
+    }
+
+    for (buckets, 0..) |bucket, idx| {
+        if (bucket.items.len == 0) continue;
+        const cat: ChangelogCategory = @fromBackingInt(@intCast(idx));
+        try out.print(allocator, "\n### {s}\n\n", .{cat.heading()});
+        for (bucket.items) |commit| {
+            if (commit.scope) |scope| {
+                try out.print(allocator, "- **{s}**: {s}", .{ scope, commit.description });
+            } else {
+                try out.print(allocator, "- {s}", .{commit.description});
+            }
+            if (repo_slug) |slug| {
+                if (commit.full_hash.len > 0 and commit.short_hash.len > 0) {
+                    try out.print(
+                        allocator,
+                        " ([`{s}`](https://github.com/{s}/commit/{s}))",
+                        .{ commit.short_hash, slug, commit.full_hash },
+                    );
+                }
+            } else if (commit.short_hash.len > 0) {
+                try out.print(allocator, " (`{s}`)", .{commit.short_hash});
+            }
+            try out.append(allocator, '\n');
+        }
+    }
+
+    return try out.toOwnedSlice(allocator);
+}
+
+/// Merge a newly formatted release section into an existing (or empty) CHANGELOG.md.
+pub fn mergeChangelogDocument(allocator: std.mem.Allocator, existing: []const u8, section: []const u8) ![]u8 {
     const tail = if (std.mem.startsWith(u8, existing, "# Changelog")) blk: {
         const nl = std.mem.indexOfScalar(u8, existing, '\n') orelse existing.len;
         break :blk existing[nl..];
     } else existing;
 
-    var tail_trimmed = tail;
-    while (tail_trimmed.len > 0 and tail_trimmed[0] == '\n') tail_trimmed = tail_trimmed[1..];
+    const tail_trimmed = std.mem.trim(u8, tail, " \t\r\n");
+    const section_trimmed = std.mem.trimEnd(u8, section, "\r\n");
 
-    const out = std.fmt.allocPrint(allocator,
-        \\# Changelog
-        \\
-        \\## v{s} - {s}
-        \\
-        \\{s}
-        \\
-        \\{s}
-    , .{ new_version, date, body, tail_trimmed }) catch return;
+    if (tail_trimmed.len == 0) {
+        return std.fmt.allocPrint(allocator, "# Changelog\n\n{s}\n", .{section_trimmed});
+    }
+    return std.fmt.allocPrint(allocator, "# Changelog\n\n{s}\n\n{s}\n", .{ section_trimmed, tail_trimmed });
+}
+
+/// Regenerate CHANGELOG.md with a categorized Conventional Commits section for
+/// `new_version` built from git history since the previous tag. Self-contained —
+/// no external changelog binary required.
+fn generateChangelog(allocator: std.mem.Allocator, new_version: []const u8) bool {
+    const prev_tag: ?[]const u8 = gitCapture(allocator, &.{ "git", "describe", "--tags", "--abbrev=0" }) orelse blk: {
+        const prev = latestTagVersion(allocator) orelse break :blk null;
+        break :blk std.fmt.allocPrint(allocator, "v{d}.{d}.{d}", .{ prev.major, prev.minor, prev.patch }) catch null;
+    };
+    defer if (prev_tag) |p| allocator.free(p);
+
+    const range: ?[]const u8 = if (prev_tag) |p| std.fmt.allocPrint(allocator, "{s}..HEAD", .{p}) catch null else null;
+    defer if (range) |r| allocator.free(r);
+
+    const log = if (range) |r|
+        gitCapture(allocator, &.{ "git", "log", r, "--no-merges", "--pretty=format:%H%x1f%h%x1f%s" })
+    else
+        gitCapture(allocator, &.{ "git", "log", "--no-merges", "--pretty=format:%H%x1f%h%x1f%s" });
+    defer if (log) |l| allocator.free(l);
+
+    const date = gitCapture(allocator, &.{ "git", "log", "-1", "--pretty=format:%cs" }) orelse allocator.dupe(u8, "") catch return false;
+    defer allocator.free(date);
+
+    const repo_slug = originRepoSlug(allocator);
+    defer if (repo_slug) |s| allocator.free(s);
+
+    const section = formatChangelogSection(
+        allocator,
+        new_version,
+        date,
+        log orelse "",
+        prev_tag,
+        repo_slug,
+    ) catch return false;
+    defer allocator.free(section);
+
+    const existing = io_helper.readFileAlloc(allocator, "CHANGELOG.md", 1 << 22) catch allocator.dupe(u8, "") catch return false;
+    defer allocator.free(existing);
+
+    const out = mergeChangelogDocument(allocator, existing, section) catch return false;
     defer allocator.free(out);
 
-    const file = io_helper.createFile("CHANGELOG.md", .{}) catch return;
+    const file = io_helper.createFile("CHANGELOG.md", .{ .truncate = true }) catch return false;
     defer io_helper.closeFile(file);
-    io_helper.writeAllToFile(file, out) catch return;
+    io_helper.writeAllToFile(file, out) catch return false;
     style.print("  {s}CHANGELOG.md updated{s}\n", .{ style.green, style.reset });
+    return true;
 }
 
 // ============================================================================
@@ -1211,8 +1417,7 @@ pub fn releaseCommand(allocator: std.mem.Allocator, options: ReleaseOptions) !Co
     // Regenerate the changelog from git history.
     var wrote_changelog = false;
     if (!options.no_changelog) {
-        generateChangelog(allocator, new_version);
-        wrote_changelog = true;
+        wrote_changelog = generateChangelog(allocator, new_version);
     }
 
     // Stage ONLY the release-owned files that were actually written so
@@ -1474,4 +1679,48 @@ test "release: writePortableReleaseTarGz and sha256FileHex produce valid archive
     const digest1 = try sha256FileHex(archive_path);
     const digest2 = try sha256FileHex(archive_path);
     try testing.expectEqualStrings(&digest1, &digest2);
+}
+
+test "release: formatChangelogSection groups conventional commits with links and filters release commits" {
+    const allocator = testing.allocator;
+    const raw_log =
+        "1111111111111111111111111111111111111111\x1f1111111\x1fchore: release v0.0.1\n" ++
+        "2222222222222222222222222222222222222222\x1f2222222\x1ffeat(heap)!: switch to explicit root handles\n" ++
+        "3333333333333333333333333333333333333333\x1f3333333\x1ffeat(slab): add 64KiB SlabPool\n" ++
+        "4444444444444444444444444444444444444444\x1f4444444\x1fperf(heap): eliminate full-heap whiten pass\n" ++
+        "5555555555555555555555555555555555555555\x1f5555555\x1ffix: guard wild pointers\n" ++
+        "6666666666666666666666666666666666666666\x1f6666666\x1fdocs: document benchmarks\n";
+
+    const section = try formatChangelogSection(
+        allocator,
+        "0.1.0",
+        "2026-12-17",
+        raw_log,
+        "v0.0.1",
+        "zig-utils/zig-gc",
+    );
+    defer allocator.free(section);
+
+    try testing.expect(std.mem.indexOf(u8, section, "## v0.1.0 (2026-12-17)\n") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "[Compare changes](https://github.com/zig-utils/zig-gc/compare/v0.0.1...v0.1.0)") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "### Breaking Changes\n\n- **heap**: switch to explicit root handles ([`2222222`](https://github.com/zig-utils/zig-gc/commit/2222222222222222222222222222222222222222))") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "### Features\n\n- **slab**: add 64KiB SlabPool") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "### Performance Improvements\n\n- **heap**: eliminate full-heap whiten pass") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "### Bug Fixes\n\n- guard wild pointers") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "### Documentation\n\n- document benchmarks") != null);
+    try testing.expect(std.mem.indexOf(u8, section, "chore: release v0.0.1") == null);
+}
+
+test "release: mergeChangelogDocument handles initial creation and prepending" {
+    const allocator = testing.allocator;
+    const initial = try mergeChangelogDocument(allocator, "", "## v0.1.0 (2026-12-17)\n\n### Features\n\n- initial\n");
+    defer allocator.free(initial);
+    try testing.expectEqualStrings("# Changelog\n\n## v0.1.0 (2026-12-17)\n\n### Features\n\n- initial\n", initial);
+
+    const updated = try mergeChangelogDocument(allocator, initial, "## v0.2.0 (2026-12-18)\n\n### Bug Fixes\n\n- fix crash\n");
+    defer allocator.free(updated);
+    try testing.expectEqualStrings(
+        "# Changelog\n\n## v0.2.0 (2026-12-18)\n\n### Bug Fixes\n\n- fix crash\n\n## v0.1.0 (2026-12-17)\n\n### Features\n\n- initial\n",
+        updated,
+    );
 }
