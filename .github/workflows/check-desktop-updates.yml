@@ -58,7 +58,7 @@ jobs:
       macos_pending: ${{ steps.scan.outputs.macos_pending }}
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
       - name: Check desktop app and font versions
@@ -93,7 +93,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
       - uses: actions/download-artifact@v8
@@ -135,7 +135,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v6
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
       - uses: actions/download-artifact@v8
@@ -190,7 +190,7 @@ jobs:
         with:
           token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@v2
+      - uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
       - uses: actions/download-artifact@v8

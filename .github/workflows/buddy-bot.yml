@@ -133,7 +133,7 @@ jobs:
           persist-credentials: true
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
 
@@ -217,17 +217,15 @@ jobs:
           persist-credentials: true
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
 
       - name: Setup PHP and Composer (if needed)
         if: ${{ hashFiles('composer.json') != '' }}
-        uses: shivammathur/setup-php@v2
+        uses: ./packages/action/bun
         with:
-          php-version: '8.4'
-          tools: composer
-          coverage: none
+          packages: bun.com@1.4.4 php.net@~8.4.0 getcomposer.org
 
       - name: Install Composer dependencies (if needed)
         if: ${{ hashFiles('composer.json') != '' }}
@@ -336,7 +334,7 @@ jobs:
           token: ${{ secrets.BUDDY_BOT_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
 

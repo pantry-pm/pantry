@@ -40,7 +40,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: ./packages/action/bun
         with:
           bun-version: 1.4.4
 
