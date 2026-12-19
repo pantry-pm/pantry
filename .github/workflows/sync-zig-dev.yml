@@ -26,9 +26,9 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Setup Pantry
-        uses: ./packages/action
+        uses: ./packages/action/bun
         with:
-          install: 'false'
+          packages: bun.com@1.4.4
 
       - name: Install archive and signature tools
         run: |

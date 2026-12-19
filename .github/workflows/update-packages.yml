@@ -76,9 +76,8 @@ jobs:
           fetch-depth: 0
 
       - name: Install the declared catalog runtime, compiler and Git through Pantry
-        uses: ./packages/action
+        uses: ./packages/action/bun
         with:
-          install: 'false'
           packages: bun.com@1.4.4 ziglang.org@0.17.1 git-scm.org@2.53.0
 
       # Last word on node_modules. Any step below can rely on the hoisted

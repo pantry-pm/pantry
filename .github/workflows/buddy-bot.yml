@@ -172,10 +172,10 @@ jobs:
 
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
             echo "📋 Running in DRY RUN mode..."
-            bunx buddy-bot update-check --dry-run --verbose
+            bunx --bun buddy-bot update-check --dry-run --verbose
           else
             echo "🔄 Running in LIVE mode..."
-            bunx buddy-bot update-check --verbose
+            bunx --bun buddy-bot update-check --verbose
           fi
 
         env:
@@ -266,15 +266,15 @@ jobs:
 
           if [ "$PACKAGES" != "" ]; then
             if [ "$VERBOSE" = "true" ]; then
-              bunx buddy-bot update --packages "$PACKAGES" --verbose
+              bunx --bun buddy-bot update --packages "$PACKAGES" --verbose
             else
-              bunx buddy-bot update --packages "$PACKAGES"
+              bunx --bun buddy-bot update --packages "$PACKAGES"
             fi
           else
             if [ "$VERBOSE" = "true" ]; then
-              bunx buddy-bot update --strategy "$STRATEGY" --verbose
+              bunx --bun buddy-bot update --strategy "$STRATEGY" --verbose
             else
-              bunx buddy-bot update --strategy "$STRATEGY"
+              bunx --bun buddy-bot update --strategy "$STRATEGY"
             fi
           fi
 
@@ -398,7 +398,7 @@ jobs:
           set +e
 
           # Build the command safely as an argument array (never eval untrusted input)
-          CMD=(bunx buddy-bot dashboard)
+          CMD=(bunx --bun buddy-bot dashboard)
 
           if [ -n "$TITLE" ]; then
             CMD+=(--title "$TITLE")
@@ -422,9 +422,9 @@ jobs:
             # Run scan to show what would be included
             echo "🔍 Scanning for dependencies that would be included:"
             if [ "$VERBOSE" = "true" ]; then
-              bunx buddy-bot scan --verbose
+              bunx --bun buddy-bot scan --verbose
             else
-              bunx buddy-bot scan
+              bunx --bun buddy-bot scan
             fi
           else
             echo "🚀 Executing dashboard update:"

@@ -39,9 +39,8 @@ jobs:
           ref: main
           fetch-depth: 0
           token: ${{ secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}
-      - uses: ./packages/action
+      - uses: ./packages/action/bun
         with:
-          install: 'false'
           packages: bun.com@1.4.4
       - name: Recover pending publications and record verified receipts
         env:
