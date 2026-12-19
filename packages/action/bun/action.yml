@@ -1,0 +1,32 @@
+name: Bootstrap Bun and Pantry tools
+description: Verify a pinned Bun release on Linux or macOS and optionally install tools through Pantry under Bun.
+inputs:
+  bun-version:
+    description: Exact bootstrap version in the checksum manifest
+    default: '1.4.4'
+  version:
+    description: Pantry CLI version when packages are requested
+    default: latest
+  packages:
+    description: Space-separated Pantry package specs for a setup-only install
+    default: ''
+  github-token:
+    description: Authenticate upstream release lookups
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Verify and activate Bun
+      shell: bash
+      env:
+        BUN_VERSION: ${{ inputs.bun-version }}
+      run: bash "$GITHUB_ACTION_PATH/bootstrap.sh"
+    - name: Install managed tools with Bun
+      if: inputs.packages != ''
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_PACKAGES: ${{ inputs.packages }}
+        INPUT_INSTALL: 'false'
+        PANTRY_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bun --no-env-file "$GITHUB_ACTION_PATH/../dist/index.js"

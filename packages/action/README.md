@@ -638,3 +638,15 @@ Made with 💙
 
 <!-- [codecov-src]: https://img.shields.io/codecov/c/gh/pantry-pm/pantry-installer/main?style=flat-square
 [codecov-href]: https://codecov.io/gh/pantry-pm/pantry-installer -->
+
+### Bun-only setup on Linux and macOS
+
+Use `pantry-pm/pantry/packages/action/bun@<commit>` for a checksum-pinned
+Bun bootstrap on x64 or arm64. Set `bun-version` to a version in
+`bun/checksums.txt`. Supplying `packages` also runs the Pantry setup bundle
+with Bun and `install: false`. The `version` input pins the Pantry CLI.
+Include an explicit Bun package pin when provisioning additional tools.
+
+This composite action does not restore the GitHub dependency cache. Keep
+the full action for Windows, workspace installs, services, signing, releases
+and any setup that needs GitHub cache credentials or post-job cleanup.
