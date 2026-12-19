@@ -97,7 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DTSX_VERSION: ${{ steps.version.outputs.version }}
-        run: node .dtsx-release-verifier/scripts/prepare-dtsx.mjs --tag "v$DTSX_VERSION" --out "$RUNNER_TEMP/dtsx-qualified-release"
+        run: bun .dtsx-release-verifier/scripts/prepare-dtsx.mjs --tag "v$DTSX_VERSION" --out "$RUNNER_TEMP/dtsx-qualified-release"
 
       - name: Set build matrix
         id: matrix

@@ -48,7 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: node .dtsx-release-verifier/scripts/prepare-dtsx.mjs --tag "$RELEASE_TAG" --out "$RUNNER_TEMP/dtsx-qualified-release"
+        run: bun .dtsx-release-verifier/scripts/prepare-dtsx.mjs --tag "$RELEASE_TAG" --out "$RUNNER_TEMP/dtsx-qualified-release"
       - name: Verify the actual public CLI and strict installed contracts
         id: native-contract
         env:
