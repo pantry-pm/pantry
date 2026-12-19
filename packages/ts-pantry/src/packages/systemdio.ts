@@ -3,7 +3,7 @@
  *
  * @domain `systemd.io`
  * @programs `busctl`, `coredumpctl`, `hostnamectl`, `journalctl`, `kernel-install`, ... (+48 more)
- * @version `263` (67 versions available)
+ * @version `263` (68 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install systemd.io`
@@ -157,6 +157,7 @@ export const systemdioPackage = {
     '262.2',
     '262.1',
     '262',
+    '261.6',
     '261.5',
     '261.4',
     '261.3',

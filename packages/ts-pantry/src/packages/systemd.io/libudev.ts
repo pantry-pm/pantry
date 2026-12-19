@@ -2,7 +2,7 @@
  * **libudev** - Native libudev shared library and development interface.
  *
  * @domain `systemd.io/libudev`
- * @version `263` (26 versions available)
+ * @version `263` (27 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install systemd.io/libudev`
@@ -72,6 +72,7 @@ export const libudevPackage = {
     '262.2',
     '262.1',
     '262',
+    '261.6',
     '261.5',
     '261.4',
     '261.3',
