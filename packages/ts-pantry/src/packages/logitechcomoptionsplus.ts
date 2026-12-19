@@ -20,6 +20,7 @@ export const logitechcomoptionsplusPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '3.10.1050079',
     '3.0.1033036',
     '2.3.879545',
   ] as const,

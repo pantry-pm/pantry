@@ -3,7 +3,7 @@
  *
  * @domain `spotify.com`
  * @programs `spotify`
- * @version `1.3.13.2972` (5 versions available)
+ * @version `1.3.14.3042` (6 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install spotify.com`
@@ -22,6 +22,7 @@ export const spotifycomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.3.14.3042',
     '1.3.13.2972',
     '1.3.12.2781',
     '1.2.52',
