@@ -760,7 +760,6 @@ import { luvPackage } from './github.com/luvit/luv'
 import { invoicePackage } from './github.com/maaslalani/invoice'
 import { rswiftPackage } from './github.com/mac-cain13/R.swift'
 import { mailPackage } from './github.com/mail-os/mail'
-import { zigSearchPackage } from './github.com/zig-utils/zig-search'
 import { mambaPackage } from './github.com/mamba-org/mamba'
 import { microPackage } from './github.com/mamba-org/micro'
 import { sdl2_pangoPackage } from './github.com/markuskimius/SDL2_Pango'
@@ -914,6 +913,7 @@ import { mintPackage } from './github.com/yonaskolb/Mint'
 import { xcodegenPackage } from './github.com/yonaskolb/XcodeGen'
 import { jsonlintPackage } from './github.com/zaach/jsonlint'
 import { kubescorePackage } from './github.com/zegl/kube-score'
+import { zigSearchPackage } from './github.com/zig-utils/zig-search'
 import { zshautosuggestionsPackage } from './github.com/zsh-users/zsh-autosuggestions'
 import { zshcompletionsPackage } from './github.com/zsh-users/zsh-completions'
 import { zshsyntaxhighlightingPackage } from './github.com/zsh-users/zsh-syntax-highlighting'
@@ -3090,7 +3090,6 @@ export interface Pantry {
   githubcommaccain13: typeof rswiftPackage
 
   githubcommailos: typeof mailPackage
-  githubcomzigutilszigsearch: typeof zigSearchPackage
 
   githubcommambaorg: typeof mambaPackage
 
@@ -3397,6 +3396,8 @@ export interface Pantry {
   githubcomzaach: typeof jsonlintPackage
   kube_score: typeof kubescorePackage
   githubcomzegl: typeof kubescorePackage
+  zig_search: typeof zigSearchPackage
+  githubcomzigutils: typeof zigSearchPackage
   zsh_autosuggestions: typeof zshautosuggestionsPackage
   githubcomzshusers: typeof zshautosuggestionsPackage
   zsh_completions: typeof zshcompletionsPackage
@@ -5670,8 +5671,6 @@ export interface Pantry {
   mactop: typeof mactopPackage
   macvim: typeof macvimorgPackage
   mail: typeof mailPackage
-  'zig-search': typeof zigSearchPackage
-  zigsearch: typeof zigSearchPackage
   mailpit: typeof mailpitPackage
   make: typeof gnuorgmakePackage
   'mako-render': typeof makotemplatesorgPackage
@@ -6505,6 +6504,8 @@ export interface Pantry {
   zellij: typeof cratesiozellijPackage
   zeromq: typeof zeromqorgPackage
   zig: typeof ziglangorgPackage
+  'zig-search': typeof zigSearchPackage
+  zigsearch: typeof zigSearchPackage
   zimg: typeof zimgPackage
   zip: typeof zipPackage
   zippy: typeof zippyPackage
@@ -7836,7 +7837,6 @@ export const pantry: Pantry = {
   githubcommaccain13: rswiftPackage,
 
   githubcommailos: mailPackage,
-  githubcomzigutilszigsearch: zigSearchPackage,
 
   githubcommambaorg: mambaPackage,
 
@@ -8143,6 +8143,8 @@ export const pantry: Pantry = {
   githubcomzaach: jsonlintPackage,
   kube_score: kubescorePackage,
   githubcomzegl: kubescorePackage,
+  zig_search: zigSearchPackage,
+  githubcomzigutils: zigSearchPackage,
   zsh_autosuggestions: zshautosuggestionsPackage,
   githubcomzshusers: zshautosuggestionsPackage,
   zsh_completions: zshcompletionsPackage,
@@ -10416,8 +10418,6 @@ export const pantry: Pantry = {
   mactop: mactopPackage,
   macvim: macvimorgPackage,
   mail: mailPackage,
-  'zig-search': zigSearchPackage,
-  zigsearch: zigSearchPackage,
   mailpit: mailpitPackage,
   make: gnuorgmakePackage,
   'mako-render': makotemplatesorgPackage,
@@ -11251,6 +11251,8 @@ export const pantry: Pantry = {
   zellij: cratesiozellijPackage,
   zeromq: zeromqorgPackage,
   zig: ziglangorgPackage,
+  'zig-search': zigSearchPackage,
+  zigsearch: zigSearchPackage,
   zimg: zimgPackage,
   zip: zipPackage,
   zippy: zippyPackage,
