@@ -45,7 +45,7 @@ export const PACKAGE_ALIASES: Record<string, string> = {
 } as const
 
 /**
- * List of all known packages (1666 total)
+ * List of all known packages (1668 total)
  */
 export const ALL_KNOWN_PACKAGES: readonly string[] = [
   'abseil.io',
@@ -726,7 +726,6 @@ export const ALL_KNOWN_PACKAGES: readonly string[] = [
   'github.com/maaslalani/invoice',
   'github.com/mac-cain13/R.swift',
   'github.com/mail-os/mail',
-  'github.com/zig-utils/zig-search',
   'github.com/mamba-org/mamba',
   'github.com/mamba-org/micro',
   'github.com/markuskimius/SDL2_Pango',
@@ -878,6 +877,7 @@ export const ALL_KNOWN_PACKAGES: readonly string[] = [
   'github.com/yonaskolb/XcodeGen',
   'github.com/zaach/jsonlint',
   'github.com/zegl/kube-score',
+  'github.com/zig-utils/zig-search',
   'github.com/zsh-users/zsh-autosuggestions',
   'github.com/zsh-users/zsh-completions',
   'github.com/zsh-users/zsh-syntax-highlighting',
