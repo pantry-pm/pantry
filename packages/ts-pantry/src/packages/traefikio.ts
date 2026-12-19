@@ -3,7 +3,7 @@
  *
  * @domain `traefik.io`
  * @programs `traefik`
- * @version `3.8.2` (100 versions available)
+ * @version `3.8.3` (102 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install traefik.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "traefik"
  * console.log(pkg.description) // "The Cloud Native Application Proxy"
  * console.log(pkg.programs)    // ["traefik"]
- * console.log(pkg.versions[0]) // "3.8.2" (latest)
+ * console.log(pkg.versions[0]) // "3.8.3" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/traefik-io.md
@@ -67,9 +67,11 @@ export const traefikioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.8.3',
     '3.8.2',
     '3.8.1',
     '3.8.0',
+    '3.7.23',
     '3.7.22',
     '3.7.21',
     '3.7.20',

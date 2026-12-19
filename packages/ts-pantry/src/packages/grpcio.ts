@@ -3,7 +3,7 @@
  *
  * @domain `grpc.io`
  * @programs `grpc_csharp_plugin`, `grpc_node_plugin`, `grpc_cpp_plugin`, `grpc_python_plugin`, `grpc_objective_c_plugin`, ... (+2 more)
- * @version `1.86.1` (56 versions available)
+ * @version `1.86.1` (57 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install grpc.io`
@@ -100,6 +100,7 @@ export const grpcioPackage = {
     '1.85.2',
     '1.85.1',
     '1.85.0',
+    '1.84.5',
     '1.84.4',
     '1.84.3',
     '1.84.2',

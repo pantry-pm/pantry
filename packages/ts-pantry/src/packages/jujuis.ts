@@ -3,7 +3,7 @@
  *
  * @domain `juju.is`
  * @programs `juju`
- * @version `4.0.17` (71 versions available)
+ * @version `4.1.0` (72 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install juju.is`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "juju"
  * console.log(pkg.description) // "Orchestration engine that enables the deploymen..."
  * console.log(pkg.programs)    // ["juju"]
- * console.log(pkg.versions[0]) // "4.0.17" (latest)
+ * console.log(pkg.versions[0]) // "4.1.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/juju-is.md
@@ -67,6 +67,7 @@ export const jujuisPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '4.1.0',
     '4.0.17',
     '4.0.16',
     '4.0.15',

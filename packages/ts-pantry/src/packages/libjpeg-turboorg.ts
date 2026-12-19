@@ -3,7 +3,7 @@
  *
  * @domain `libjpeg-turbo.org`
  * @programs `cjpeg`, `djpeg`, `jpegtran`, `rdjpgcom`, `tjbench`, ... (+1 more)
- * @version `3.2.1` (20 versions available)
+ * @version `3.2.2` (21 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install libjpeg-turbo.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "libjpeg-turbo"
  * console.log(pkg.description) // "Main libjpeg-turbo repository"
  * console.log(pkg.programs)    // ["cjpeg", "djpeg", ...]
- * console.log(pkg.versions[0]) // "3.2.1" (latest)
+ * console.log(pkg.versions[0]) // "3.2.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/libjpeg-turbo-org.md
@@ -72,6 +72,7 @@ export const libjpegturboorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.2.2',
     '3.2.1',
     '3.2.0',
     '3.1.4.1',

@@ -23,6 +23,7 @@ export const dragonflydbioPackage = {
   ] as const,
   buildDependencies: [] as const,
   versions: [
+    '2.2.1',
     '2.2.0',
     '2.1',
     '2.0.9',

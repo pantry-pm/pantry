@@ -3,7 +3,7 @@
  *
  * @domain `figma.com`
  * @programs `figma`
- * @version `126.12.8` (7 versions available)
+ * @version `126.13.7` (8 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install figma.com`
@@ -22,6 +22,7 @@ export const figmacomPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '126.13.7',
     '126.12.8',
     '126.11.11',
     '126.11.9',

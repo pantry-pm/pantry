@@ -3,7 +3,7 @@
  *
  * @domain `typescriptlang.org`
  * @programs `tsc`
- * @version `6.0.2` (16 versions available)
+ * @version `7.1.2` (31 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install typescriptlang.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "tsc"
  * console.log(pkg.description) // "TypeScript is a superset of JavaScript that com..."
  * console.log(pkg.programs)    // ["tsc"]
- * console.log(pkg.versions[0]) // "6.0.2" (latest)
+ * console.log(pkg.versions[0]) // "7.1.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/typescriptlang-org.md
@@ -74,6 +74,7 @@ export const typescriptlangorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '7.1.2',
     '7.0.2',
     '6.0.3',
     '6.0.2',

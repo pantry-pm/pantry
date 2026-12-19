@@ -3,7 +3,7 @@
  *
  * @domain `talos.dev`
  * @programs `talosctl`
- * @version `1.14.8` (56 versions available)
+ * @version `1.14.8` (57 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install talos.dev`
@@ -79,6 +79,7 @@ export const talosdevPackage = {
     '1.14.2',
     '1.14.1',
     '1.14.0',
+    '1.13.14',
     '1.13.13',
     '1.13.12',
     '1.13.11',

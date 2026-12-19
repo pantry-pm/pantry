@@ -3,7 +3,7 @@
  *
  * @domain `systemd.io`
  * @programs `busctl`, `coredumpctl`, `hostnamectl`, `journalctl`, `kernel-install`, ... (+48 more)
- * @version `262.2` (65 versions available)
+ * @version `263` (67 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install systemd.io`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "systemd"
  * console.log(pkg.description) // "The systemd System and Service Manager "
  * console.log(pkg.programs)    // ["busctl", "coredumpctl", ...]
- * console.log(pkg.versions[0]) // "262.2" (latest)
+ * console.log(pkg.versions[0]) // "263" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/systemd-io.md
@@ -152,6 +152,8 @@ export const systemdioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '263',
+    '262.3',
     '262.2',
     '262.1',
     '262',

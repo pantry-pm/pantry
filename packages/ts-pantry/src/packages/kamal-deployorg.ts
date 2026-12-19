@@ -3,7 +3,7 @@
  *
  * @domain `kamal-deploy.org`
  * @programs `kamal`
- * @version `2.12.0` (20 versions available)
+ * @version `2.13.0` (21 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install kamal-deploy.org`
@@ -17,7 +17,7 @@
  * const pkg = pantry.kamaldeployorg
  * console.log(pkg.name)        // "kamal-deploy"
  * console.log(pkg.programs)    // ["kamal"]
- * console.log(pkg.versions[0]) // "2.12.0" (latest)
+ * console.log(pkg.versions[0]) // "2.13.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/kamal-deploy-org.md
@@ -73,6 +73,7 @@ export const kamaldeployorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.13.0',
     '2.12.0',
     '2.11.0',
     '2.10.1',

@@ -3,7 +3,7 @@
  *
  * @domain `swift.org`
  * @programs `docc`, `dsymutil`, `sourcekit-lsp`, `swift-api-checker.py`, `swift-build-sdk-interfaces`, ... (+20 more)
- * @version `6.4.3` (61 versions available)
+ * @version `6.4.4` (62 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install swift.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "swift"
  * console.log(pkg.description) // "The Swift Programming Language"
  * console.log(pkg.programs)    // ["docc", "dsymutil", ...]
- * console.log(pkg.versions[0]) // "6.4.3" (latest)
+ * console.log(pkg.versions[0]) // "6.4.4" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/swift-org.md
@@ -91,6 +91,7 @@ export const swiftorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '6.4.4',
     '6.4.3',
     '6.4.2',
     '6.4.1',

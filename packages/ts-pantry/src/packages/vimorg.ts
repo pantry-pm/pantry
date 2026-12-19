@@ -3,7 +3,7 @@
  *
  * @domain `vim.org`
  * @programs `vim`, `vi`
- * @version `9.2.1523` (3407 versions available)
+ * @version `9.2.1547` (3427 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install vim.org`
@@ -25,7 +25,7 @@
  * console.log(pkg.name)        // "vim"
  * console.log(pkg.description) // "The official Vim repository"
  * console.log(pkg.programs)    // ["vim", "vi"]
- * console.log(pkg.versions[0]) // "9.2.1523" (latest)
+ * console.log(pkg.versions[0]) // "9.2.1547" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/vim-org.md
@@ -85,6 +85,26 @@ export const vimPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '9.2.1547',
+    '9.2.1546',
+    '9.2.1545',
+    '9.2.1544',
+    '9.2.1543',
+    '9.2.1542',
+    '9.2.1541',
+    '9.2.1540',
+    '9.2.1539',
+    '9.2.1538',
+    '9.2.1537',
+    '9.2.1536',
+    '9.2.1535',
+    '9.2.1534',
+    '9.2.1533',
+    '9.2.1532',
+    '9.2.1531',
+    '9.2.1530',
+    '9.2.1529',
+    '9.2.1528',
     '9.2.1523',
     '9.2.1522',
     '9.2.1521',

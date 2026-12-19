@@ -3,7 +3,7 @@
  *
  * @domain `cmake.org`
  * @programs `cmake`, `ccmake`, `cpack`, `ctest`
- * @version `4.5.1` (101 versions available)
+ * @version `4.5.2` (105 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install cmake.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "cmake"
  * console.log(pkg.description) // "Mirror of CMake upstream repository"
  * console.log(pkg.programs)    // ["cmake", "ccmake", ...]
- * console.log(pkg.versions[0]) // "4.5.1" (latest)
+ * console.log(pkg.versions[0]) // "4.5.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/cmake-org.md
@@ -83,14 +83,17 @@ export const cmakePackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '4.5.2',
     '4.5.1',
     '4.5.0',
+    '4.4.6',
     '4.4.5',
     '4.4.4',
     '4.4.3',
     '4.4.2',
     '4.4.1',
     '4.4.0',
+    '4.3.7',
     '4.3.6',
     '4.3.5',
     '4.3.4',
@@ -98,6 +101,7 @@ export const cmakePackage = {
     '4.3.2',
     '4.3.1',
     '4.3.0',
+    '4.2.9',
     '4.2.8',
     '4.2.7',
     '4.2.6',

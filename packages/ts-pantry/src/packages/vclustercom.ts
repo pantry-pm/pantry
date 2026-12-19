@@ -3,7 +3,7 @@
  *
  * @domain `vcluster.com`
  * @programs `vcluster`
- * @version `0.38.0` (59 versions available)
+ * @version `0.38.1` (61 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install vcluster.com`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "vcluster"
  * console.log(pkg.description) // "vCluster - Create fully functional virtual Kube..."
  * console.log(pkg.programs)    // ["vcluster"]
- * console.log(pkg.versions[0]) // "0.38.0" (latest)
+ * console.log(pkg.versions[0]) // "0.38.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/vcluster-com.md
@@ -79,7 +79,9 @@ export const vclustercomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.38.1',
     '0.38.0',
+    '0.37.9',
     '0.37.8',
     '0.37.7',
     '0.37.6',

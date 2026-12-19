@@ -3,7 +3,7 @@
  *
  * @domain `element.io`
  * @programs `element`
- * @version `1.12.37` (18 versions available)
+ * @version `1.12.38` (19 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install element.io`
@@ -22,6 +22,7 @@ export const elementioPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.12.38',
     '1.12.37',
     '1.12.36',
     '1.12.35',

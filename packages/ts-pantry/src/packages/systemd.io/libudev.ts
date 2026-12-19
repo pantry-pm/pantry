@@ -2,7 +2,7 @@
  * **libudev** - Native libudev shared library and development interface.
  *
  * @domain `systemd.io/libudev`
- * @version `262.2` (24 versions available)
+ * @version `263` (26 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install systemd.io/libudev`
@@ -16,7 +16,7 @@
  * const pkg = pantry.systemdiolibudev
  * console.log(pkg.name)        // "libudev"
  * console.log(pkg.description) // "Native libudev shared library and development i..."
- * console.log(pkg.versions[0]) // "262.2" (latest)
+ * console.log(pkg.versions[0]) // "263" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/systemd-io/libudev.md
@@ -67,6 +67,8 @@ export const libudevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '263',
+    '262.3',
     '262.2',
     '262.1',
     '262',

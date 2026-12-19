@@ -3,7 +3,7 @@
  *
  * @domain `github.com/desktop`
  * @programs `github-desktop`
- * @version `4.0.0` (8 versions available)
+ * @version `4.0.1` (9 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install github.com/desktop`
@@ -22,6 +22,7 @@ export const githubcomdesktopPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '4.0.1',
     '4.0.0',
     '3.7.2',
     '3.7.1',

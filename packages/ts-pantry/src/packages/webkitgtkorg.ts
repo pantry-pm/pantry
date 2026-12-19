@@ -2,7 +2,7 @@
  * **webkitgtk** - WebKit rendering engine for GTK, providing the webkit2gtk-4.1 API
  *
  * @domain `webkitgtk.org`
- * @version `2.55.1` (21 versions available)
+ * @version `2.55.2` (22 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install webkitgtk.org`
@@ -17,7 +17,7 @@
  * const pkg = pantry.webkitgtkorg
  * console.log(pkg.name)        // "webkitgtk"
  * console.log(pkg.description) // "WebKit rendering engine for GTK, providing the ..."
- * console.log(pkg.versions[0]) // "2.55.1" (latest)
+ * console.log(pkg.versions[0]) // "2.55.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/webkitgtk-org.md
@@ -89,6 +89,7 @@ export const webkitgtkorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.55.2',
     '2.55.1',
     '2.54.5',
     '2.54.4',

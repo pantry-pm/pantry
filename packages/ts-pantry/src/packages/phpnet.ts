@@ -3,7 +3,7 @@
  *
  * @domain `php.net`
  * @programs `phar`, `php`, `php-cgi`, `php-config`, `phpdbg`, ... (+2 more)
- * @version `8.6.0` (154 versions available)
+ * @version `8.6.1` (157 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install php.net`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "php"
  * console.log(pkg.description) // "General-purpose scripting language"
  * console.log(pkg.programs)    // ["phar", "php", ...]
- * console.log(pkg.versions[0]) // "8.6.0" (latest)
+ * console.log(pkg.versions[0]) // "8.6.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/php-net.md
@@ -116,32 +116,38 @@ export const phpPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '8.6.1',
     '8.6.0',
+    '8.5.14',
     '8.5.13',
     '8.5.12',
     '8.5.11',
     '8.5.10',
     '8.5.9',
     '8.5.8',
-    '8.5.7',
     '8.5.7RC2',
     '8.5.7RC1',
-    '8.5.6',
+    '8.5.7',
     '8.5.6RC3',
     '8.5.6RC2',
     '8.5.6RC1',
-    '8.5.5',
+    '8.5.6',
     '8.5.5RC1',
-    '8.5.4',
+    '8.5.5',
     '8.5.4RC1',
-    '8.5.3',
+    '8.5.4',
     '8.5.3RC1',
-    '8.5.2',
+    '8.5.3',
     '8.5.2RC1',
-    '8.5.1',
+    '8.5.2',
     '8.5.1RC2',
     '8.5.1RC1',
-    '8.5.0',
+    '8.5.1',
+    '8.5.0RC5',
+    '8.5.0RC4',
+    '8.5.0RC3',
+    '8.5.0RC2',
+    '8.5.0RC1',
     '8.5.0beta3',
     '8.5.0beta2',
     '8.5.0beta1',
@@ -149,35 +155,32 @@ export const phpPackage = {
     '8.5.0alpha3',
     '8.5.0alpha2',
     '8.5.0alpha1',
-    '8.5.0RC5',
-    '8.5.0RC4',
-    '8.5.0RC3',
-    '8.5.0RC2',
-    '8.5.0RC1',
+    '8.5.0',
+    '8.4.29',
     '8.4.28',
     '8.4.27',
     '8.4.26',
     '8.4.25',
     '8.4.24',
     '8.4.23',
-    '8.4.22',
     '8.4.22RC1',
-    '8.4.21',
+    '8.4.22',
     '8.4.21RC1',
-    '8.4.20',
+    '8.4.21',
     '8.4.20RC1',
-    '8.4.19',
+    '8.4.20',
     '8.4.19RC1',
-    '8.4.18',
+    '8.4.19',
     '8.4.18RC1',
-    '8.4.17',
+    '8.4.18',
     '8.4.17RC1',
-    '8.4.16',
+    '8.4.17',
     '8.4.16RC1',
-    '8.4.15',
+    '8.4.16',
     '8.4.15RC1',
-    '8.4.14',
+    '8.4.15',
     '8.4.14RC1',
+    '8.4.14',
     '8.4.13',
     '8.4.12',
     '8.4.11',

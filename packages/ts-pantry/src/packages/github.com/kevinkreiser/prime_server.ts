@@ -16,7 +16,7 @@
  *
  * const pkg = pantry.prime_server
  * console.log(pkg.name)        // "prime_server"
- * console.log(pkg.versions[0]) // "0.14.0" (latest)
+ * console.log(pkg.versions[0]) // "0.14.1" (latest)
  * ```
  */
 export const primeserverPackage = {
@@ -75,6 +75,7 @@ export const primeserverPackage = {
   * Available versions from newest to oldest.
   */
   versions: [
+    '0.14.1',
     '0.14.0',
     '0.13.2',
     '0.13.1',

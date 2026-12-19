@@ -3,7 +3,7 @@
  *
  * @domain `openshift.com`
  * @programs `oc`
- * @version `5.0.5` (1169 versions available)
+ * @version `5.0.7` (1173 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install openshift.com`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "oc"
  * console.log(pkg.description) // "The OpenShift Command Line, part of OKD"
  * console.log(pkg.programs)    // ["oc"]
- * console.log(pkg.versions[0]) // "5.0.5" (latest)
+ * console.log(pkg.versions[0]) // "5.0.7" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/openshift-com.md
@@ -77,12 +77,16 @@ export const openshiftcomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '5.0.7',
+    '5.0.6',
     '5.0.5',
     '5.0.4',
     '5.0.3',
     '5.0.2',
     '5.0.1',
     '5.0.0',
+    '4.22.28',
+    '4.22.27',
     '4.22.26',
     '4.22.25',
     '4.22.24',

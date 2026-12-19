@@ -3,7 +3,7 @@
  *
  * @domain `github.com/chainguard-dev/apko`
  * @programs `apko`
- * @version `1.5.17` (205 versions available)
+ * @version `1.5.22` (210 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install github.com/chainguard-dev/apko`
@@ -17,7 +17,7 @@
  * console.log(pkg.name)        // "apko"
  * console.log(pkg.description) // "Build OCI images from APK packages directly wit..."
  * console.log(pkg.programs)    // ["apko"]
- * console.log(pkg.versions[0]) // "1.5.17" (latest)
+ * console.log(pkg.versions[0]) // "1.5.22" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/github-com/chainguard-dev/apko.md
@@ -60,6 +60,11 @@ export const apkoPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.5.22',
+    '1.5.21',
+    '1.5.20',
+    '1.5.19',
+    '1.5.18',
     '1.5.17',
     '1.5.16',
     '1.5.15',

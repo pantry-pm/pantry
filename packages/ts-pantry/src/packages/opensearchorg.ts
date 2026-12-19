@@ -3,7 +3,7 @@
  *
  * @domain `opensearch.org`
  * @programs `opensearch`, `opensearch-keystore`, `opensearch-plugin`, `opensearch-shard`
- * @version `3.10.1` (60 versions available)
+ * @version `3.10.1` (61 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install opensearch.org`
@@ -99,6 +99,7 @@ export const opensearchorgPackage = {
     '3.0.0',
     '3.0.0-beta1',
     '3.0.0-alpha1',
+    '2.19.9',
     '2.19.8',
     '2.19.7',
     '2.19.6',
