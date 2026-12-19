@@ -150,7 +150,7 @@ describe('Mac App Store release delivery', () => {
   test('rejects mismatched platform and extension or unsafe IPA entries', async () => {
     expect(() => resolveAppStorePlatform('/tmp/VPN.ipa', 'macos')).toThrow('does not match artifact extension')
     expect(() => resolveAppStorePlatform('/tmp/App.pkg', 'ios')).toThrow('does not match artifact extension')
-    expect(() => resolveAppStorePlatform('/tmp/App.dmg', 'auto')).toThrow('.pkg (macOS) or .ipa (iOS)')
+    expect(() => resolveAppStorePlatform('/tmp/App.dmg', 'auto')).toThrow('.pkg (macOS) or .ipa (iOS/tvOS)')
 
     await expect(deliverReleaseToAppStore({
       package: packageFixture('VPN.ipa'),
