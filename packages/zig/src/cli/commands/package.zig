@@ -3719,7 +3719,7 @@ fn trustCall(
             style.print("\n  npm wants two-factor approval. Approve it in your browser:\n    {s}\n", .{web.auth_url});
             _ = openInBrowser(allocator, web.auth_url);
             style.print("  Waiting for approval...\n", .{});
-            otp.* = npm_trust.awaitWebAuth(client, web.done_url, auth_token, 300, &.{}) catch |err| {
+            otp.* = npm_trust.awaitWebAuth(client, web.done_url, auth_token, 300, &npm_trust.web_trust_headers) catch |err| {
                 style.print("  Browser approval didn't complete ({any}).\n", .{err});
                 return err;
             };

@@ -227,6 +227,7 @@ jobs:
           cd packages/zig
           zig build -Doptimize=Debug -j2
           PANTRY_SOURCE_CLI="$PWD/zig-out/bin/pantry" bun test test/workspace-companion-e2e.test.ts
+          PANTRY_SOURCE_CLI="$PWD/zig-out/bin/pantry" bun test test/publisher-trust-e2e.test.ts
 
       - name: Test source CLI update metadata and installation results
         if: ${{ !cancelled() && steps.source_cli.outcome == 'success' }}

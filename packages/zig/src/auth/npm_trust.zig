@@ -57,6 +57,13 @@ pub const Response = struct {
     }
 };
 
+/// Ask for npm's browser challenge on trust operations, as npm trust does.
+/// Accounts that only offer a code can still respond with a plain EOTP.
+pub const web_trust_headers = [_]http.Header{
+    .{ .name = "npm-auth-type", .value = "web" },
+    .{ .name = "npm-command", .value = "trust" },
+};
+
 /// One trust request. `id` names a configuration (DELETE); `body` is sent
 /// as JSON (POST); `otp` goes in `npm-otp`.
 pub fn request(
@@ -76,7 +83,7 @@ pub fn request(
     else
         try std.fmt.allocPrint(allocator, "{s}/-/package/{s}/trust", .{ client.registry_url, encoded });
     defer allocator.free(url);
-    return send(client, method, url, body, auth_token, otp, &.{});
+    return send(client, method, url, body, auth_token, otp, &web_trust_headers);
 }
 
 /// One request to the registry: authorized when there's a token (logging
