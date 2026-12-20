@@ -3,7 +3,7 @@
  *
  * @domain `handbrake.fr`
  * @programs `handbrake`
- * @version `1.11.2` (49 versions available)
+ * @version `1.12.0` (50 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install handbrake.fr`
@@ -22,6 +22,7 @@ export const handbrakefrPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.12.0',
     '1.11.2',
     '1.11.1',
     '1.11.0',
