@@ -1,0 +1,10 @@
+{
+  "id": "50563216120-1",
+  "domains": [
+    "d2lang.com",
+    "github.com/ggerganov/llama.cpp",
+    "nushell.sh",
+    "systemd.io",
+    "systemd.io/libudev"
+  ]
+}
