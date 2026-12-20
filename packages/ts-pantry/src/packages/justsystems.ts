@@ -3,7 +3,7 @@
  *
  * @domain `just.systems`
  * @programs `just`
- * @version `1.59.0` (68 versions available)
+ * @version `1.60.0` (69 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install just.systems`
@@ -17,7 +17,7 @@
  * console.log(pkg.name)        // "just"
  * console.log(pkg.description) // "Handy way to save and run project-specific comm..."
  * console.log(pkg.programs)    // ["just"]
- * console.log(pkg.versions[0]) // "1.59.0" (latest)
+ * console.log(pkg.versions[0]) // "1.60.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/just-systems.md
@@ -60,6 +60,7 @@ export const justsystemsPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.60.0',
     '1.59.0',
     '1.58.0',
     '1.57.0',
