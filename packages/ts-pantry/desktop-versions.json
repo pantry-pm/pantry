@@ -842,13 +842,13 @@
           "host": "macos"
         }
       ],
-      "latest": "0.4.31+1",
-      "published": "0.4.31+1",
+      "latest": "0.4.32+3",
+      "published": "0.4.32+3",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://lmstudio.ai/download/latest/darwin/arm64",
-      "sourceFingerprint": "[\"https://installers.lmstudio.ai/darwin/arm64/0.4.31-1/LM-Studio-0.4.31-1-arm64.dmg\",\"\\\"646af9946151e7321bc5990a56164319\\\"\",\"Wed, 09 Dec 2026 16:41:36 GMT\",\"696446580\"]"
+      "sourceFingerprint": "[\"https://installers.lmstudio.ai/darwin/arm64/0.4.32-3/LM-Studio-0.4.32-3-arm64.dmg\",\"\\\"191666c8857c1d107043bb3f35f9a3d1\\\"\",\"Sat, 19 Dec 2026 23:52:49 GMT\",\"702233197\"]"
     },
     {
       "domain": "logitech.com/options-plus",
@@ -1036,8 +1036,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "0.40.24",
-      "published": "0.40.24",
+      "latest": "0.40.25",
+      "published": "0.40.25",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1278,8 +1278,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.1.4",
-      "published": "3.1.4",
+      "latest": "3.1.5",
+      "published": "3.1.5",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
