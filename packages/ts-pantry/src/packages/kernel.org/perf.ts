@@ -3,7 +3,7 @@
  *
  * @domain `kernel.org/perf`
  * @programs `perf`
- * @version `7.3.10` (59 versions available)
+ * @version `7.3.10` (60 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install kernel.org/perf`
@@ -94,6 +94,7 @@ export const perfPackage = {
     '7.2.13',
     '7.2.12',
     '7.2.11',
+    '6.18.70',
     '6.18.69',
     '6.18.68',
     '6.18.67',

@@ -1,0 +1,10 @@
+{
+  "id": "50664078217-1",
+  "domains": [
+    "github.com/ggerganov/llama.cpp",
+    "github.com/router-for-me/CLIProxyAPI",
+    "kernel.org/perf",
+    "mergestat.com/mergestat-lite",
+    "pulumi.io"
+  ]
+}

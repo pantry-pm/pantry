@@ -3,7 +3,7 @@
  *
  * @domain `mergestat.com/mergestat-lite`
  * @programs `mergestat`
- * @version `0.6.2` (2 versions available)
+ * @version `1.0.0` (35 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install mergestat.com/mergestat-lite`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "mergestat"
  * console.log(pkg.description) // "Query git repositories with SQL. Generate repor..."
  * console.log(pkg.programs)    // ["mergestat"]
- * console.log(pkg.versions[0]) // "0.6.2" (latest)
+ * console.log(pkg.versions[0]) // "1.0.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/mergestat-com/mergestat-lite.md
@@ -71,6 +71,7 @@ export const mergestatcommergestatlitePackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.0.0',
     '0.6.2',
     '0.6.1',
     '0.6.0',
