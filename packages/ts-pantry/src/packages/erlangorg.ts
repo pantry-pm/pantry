@@ -3,7 +3,7 @@
  *
  * @domain `erlang.org`
  * @programs `ct_run`, `dialyzer`, `epmd`, `erl`, `erlc`, ... (+4 more)
- * @version `29.2.1` (142 versions available)
+ * @version `29.2.1` (143 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install erlang.org`
@@ -97,6 +97,7 @@ export const erlangorgPackage = {
     '29.0.1',
     '29.0',
     '29.0-rc1',
+    '28.5.0.11',
     '28.5.0.10',
     '28.5.0.9',
     '28.5.0.8',
