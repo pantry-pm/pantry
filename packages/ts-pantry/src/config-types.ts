@@ -305,6 +305,15 @@ export interface PantryConfig extends PantryConfigBase {
     autoStart?: boolean | string[]
     shouldAutoStart?: boolean
     /**
+     * Named sets of services started and stopped together, on demand:
+     * `pantry start test` starts every service the `test` group lists. Unlike
+     * `autoStart`, nothing in a group starts by itself, which suits a service
+     * only some work needs, such as a second database the test suite also
+     * runs against. A group may not take the name of a built-in one (`db`,
+     * `monitoring`, `queue`, `web`), which wins.
+     */
+    groups?: Record<string, string[]>
+    /**
      * Services this project defines for itself: its own application server,
      * its queue worker, anything else that should be a managed process rather
      * than a terminal somebody has to remember to leave open.
