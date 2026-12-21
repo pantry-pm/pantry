@@ -3,7 +3,7 @@
  *
  * @domain `qpdf.sourceforge.io`
  * @programs `qpdf`
- * @version `release-qpdf-9.1.1` (51 versions available)
+ * @version `release-qpdf-9.1.1` (52 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install qpdf.sourceforge.io`
@@ -108,6 +108,7 @@ export const qpdfsourceforgeioPackage = {
     'release-qpdf-10.0.2',
     'release-qpdf-10.0.1',
     'release-qpdf-10.0.0',
+    '12.4.4',
     '12.4.3',
     '12.4.2',
     '12.4.1',
