@@ -169,13 +169,14 @@ pub const Registry = struct {
 
     /// Write via a temp file and rename, so a crash mid-write cannot leave a
     /// truncated registry — losing it would renumber every project's ports.
-    pub fn save(self: *Registry) !void {
-        const path = self.path orelse return;
-
+    /// The registry as the JSON document `ports.json` holds. One serializer
+    /// for the file and for `pantry services:ports --json`, so what a script
+    /// reads is exactly what pantry keeps. Caller owns the result.
+    pub fn toJson(self: *const Registry, allocator: std.mem.Allocator) ![]u8 {
         var buf = std.ArrayList(u8).empty;
-        defer buf.deinit(self.allocator);
+        errdefer buf.deinit(allocator);
 
-        try buf.appendSlice(self.allocator, "{\n  \"version\": 1,\n  \"assignments\": [\n");
+        try buf.appendSlice(allocator, "{\n  \"version\": 1,\n  \"assignments\": [\n");
         for (self.assignments.items, 0..) |a, i| {
             const sep = if (i + 1 < self.assignments.items.len) "," else "";
             // `std.json.fmt` emits the surrounding quotes itself — wrapping
@@ -183,23 +184,31 @@ pub const Registry = struct {
             // parse, which silently empties the registry on the next load.
             if (a.root) |r| {
                 const line = try std.fmt.allocPrint(
-                    self.allocator,
+                    allocator,
                     "    {{\"project\": {f}, \"service\": {f}, \"port\": {d}, \"root\": {f}}}{s}\n",
                     .{ std.json.fmt(a.project, .{}), std.json.fmt(a.service, .{}), a.port, std.json.fmt(r, .{}), sep },
                 );
-                defer self.allocator.free(line);
-                try buf.appendSlice(self.allocator, line);
+                defer allocator.free(line);
+                try buf.appendSlice(allocator, line);
             } else {
                 const line = try std.fmt.allocPrint(
-                    self.allocator,
+                    allocator,
                     "    {{\"project\": {f}, \"service\": {f}, \"port\": {d}}}{s}\n",
                     .{ std.json.fmt(a.project, .{}), std.json.fmt(a.service, .{}), a.port, sep },
                 );
-                defer self.allocator.free(line);
-                try buf.appendSlice(self.allocator, line);
+                defer allocator.free(line);
+                try buf.appendSlice(allocator, line);
             }
         }
-        try buf.appendSlice(self.allocator, "  ]\n}\n");
+        try buf.appendSlice(allocator, "  ]\n}\n");
+        return buf.toOwnedSlice(allocator);
+    }
+
+    pub fn save(self: *Registry) !void {
+        const path = self.path orelse return;
+
+        const document = try self.toJson(self.allocator);
+        defer self.allocator.free(document);
 
         var random: [8]u8 = undefined;
         io_helper.randomBytes(&random);
@@ -209,7 +218,7 @@ pub const Registry = struct {
         {
             const file = try io_helper.createFileAbsolute(tmp, .{ .exclusive = true });
             defer io_helper.closeFile(file);
-            try io_helper.writeAllToFile(file, buf.items);
+            try io_helper.writeAllToFile(file, document);
         }
         try io_helper.rename(tmp, path);
     }
@@ -584,6 +593,47 @@ test "assignments survive a save/load round trip" {
     try std.testing.expectEqual(@as(?u16, 8108), reloaded.portFor("b95aed13", "typesense"));
     try std.testing.expectEqual(@as(?u16, 5532), reloaded.portFor("86fa9b25", "postgres"));
     try std.testing.expectEqualStrings("/Users/x/Code/erbamarkets", reloaded.assignments.items[0].root.?);
+}
+
+test "toJson is the document save writes" {
+    const allocator = std.testing.allocator;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const dir_path = path_buf[0..try tmp.dir.realPath(io_helper.io, &path_buf)];
+    const file_path = try std.fmt.allocPrint(allocator, "{s}/ports.json", .{dir_path});
+    defer allocator.free(file_path);
+
+    var reg = Registry.loadFrom(allocator, try allocator.dupe(u8, file_path));
+    defer reg.deinit();
+    try reg.put("770331e3", "postgres", 9132, "/Users/x/Code/app");
+    try reg.put("86fa9b25", "redis", 6479, null);
+    try reg.save();
+
+    const document = try reg.toJson(allocator);
+    defer allocator.free(document);
+    const saved = try io_helper.readFileAllocAbsolute(allocator, file_path, 1 << 20);
+    defer allocator.free(saved);
+    try std.testing.expectEqualStrings(saved, document);
+
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, document, .{});
+    defer parsed.deinit();
+    const first = parsed.value.object.get("assignments").?.array.items[0].object;
+    try std.testing.expectEqual(@as(i64, 9132), first.get("port").?.integer);
+    try std.testing.expectEqualStrings("/Users/x/Code/app", first.get("root").?.string);
+}
+
+test "an empty registry is still a whole document" {
+    const allocator = std.testing.allocator;
+    var reg = Registry.loadFrom(allocator, null);
+    defer reg.deinit();
+
+    const document = try reg.toJson(allocator);
+    defer allocator.free(document);
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, document, .{});
+    defer parsed.deinit();
+    try std.testing.expectEqual(@as(usize, 0), parsed.value.object.get("assignments").?.array.items.len);
 }
 
 test "a root needing JSON escaping round trips" {

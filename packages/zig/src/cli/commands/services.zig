@@ -2689,9 +2689,23 @@ pub fn removeServiceCommand(allocator: std.mem.Allocator, args: []const []const 
 /// Which project holds which port. The collision that started all of this was
 /// invisible for days partly because nothing could answer that question — the
 /// only way to see two projects had been handed 8108 was to read two plists.
-pub fn servicePortsCommand(allocator: std.mem.Allocator) !CommandResult {
+///
+/// `json` prints the registry document itself, so a script or a framework can
+/// find the port its project was given without reading pantry's own files.
+pub fn servicePortsCommand(allocator: std.mem.Allocator, json: bool) !CommandResult {
+    const io_helper = @import("../../io_helper.zig");
     var reg = services.ports.Registry.load(allocator);
     defer reg.deinit();
+
+    if (json) {
+        const document = try reg.toJson(allocator);
+        defer allocator.free(document);
+        // Straight to stdout: quiet mode, the stderr redirect and the
+        // styled printer's buffer are all for people, and this is for a
+        // program reading the whole document.
+        try io_helper.writeAllToFile(io_helper.File.stdout(), document);
+        return .{ .exit_code = 0 };
+    }
 
     if (reg.assignments.items.len == 0) {
         style.print("No port assignments yet.\n", .{});

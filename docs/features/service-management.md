@@ -66,6 +66,33 @@ pantry services
 pantry restart redis
 ```
 
+### Service ports
+
+A service started inside a project gets a port assigned to that project, so
+two checkouts that both run PostgreSQL do not fight over 5432: the first gets
+5432, the next 5532, and so on. The assignment stays the same every time the
+project starts the service.
+
+`pantry services:ports` lists which project holds which port. Scripts and
+frameworks should read it with `--json` rather than parse that list:
+
+```bash
+pantry services:ports --json
+```
+
+```json
+{
+  "version": 1,
+  "assignments": [
+    {"project": "770331e3", "service": "postgres", "port": 5532, "root": "/Users/you/Code/app"}
+  ]
+}
+```
+
+Match `root` against your project directory (compare resolved paths) and
+`service` against the service you started. A project has no assignment for a
+service until it first starts it.
+
 ## Configure Services in dependencies.yaml
 
 You can declare services in your project `deps.yaml`/`dependencies.yaml` to auto-start when your environment activates:

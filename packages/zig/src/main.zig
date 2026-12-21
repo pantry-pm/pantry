@@ -2406,7 +2406,7 @@ fn serviceRemoveAction(ctx: *cli.BaseCommand.ParseContext) !void {
 fn servicePortsAction(ctx: *cli.BaseCommand.ParseContext) !void {
     const allocator = ctx.allocator;
 
-    const result = try lib.commands.servicePortsCommand(allocator);
+    const result = try lib.commands.servicePortsCommand(allocator, ctx.hasOption("json"));
     defer result.deinit(allocator);
 
     if (result.message) |msg| {
@@ -4488,6 +4488,7 @@ pub fn main() !void {
     _ = try root.addCommand(services_prune_cmd);
 
     var service_ports_cmd = try cli.BaseCommand.init(allocator, "services:ports", "Show which project holds which service port");
+    _ = try service_ports_cmd.addOption(cli.Option.init("json", "json", "Print the assignments as JSON (project, service, port, root)", .bool));
     _ = service_ports_cmd.setAction(servicePortsAction);
     _ = try root.addCommand(service_ports_cmd);
 
