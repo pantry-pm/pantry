@@ -1,3 +1,220 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.234...v0.11.235)
+
+## ✨ Features
+
+- **ts-pantry**: type services.groups in the config ([5fee2c6](https://github.com/pantry-pm/pantry/commit/5fee2c6)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **services**: print service port assignments as JSON ([936a110](https://github.com/pantry-pm/pantry/commit/936a110)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: bootstrap verified Bun and run setup-only Pantry tools under it ([5ffdbd5](https://github.com/pantry-pm/pantry/commit/5ffdbd5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: add zig-search install alias and managed local/server service ([aa8bbaf](https://github.com/pantry-pm/pantry/commit/aa8bbaf)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: add native zig-search service with authenticated readiness ([ce9ea99](https://github.com/pantry-pm/pantry/commit/ce9ea99)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: add github.com/zig-utils/zig-search package, binary recipe and aliases ([dee5f8a](https://github.com/pantry-pm/pantry/commit/dee5f8a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: add release-attach-changelog input and asset content types ([48a1efe](https://github.com/pantry-pm/pantry/commit/48a1efe)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **release**: generate categorized Conventional Commits changelogs with links ([6d07815](https://github.com/pantry-pm/pantry/commit/6d07815)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **tvos**: add Apple TV App Store Connect, TestFlight, and altool release support ([25741c7](https://github.com/pantry-pm/pantry/commit/25741c7)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: add Services, local Usage Analytics, context menus, and clean uninstall ([e83e6e9](https://github.com/pantry-pm/pantry/commit/e83e6e9)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: render real app and package logos across Pantry ([6aa5122](https://github.com/pantry-pm/pantry/commit/6aa5122)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: simplify navigation, refresh feature pages and add blog and app catalog ([f2adff5](https://github.com/pantry-pm/pantry/commit/f2adff5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: redesign Pantry UI as a macOS app and package marketplace ([60bdd7b](https://github.com/pantry-pm/pantry/commit/60bdd7b)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: link homepage cards to feature pages and balance features hub grid ([6124bff](https://github.com/pantry-pm/pantry/commit/6124bff)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: add site-wide email subscribe section and multi-column feature footer ([8cd630a](https://github.com/pantry-pm/pantry/commit/8cd630a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: wire /features pages and /api/newsletter/subscribe endpoint ([39c17b3](https://github.com/pantry-pm/pantry/commit/39c17b3)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: create /features hub and individual feature marketing page templates ([50a77be](https://github.com/pantry-pm/pantry/commit/50a77be)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: add comprehensive 12-feature catalog for Pantry marketing pages ([73e2cce](https://github.com/pantry-pm/pantry/commit/73e2cce)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: add native macOS Pantry app with HQ Suite installer and STX Settings ([49ee292](https://github.com/pantry-pm/pantry/commit/49ee292)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **catalog**: add HQ Suite and Pantry desktop apps to desktop catalog ([98c863d](https://github.com/pantry-pm/pantry/commit/98c863d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: add durable newsletter subscriber storage and validation ([55a6c79](https://github.com/pantry-pm/pantry/commit/55a6c79)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **branding**: add 1024x1024 GitHub organization avatar ([06ccdd5](https://github.com/pantry-pm/pantry/commit/06ccdd5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: highlight both Pantry's optimized registry and native Zig CLI on homepage ([c9a1f88](https://github.com/pantry-pm/pantry/commit/c9a1f88)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: update layout with P-Shelf logo and package manager & registry metadata ([3e33d85](https://github.com/pantry-pm/pantry/commit/3e33d85)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **branding**: refine Pantry logo with stocked-shelf P mark and registry positioning ([d2b29e6](https://github.com/pantry-pm/pantry/commit/d2b29e6)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: redesign marketing homepage with brand hero, CLI showcase, and visual polish ([8663b6c](https://github.com/pantry-pm/pantry/commit/8663b6c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: add Pantry logo lockup, favicon, OG metadata, and brand tokens to layout ([6817825](https://github.com/pantry-pm/pantry/commit/6817825)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: serve brand images, favicon, and OG card from public/images ([b351e9e](https://github.com/pantry-pm/pantry/commit/b351e9e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **branding**: create new Pantry logo, favicon, OG card, and cover banner ([0aeb0cf](https://github.com/pantry-pm/pantry/commit/0aeb0cf)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **release**: sync Dockerfile/Formula and package release artifacts natively ([cad6958](https://github.com/pantry-pm/pantry/commit/cad6958)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: auto-package zig-out/release targets with license notices and tar.gz/zip naming ([f7d68f7](https://github.com/pantry-pm/pantry/commit/f7d68f7)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **pantry**: add dragonflydb.io@2.1 recipe and register dragonflydb.io + liburing packages ([003dc51](https://github.com/pantry-pm/pantry/commit/003dc51)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: add github.com/axboe/liburing and enable Linux --with-liburing in postgresql.org for native io_uring ([e0f61a9](https://github.com/pantry-pm/pantry/commit/e0f61a9)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: fix valkey.io build/TLS, add zstd to postgresql.org, track libpq 19+, bump defaults ([67013e5](https://github.com/pantry-pm/pantry/commit/67013e5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: move publish malware scanning from clamav-daemon to zavd ([74fecc2](https://github.com/pantry-pm/pantry/commit/74fecc2)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#364](https://github.com/pantry-pm/pantry/issues/364))
+- **zig**: scan packages with zig-anti-virus before extraction ([b34d1a1](https://github.com/pantry-pm/pantry/commit/b34d1a1)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#365](https://github.com/pantry-pm/pantry/issues/365))
+- **install**: support Pantry Zig registry packages (source: zig) ([d0fd954](https://github.com/pantry-pm/pantry/commit/d0fd954)) _(by Chris Breuer <chrisbreuer93@gmail.com>)_
+- package the Stacks Buddy CLI ([fbbee72](https://github.com/pantry-pm/pantry/commit/fbbee72)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **store**: support 100% headless store automation via storageState and pantry store:auth ([6010080](https://github.com/pantry-pm/pantry/commit/6010080)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **store**: automate non-API App Store Connect & Google Play setup via ts-web-scraper ([2ebf40c](https://github.com/pantry-pm/pantry/commit/2ebf40c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **store**: expose iOS provisioning, TestFlight delivery, next-build, and Google Play CLI commands ([bd4dfb3](https://github.com/pantry-pm/pantry/commit/bd4dfb3)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: add iOS provisioning, TestFlight internal delivery, and standalone store release action support ([2fa2dd7](https://github.com/pantry-pm/pantry/commit/2fa2dd7)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: record the build's commit with release-source-revision ([b72c139](https://github.com/pantry-pm/pantry/commit/b72c139)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: add shared ETag/304/HEAD/validation helpers across Zig, PHP, and core API routes ([63da8df](https://github.com/pantry-pm/pantry/commit/63da8df)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **shell**: harden and accelerate shellcode, env activation, and multi-shell integration ([583d0a3](https://github.com/pantry-pm/pantry/commit/583d0a3)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **services**: read a user service group wherever groups sits ([1de6e9e](https://github.com/pantry-pm/pantry/commit/1de6e9e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **publisher**: request browser approval for npm trust operations ([6f3334c](https://github.com/pantry-pm/pantry/commit/6f3334c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **catalog**: restore alphabetical ordering for zig-search ([a9f07aa](https://github.com/pantry-pm/pantry/commit/a9f07aa)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: avoid dual-undici upload failure and emit published release-url ([783f427](https://github.com/pantry-pm/pantry/commit/783f427)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: auto-detect prerelease tags, set target_commitish, and always publish GitHub Release ([9e6a393](https://github.com/pantry-pm/pantry/commit/9e6a393)) _(by Chris <chris@stacksjs.com>)_
+- **site**: measure wrapped commands and header spacing consistently in Firefox ([b750816](https://github.com/pantry-pm/pantry/commit/b750816)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: rename newsletter hidden redirect field to avoid login next selector collision ([7d9e70e](https://github.com/pantry-pm/pantry/commit/7d9e70e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: skip recipe-less first-party HQ Suite apps in desktop recipe discovery ([75c6c9a](https://github.com/pantry-pm/pantry/commit/75c6c9a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: handle error.EndOfStream in release sha256FileHex ([7e47a10](https://github.com/pantry-pm/pantry/commit/7e47a10)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: avoid super-linear regex in syncDockerfileVersion to pass lint ([35c1600](https://github.com/pantry-pm/pantry/commit/35c1600)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ci**: retry transient sdkmanager download EOF in android-native-tools ([3a6934b](https://github.com/pantry-pm/pantry/commit/3a6934b)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: skip batch metadata POST for single-domain lookups ([e27f1dc](https://github.com/pantry-pm/pantry/commit/e27f1dc)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ci**: align pantry.jsonc bun.sh pin with pantry.lock and CI workflows (1.4.4) ([7d17d42](https://github.com/pantry-pm/pantry/commit/7d17d42)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry,ts-pantry**: fix verify-batch exposure check, liburing recipe types, and desktop update host field ([c88b216](https://github.com/pantry-pm/pantry/commit/c88b216)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: declare zlib runtime dep for dragonflydb.io and enable --use-libc for liburing ([a7a3bfb](https://github.com/pantry-pm/pantry/commit/a7a3bfb)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: accept S3 CopyObjectResult XML with xmlns attributes on HTTP 200 ([50f5071](https://github.com/pantry-pm/pantry/commit/50f5071)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: bundle OpenSSL 3 dylibs on darwin for standalone redis.io builds ([e1209ee](https://github.com/pantry-pm/pantry/commit/e1209ee)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: build redis.io via make -C src install to bypass Redis 8.12 Stack modules deploy target ([00d9b82](https://github.com/pantry-pm/pantry/commit/00d9b82)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **catalog**: revert uncommitted HQ desktop entries without app recipes ([6732d26](https://github.com/pantry-pm/pantry/commit/6732d26)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **pantry**: disable Redis 8 Stack modules build, shorten metadata.json CDN TTL, and sync HQ desktop catalog ([5af46c3](https://github.com/pantry-pm/pantry/commit/5af46c3)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **deploy**: read REGISTRY_HOST secret before falling back to public DNS ([b0d1bfa](https://github.com/pantry-pm/pantry/commit/b0d1bfa)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#364](https://github.com/pantry-pm/pantry/issues/364))
+- **ci**: honor explicit Bun pins in action and match JS workspace link location ([768354a](https://github.com/pantry-pm/pantry/commit/768354a)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#364](https://github.com/pantry-pm/pantry/issues/364))
+- **ci**: update zig-anti-virus pin, fix ArrayBuffer type, and use default thread stack ([88310a1](https://github.com/pantry-pm/pantry/commit/88310a1)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#364](https://github.com/pantry-pm/pantry/issues/364))
+- **registry**: check compiled zavdb explicitly after zav update ([6e8e251](https://github.com/pantry-pm/pantry/commit/6e8e251)) _(by Chris Breuer <chris@stacksjs.com>)_ ([#364](https://github.com/pantry-pm/pantry/issues/364))
+- **ci**: sync pantry.lock workspace deps and avoid nested heredoc in deploy ([524e231](https://github.com/pantry-pm/pantry/commit/524e231)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: strip line comments in build.zig.zon .paths and avoid AppleDouble tar entries ([fada133](https://github.com/pantry-pm/pantry/commit/fada133)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **release,publish**: harden Zig package detection, safe staging, and --publish flow ([8f9da1b](https://github.com/pantry-pm/pantry/commit/8f9da1b)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **windows**: delegate Bun installs without a shell ([bbdb51e](https://github.com/pantry-pm/pantry/commit/bbdb51e)) _(by maxdiepenthal-cmyk <max.diepenthal@gmail.com>)_
+- **catalog**: consolidate buddy under buddy.sh and remove stacks-buddy duplicate ([09b2101](https://github.com/pantry-pm/pantry/commit/09b2101)) _(by Chris Breuer <chris@stacksjs.com>)_
+- register Stacks Buddy in the Pantry catalog ([9c3b70d](https://github.com/pantry-pm/pantry/commit/9c3b70d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **store**: align Play Console invite flow with live UI, surface ASC dialog errors, and fix iOS CSR typing ([5cfa210](https://github.com/pantry-pm/pantry/commit/5cfa210)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **app-store-connect**: fail fast on rejected buildUploads during TestFlight polling ([e628a32](https://github.com/pantry-pm/pantry/commit/e628a32)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: close leaked grandchild stdio pipes after direct child exit in runNativeCommand ([288e3ae](https://github.com/pantry-pm/pantry/commit/288e3ae)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **native**: skip redundant build assignment for all-builds internal TestFlight groups and scope betaTester lookup by group ([5cd39f1](https://github.com/pantry-pm/pantry/commit/5cd39f1)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ci**: harden workflow scripts, composite actions, workflows, and repo config ([edd835d](https://github.com/pantry-pm/pantry/commit/edd835d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: isolate desktop DMG/ZIP builds with EXIT traps, prevent SIGPIPE, and fix minor recipe bugs ([dba2833](https://github.com/pantry-pm/pantry/commit/dba2833)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: fix buildkit Clang wrapper, .pantryN constraints, Windows tar, upload matching, and desktop/version scripts ([9aa5e38](https://github.com/pantry-pm/pantry/commit/9aa5e38)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: fix standalone store manifest crash, mask presigned S3 PUT URLs, handle draft/immutable releases and Windows bun.exe ([40b0ba9](https://github.com/pantry-pm/pantry/commit/40b0ba9)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: harden shell quoting, credential perms, OIDC validation, FileWatcher ms precision, dedupe, parser, and CLI edge cases ([e254542](https://github.com/pantry-pm/pantry/commit/e254542)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: fix HTTP gzip reader mismatch, sandbox UAF/pipe deadlock, patch manifest writes, and link/patch traversal ([5af604a](https://github.com/pantry-pm/pantry/commit/5af604a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: retry failed snapshot saves, revoke deleted Stripe tiers immediately, paginate DynamoDB queries, and harden bulk/commit downloads ([b62c431](https://github.com/pantry-pm/pantry/commit/b62c431)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: harden proxy rate limiting, SSE shutdown drain, pkgx materialization, and request/archive scan bounds ([af3437e](https://github.com/pantry-pm/pantry/commit/af3437e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: block operator package takeover, disable npm fallback on stored errors, validate S3 CopyObject 200 XML, and guard metadata reads ([0974a68](https://github.com/pantry-pm/pantry/commit/0974a68)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **recipes**: bump Mako to 1.4.3 for Dependabot CVEs and disable host libxcb/xlib in ffmpeg ([13de08d](https://github.com/pantry-pm/pantry/commit/13de08d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: repair cursor, karabiner-elements, libreoffice, tunnelblick, and warp recipes ([0661399](https://github.com/pantry-pm/pantry/commit/0661399)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: filter ziglang.org build versions from currentVersions to skip superseded revisions ([3113c6a](https://github.com/pantry-pm/pantry/commit/3113c6a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **test**: expect pruned empty global env dir after successful project-local update ([fd336bd](https://github.com/pantry-pm/pantry/commit/fd336bd)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry,ci**: preserve ObjectSnapshot.flush hydration contract and pin systemd.io@257.13.0 for 0.11.231 ([74227f4](https://github.com/pantry-pm/pantry/commit/74227f4)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop-updates**: stabilize CDN fingerprints, fix Blender 403 feed, and use scope=required checked-push ([f2f554d](https://github.com/pantry-pm/pantry/commit/f2f554d)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ci**: fix typecheck, Zig shims/Windows build, webkitgtk test, and action-native-tools pin ([ff89e72](https://github.com/pantry-pm/pantry/commit/ff89e72)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ⚡ Performance Improvements
+
+- **action,registry**: batch binary metadata lookups, parallelize system installs and release uploads, and support publishing pre-staged drafts ([e5a8238](https://github.com/pantry-pm/pantry/commit/e5a8238)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action,registry**: combine service/system installs, parallelize publish hashing, and add batch verify API ([62409a2](https://github.com/pantry-pm/pantry/commit/62409a2)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: avoid setup-only cache busts, batch service installs, and start services in parallel ([b8b2699](https://github.com/pantry-pm/pantry/commit/b8b2699)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **update-packages**: cache/retry version fetcher, parallelize codegen, skip no-op rebuilds, and replay on main move ([9ddb0be](https://github.com/pantry-pm/pantry/commit/9ddb0be)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: optimize macOS libfixer subprocesses and stream archive checksums ([a01fedb](https://github.com/pantry-pm/pantry/commit/a01fedb)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: enable HTTP keep-alive/compression/16KB buffers and parallelize Pantry resolution ([1642789](https://github.com/pantry-pm/pantry/commit/1642789)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: add HTTP gzip compression and harden server caching, headers, and routes ([43d5908](https://github.com/pantry-pm/pantry/commit/43d5908)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: skip clean S3 flushes in ObjectAnalytics and track mid-upload mutations ([33aba2a](https://github.com/pantry-pm/pantry/commit/33aba2a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: cache and coalesce Packagist lookups, fix vendor/pkg URL and semver sort, and add timeouts ([f92808c](https://github.com/pantry-pm/pantry/commit/f92808c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: coalesce pkgx probes/augmentation, stop caching transient 5xx, and bound pending set ([22420cf](https://github.com/pantry-pm/pantry/commit/22420cf)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: stream bulk downloads via worker pool, coalesce /npm/resolve, and use SHA-256 dep keys ([0ea8895](https://github.com/pantry-pm/pantry/commit/0ea8895)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry-client**: request abbreviated npm metadata, URL/JSON-escape requests, fix IPv6/query origin parsing, and remove page_allocator ([e804a51](https://github.com/pantry-pm/pantry/commit/e804a51)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: coalesce hot metadata/attestation caches, pre-serialize catalog, and add ETags/304/HEAD across API routes ([b626593](https://github.com/pantry-pm/pantry/commit/b626593)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: harden SSRF/search limits, request abbreviated npm metadata, and optimize packument latest/timers ([f1cf306](https://github.com/pantry-pm/pantry/commit/f1cf306)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: cache SigV4 signing keys, add storage timeouts, skip clean flushes, and rank search before slicing ([471b7a0](https://github.com/pantry-pm/pantry/commit/471b7a0)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **build**: strip unwind tables on release binaries and resolve zig-config via resolveDependencyPath ([14f739f](https://github.com/pantry-pm/pantry/commit/14f739f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **cli**: add fast-path dispatch for version, which, env, and simple run ([818fad2](https://github.com/pantry-pm/pantry/commit/818fad2)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **zig**: ultra-fast CLI dispatch, binary-search registry lookups, and cache safety fixes ([4eeea03](https://github.com/pantry-pm/pantry/commit/4eeea03)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ♻️ Code Refactoring
+
+- **desktop**: remove HQ Suite shelf from Pantry sidebar ([1021e12](https://github.com/pantry-pm/pantry/commit/1021e12)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 📝 Documentation
+
+- **branding**: highlight Pantry as both universal package manager and optimized registry ([238566c](https://github.com/pantry-pm/pantry/commit/238566c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **branding**: align docs homepage and BunPress metadata with pantry.dev brand ([8a3e5d6](https://github.com/pantry-pm/pantry/commit/8a3e5d6)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 💄 Styles
+
+- **desktop**: align pill labels and adopt Mac App Store layout across Pantry ([a4cc033](https://github.com/pantry-pm/pantry/commit/a4cc033)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **desktop**: polish Pantry marketplace spacing, dark mode contrast, and detail views ([4f6c72e](https://github.com/pantry-pm/pantry/commit/4f6c72e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site,dashboard**: sync stocked-shelf P logo and registry positioning across pages ([d99899e](https://github.com/pantry-pm/pantry/commit/d99899e)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **dashboard**: add Pantry logo mark and SVG favicon to dashboard pages ([2a5913f](https://github.com/pantry-pm/pantry/commit/2a5913f)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: polish pricing, about, auth, and 404 pages with Pantry branding ([b661501](https://github.com/pantry-pm/pantry/commit/b661501)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## ✅ Tests
+
+- **action**: expect tvOS in App Store artifact diagnostics ([3e9f58a](https://github.com/pantry-pm/pantry/commit/3e9f58a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: verify newsletter subscribe form and footer feature links in layout ([9f07371](https://github.com/pantry-pm/pantry/commit/9f07371)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **site**: verify Pantry favicon, OG metadata, brand lockup, and color tokens ([cefd51c](https://github.com/pantry-pm/pantry/commit/cefd51c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: expect shared /run/zav/zavd.sock socket path ([60aee86](https://github.com/pantry-pm/pantry/commit/60aee86)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 💚 Continuous Integration
+
+- run catalog setup and workflow CLIs with Bun ([6862c06](https://github.com/pantry-pm/pantry/commit/6862c06)) _(by Chris Breuer <chris@stacksjs.com>)_
+- use the Bun composite for standalone runtime and Buddy Bot setup ([8f93f46](https://github.com/pantry-pm/pantry/commit/8f93f46)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **dtsx**: run release qualification with Pantry-managed Bun ([452b209](https://github.com/pantry-pm/pantry/commit/452b209)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **deploy**: trigger registry deploys on public/images changes ([21f2bda](https://github.com/pantry-pm/pantry/commit/21f2bda)) _(by Chris Breuer <chris@stacksjs.com>)_
+- upgrade deprecated Node 20 GitHub Actions to Node 24 and refresh stale bootstrap pins ([89cbb0a](https://github.com/pantry-pm/pantry/commit/89cbb0a)) _(by Chris Breuer <chris@stacksjs.com>)_
+- harden workflows with job timeouts, staggered crons, pinned bun, permissions, and concurrency ([0788b36](https://github.com/pantry-pm/pantry/commit/0788b36)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **checked-push**: add scope=required CI mode, clean regeneration on base move, and failure diagnostics ([7dd40ba](https://github.com/pantry-pm/pantry/commit/7dd40ba)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.11.235 ([6a391c4](https://github.com/pantry-pm/pantry/commit/6a391c4)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update Brave Browser, Claude Desktop, CLIProxyAPI, Codex, doctl, Firefox, fish, git, Jenkins X, LLaMA.cpp, mergestat, nghttp2, projen, vim, zig ([f03ccad](https://github.com/pantry-pm/pantry/commit/f03ccad)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.600 ([64578ec](https://github.com/pantry-pm/pantry/commit/64578ec)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, cnquery, erlang, LLaMA.cpp, mergestat, sbt, SeaweedFS, zig ([12f631a](https://github.com/pantry-pm/pantry/commit/12f631a)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.599 ([50a713a](https://github.com/pantry-pm/pantry/commit/50a713a)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.598 ([7a4c19c](https://github.com/pantry-pm/pantry/commit/7a4c19c)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update qpdf to 12.4.4 ([78ea36d](https://github.com/pantry-pm/pantry/commit/78ea36d)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update DBeaver, HandBrake, LLaMA.cpp, meson ([77d4d99](https://github.com/pantry-pm/pantry/commit/77d4d99)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update CLIProxyAPI, LLaMA.cpp, LM Studio, mergestat, pulumi ([a406233](https://github.com/pantry-pm/pantry/commit/a406233)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 3 apps (LM Studio, Ollama, Stats) ([df1d070](https://github.com/pantry-pm/pantry/commit/df1d070)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp, opencode.ai, projen, Stats, vim, zig ([ea07097](https://github.com/pantry-pm/pantry/commit/ea07097)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.597 ([141a14d](https://github.com/pantry-pm/pantry/commit/141a14d)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update just, LLaMA.cpp ([6f6b6e2](https://github.com/pantry-pm/pantry/commit/6f6b6e2)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update d2, LLaMA.cpp, nu ([1c28ae2](https://github.com/pantry-pm/pantry/commit/1c28ae2)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update CLIProxyAPI, LLaMA.cpp, mise, ollama, Ollama, opencode.ai, tesseract ([81208ae](https://github.com/pantry-pm/pantry/commit/81208ae)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update casdoor, dgraph, dozzle, git2, LLaMA.cpp, starship, tox, vim ([9212e74](https://github.com/pantry-pm/pantry/commit/9212e74)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Arkade, LLaMA.cpp, Logi Options+, mise, perf, projen, Spotify, WhatsApp, zig ([656f220](https://github.com/pantry-pm/pantry/commit/656f220)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 24 apps ([26a7bab](https://github.com/pantry-pm/pantry/commit/26a7bab)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update 1Password, apko, apptainer, Arc, argo-cd, argo-workflows, Arkade, babashka, Bitwarden, Brave Browser, bun, bun-profile, bytebase, certbot, charmcraft, Claude Desktop, claude-code, CLIProxyAPI, cmake, code-server, coder, codex, Codex, copa, cue, Cursor, depot, Dia, doctl, dragonfly, Element, etcd, Figma, firecracker, fly, gh, GitHub Desktop, gomplate, groonga, Hidden Bar, huggingface/cli, hugo, istioctl, juju, kamal-deploy, kerberos, libjpeg-turbo, libudev, LLaMA.cpp, LocalAI, MediaInfo, meilisearch, mercure, mise, mitmproxy, mypy-lang, mz, node, oc, ollama, Ollama, opa, openbao, opencode.ai, oras, pandoc, php, pkl-lang, pnp, prime_server, projen, Protocol Buffers, pscale, pulumi, railway, Rectangle, scw, sdkman-init.sh, Signal, sing-box, sqlfluff, stripe, swift, systemd, tailscale, temporal, tofu, tox, traefik, tsc, vale, vcluster, vim, virtualenv, Visual Studio Code, Warp, webkitgtk, zarf, Zed, zig ([2f0bce3](https://github.com/pantry-pm/pantry/commit/2f0bce3)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft, zig-search ([318e4a4](https://github.com/pantry-pm/pantry/commit/318e4a4)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update AltTab, apko, Brave Browser, Claude Desktop, cnquery, Codex, Cursor, dart, depot, Dia, Element, Firefox, flipt, freetds, git2, hasura, Jenkins X, ko, kpt, libcxx.llvm, libomp, LLaMA.cpp, llvm, mise, Notion, pcre2, proj, projen, railway, stripe, tailscale, tox, virtualenv, Visual Studio Code, WhatsApp ([e870c19](https://github.com/pantry-pm/pantry/commit/e870c19)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 6 apps ([1028ab4](https://github.com/pantry-pm/pantry/commit/1028ab4)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, claude-code, CLIProxyAPI, cnquery, Codex, doctl, dozzle, fly, git, grpc, hugo, jupyter, kerberos, LLaMA.cpp, mise, moon, nim-lang, perf, pixi, projen, pscale, rabbitmq, rhash.sourceforge, sbt, SeaweedFS, tox, vim, virtualenv, zig ([a7210d9](https://github.com/pantry-pm/pantry/commit/a7210d9)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, CLIProxyAPI, copa, git-town, prettier, tree-sitter ([bf2ffff](https://github.com/pantry-pm/pantry/commit/bf2ffff)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Codex, fly, Jenkins X, mailpit, Stats, tox ([2ee9a98](https://github.com/pantry-pm/pantry/commit/2ee9a98)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update ast-grep.github, biome, codex, dprint, hugo, Jenkins X, memcached, mise, mole, oc, projen, virtualenv, wxwidgets, yt-dlp ([daa3118](https://github.com/pantry-pm/pantry/commit/daa3118)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.594 ([7156318](https://github.com/pantry-pm/pantry/commit/7156318)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 3 apps (Codex, Cursor, iTerm2) ([1034e11](https://github.com/pantry-pm/pantry/commit/1034e11)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update apko, Arc, Bitwarden, Brave Browser, bw, casdoor, Claude Desktop, claude-code, CleanShot X, CLIProxyAPI, cnquery, codex, Codex, Cursor, depot, Dia, digger, doctl, dozzle, fastlane, flutter, flux, fly, gdal, gh, goreleaser, huggingface/cli, hugo, iroh, iTerm2, julia, kubectl-cnpg, LLaMA.cpp, LM Studio, logdy, mailpit, meilisearch, mongosh, mvn, neo4j, ollama, Ollama, pack, postgrest, Postman, projen, pscale, railway, Signal, sing-box, skaffold, Spotify, stripe, TablePlus, tailscale, traefik, vale, vim, virtualenv, Warp, watchexec, WhatsApp, xcodegen ([d21a95f](https://github.com/pantry-pm/pantry/commit/d21a95f)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 23 apps ([56defbf](https://github.com/pantry-pm/pantry/commit/56defbf)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update package metadata ([a40798a](https://github.com/pantry-pm/pantry/commit/a40798a)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.593 ([712052a](https://github.com/pantry-pm/pantry/commit/712052a)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **ts**: exclude native desktop app sources from root tsconfig ([7682a14](https://github.com/pantry-pm/pantry/commit/7682a14)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update apko, appium, argo-cd, babashka, Blender, Brave Browser, browser-use, bytebase, casdoor, certbot, cgal, chezmoi, chrome-for-testing, circleci, Claude Desktop, CLIProxyAPI, cnquery, code-server, coder, codex, Codex, composer, cURL, Cursor, d2, dart, deno, depot, doctl, dotnet, dprint, dragonfly, eksctl, encore, erlang, Firefox, fly, freetds, fury, ghostscript, git, GitHub Desktop, go, golangci-lint, hugo, jbang, ktlint, libpq, LLaMA.cpp, logdy, mise, mongodb, moon, mz, nginx, node, nvim, oc, opa, opencode.ai, ord, pip, pnp, poetry, prime_server, projen, Protocol Buffers, pscale, psycopg3, pulumi, python, railway, rclone, redis, rubygems, SeaweedFS, sentry-cli, sftpgo, Slack, soliditylang, ssl3, steampipe, stripe, syncthing, talosctl, tart, Telegram, temporal, tox, unbound, valkey, vim, virtualenv, Visual Studio Code, watchexec, Zed, zig, zrok ([0ba8a04](https://github.com/pantry-pm/pantry/commit/0ba8a04)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft, dragonfly, liburing ([ebd8a7c](https://github.com/pantry-pm/pantry/commit/ebd8a7c)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **registry**: upgrade pinned zavd scanner to v0.5.5 with multicall symlink support ([e03f9ab](https://github.com/pantry-pm/pantry/commit/e03f9ab)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **registry**: align zavd on shared /run/zav/zavd.sock and upgrade to v0.5.3 ([095f767](https://github.com/pantry-pm/pantry/commit/095f767)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update doctl, getmonero, juju, lavinmq, lima-vm, LLaMA.cpp, meilisearch, mise, projen, railway, rebar3, rucio-client, sqlite3, squawk, traefik, xpra ([9dc3de4](https://github.com/pantry-pm/pantry/commit/9dc3de4)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update apko, dprint, dtsx-native, helm, LLaMA.cpp ([34ea1a3](https://github.com/pantry-pm/pantry/commit/34ea1a3)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update carapace, code-server, dtsx-native, k9s, LLaMA.cpp, starship, Stats, vim, zotregistry ([1911ed6](https://github.com/pantry-pm/pantry/commit/1911ed6)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish app Stats 3.1.2 → 3.1.3 ([7d55dcf](https://github.com/pantry-pm/pantry/commit/7d55dcf)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update changie, CLIProxyAPI, goreleaser, LLaMA.cpp, mise, perf, sing-box ([21480f4](https://github.com/pantry-pm/pantry/commit/21480f4)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update buddy, LLaMA.cpp, yt-dlp ([924e481](https://github.com/pantry-pm/pantry/commit/924e481)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.585 ([c1aebf6](https://github.com/pantry-pm/pantry/commit/c1aebf6)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update CLIProxyAPI, dozzle, hugo, LLaMA.cpp, LM Studio, Logi Options+, MeetingBar, Spotify, TablePlus, tox, vale, WhatsApp ([1cca53e](https://github.com/pantry-pm/pantry/commit/1cca53e)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update stacks-buddy to 0.75.795 ([cb06dd9](https://github.com/pantry-pm/pantry/commit/cb06dd9)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update package metadata ([eaae833](https://github.com/pantry-pm/pantry/commit/eaae833)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 57 apps ([25fd3a7](https://github.com/pantry-pm/pantry/commit/25fd3a7)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update dtsx-native, encore, LLaMA.cpp, LocalAI, mole, Notion, projen, qpdf, sentry-cli, virtualenv ([deba02a](https://github.com/pantry-pm/pantry/commit/deba02a)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update apko, Arc, Brave Browser, casdoor, Claude Desktop, claude-code, CLIProxyAPI, codex, Codex, cryptography, Cursor, dblab, eksctl, flutter, fly, gh, GitHub Desktop, goreleaser, huggingface/cli, libffi, LLaMA.cpp, mercure, mise, ollama, Ollama, opencode.ai, pnp, postgrest, projen, pscale, railway, redis, stripe, tailscale, tilt, tox, vim, Warp, wasmer, zarf, zig ([cdd2c78](https://github.com/pantry-pm/pantry/commit/cdd2c78)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+
+## Contributors
+
+- _Chris <chris@stacksjs.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+- _maxdiepenthal-cmyk <max.diepenthal@gmail.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.233...v0.11.234)
 
 ## 🐛 Bug Fixes
