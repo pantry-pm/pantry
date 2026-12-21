@@ -56,51 +56,38 @@ fn resolveUserGroup(allocator: std.mem.Allocator, name: []const u8) ?[]const []c
     return null;
 }
 
+/// Read one group's members from the `services.groups` block of a deps file.
+///
+/// Scoped by indentation, since `groups:` sits among its siblings (`autoStart:`,
+/// `define:`) in any order: a line indented no deeper than `groups:` ends the
+/// block, and one no deeper than the group's own key ends its list. Without
+/// that, a group written before `define:` read the next block's keys as
+/// further group names.
 fn parseUserGroup(allocator: std.mem.Allocator, content: []const u8, group_name: []const u8) ?[]const []const u8 {
     var in_services = false;
-    var in_groups = false;
-    var in_target_group = false;
+    // Indentation of `groups:` and of the group being read, once found.
+    var groups_indent: ?usize = null;
+    var group_indent: ?usize = null;
     var members: std.ArrayList([]const u8) = .empty;
 
     var line_iter = std.mem.splitScalar(u8, content, '\n');
     while (line_iter.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t\r");
         if (trimmed.len == 0 or trimmed[0] == '#') continue;
+        const indent = line.len - std.mem.trimStart(u8, line, " \t").len;
 
-        // Detect top-level sections
-        if (trimmed.len > 0 and trimmed[0] != ' ' and trimmed[0] != '-' and !std.mem.startsWith(u8, line, " ") and !std.mem.startsWith(u8, line, "\t")) {
-            if (std.mem.eql(u8, trimmed, "services:")) {
-                in_services = true;
-                in_groups = false;
-                in_target_group = false;
-            } else {
-                in_services = false;
-                in_groups = false;
-                in_target_group = false;
-            }
+        // A top-level key opens or closes `services:`.
+        if (indent == 0) {
+            if (group_indent != null) break;
+            in_services = std.mem.eql(u8, trimmed, "services:");
+            groups_indent = null;
             continue;
         }
 
         if (!in_services) continue;
 
-        if (std.mem.eql(u8, trimmed, "groups:")) {
-            in_groups = true;
-            in_target_group = false;
-            continue;
-        }
-
-        if (in_groups and !in_target_group) {
-            // Check for "groupname:" pattern
-            if (std.mem.endsWith(u8, trimmed, ":")) {
-                const gname = trimmed[0 .. trimmed.len - 1];
-                if (std.mem.eql(u8, gname, group_name)) {
-                    in_target_group = true;
-                }
-            }
-            continue;
-        }
-
-        if (in_target_group) {
+        if (group_indent) |gi| {
+            if (indent <= gi) break;
             if (std.mem.startsWith(u8, trimmed, "- ")) {
                 const svc_name = std.mem.trim(u8, trimmed[2..], " \t\r");
                 if (svc_name.len > 0) {
@@ -110,11 +97,21 @@ fn parseUserGroup(allocator: std.mem.Allocator, content: []const u8, group_name:
                         continue;
                     };
                 }
+            }
+            continue;
+        }
+
+        if (groups_indent) |gi| {
+            if (indent <= gi) {
+                groups_indent = null;
             } else {
-                // No longer in the list
-                break;
+                if (std.mem.endsWith(u8, trimmed, ":") and std.mem.eql(u8, trimmed[0 .. trimmed.len - 1], group_name))
+                    group_indent = indent;
+                continue;
             }
         }
+
+        if (std.mem.eql(u8, trimmed, "groups:")) groups_indent = indent;
     }
 
     if (members.items.len == 0) {
@@ -2779,4 +2776,51 @@ test "readUnitProjectRoot declines to guess when the unit records no root" {
         \\        <string>D="/Users/x/.local/share/pantry/data/aeeb124c/postgres"; exec postgres -D "$D"</string>
     ;
     try std.testing.expect(readUnitProjectRoot(allocator, plist) == null);
+}
+
+test "parseUserGroup reads a group wherever groups sits among the services keys" {
+    const allocator = std.testing.allocator;
+    const content =
+        \\dependencies:
+        \\  postgresql.org: ^17.10
+        \\
+        \\services:
+        \\  enabled: true
+        \\  groups:
+        \\    test:
+        \\      - postgres
+        \\      - redis
+        \\    other:
+        \\      - mysql
+        \\  define:
+        \\    worker:
+        \\      command: bun run worker
+        \\
+    ;
+    const members = parseUserGroup(allocator, content, "test").?;
+    defer {
+        for (members) |m| allocator.free(m);
+        allocator.free(members);
+    }
+    try std.testing.expectEqual(@as(usize, 2), members.len);
+    try std.testing.expectEqualStrings("postgres", members[0]);
+    try std.testing.expectEqualStrings("redis", members[1]);
+
+    // A key of the block after `groups:` is not a group.
+    try std.testing.expect(parseUserGroup(allocator, content, "worker") == null);
+}
+
+test "parseUserGroup finds nothing outside services.groups" {
+    const allocator = std.testing.allocator;
+    const content =
+        \\groups:
+        \\  test:
+        \\    - postgres
+        \\services:
+        \\  autoStart:
+        \\    - redis
+        \\
+    ;
+    try std.testing.expect(parseUserGroup(allocator, content, "test") == null);
+    try std.testing.expect(parseUserGroup(allocator, content, "autoStart") == null);
 }

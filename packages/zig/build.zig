@@ -775,6 +775,9 @@ pub fn build(b: *std.Build) void {
     const services_step = b.step("test:services", "Run services tests");
     services_step.dependOn(&run_services_tests.step);
 
+    const service_config_step = b.step("test:service-config", "Read service groups and port assignments as deps files and scripts see them");
+    service_config_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = lib_mod, .filters = &.{ "parseUserGroup", "toJson is the document", "an empty registry is still" } })).step);
+
     const integration_step = b.step("test:integration", "Run integration tests");
     integration_step.dependOn(&run_integration_tests.step);
 
