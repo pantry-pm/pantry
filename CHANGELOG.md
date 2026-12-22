@@ -1,3 +1,23 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.236...v0.11.237)
+
+## 🐛 Bug Fixes
+
+- **services**: show what a service logged when it fails to start ([644cb44](https://github.com/pantry-pm/pantry/commit/644cb44)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **services**: say why each member of a service group failed ([f01e0fc](https://github.com/pantry-pm/pantry/commit/f01e0fc)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **shell**: deduplicate missing dependencies in pantry env --json error ([86df8b6](https://github.com/pantry-pm/pantry/commit/86df8b6)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.11.237 ([d7e5da5](https://github.com/pantry-pm/pantry/commit/d7e5da5)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update Brave Browser, Claude Desktop, CLIProxyAPI, Codex, deno, Dia, hugo, libarchive, LibreOffice, LLaMA.cpp, maturin, meson, oh-my-posh, opencode.ai, projen, pygmentize, talosctl, tofu, vim, werf, xray-core ([a301837](https://github.com/pantry-pm/pantry/commit/a301837)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 6 apps ([759dd26](https://github.com/pantry-pm/pantry/commit/759dd26)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update claude-code, cnquery, dart, LLaMA.cpp, oh-my-posh, pdm ([fa740ea](https://github.com/pantry-pm/pantry/commit/fa740ea)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update apko, claude-code, dagger, dprint, flutter, fly, kaggle, LLaMA.cpp, mise, rubygems, squawk, vault ([2a1c5fe](https://github.com/pantry-pm/pantry/commit/2a1c5fe)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.235...v0.11.236)
 
 ## ✨ Features
