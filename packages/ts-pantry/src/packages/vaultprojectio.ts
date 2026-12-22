@@ -3,7 +3,7 @@
  *
  * @domain `vaultproject.io`
  * @programs `vault`
- * @version `2.2.2` (52 versions available)
+ * @version `ent-changelog-1.15.9` (53 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install vaultproject.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "vault"
  * console.log(pkg.description) // "A tool for secrets management, encryption as a ..."
  * console.log(pkg.programs)    // ["vault"]
- * console.log(pkg.versions[0]) // "2.2.2" (latest)
+ * console.log(pkg.versions[0]) // "ent-changelog-1.15.9" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/vaultproject-io.md
@@ -72,6 +72,13 @@ export const vaultprojectioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    'ent-changelog-1.15.9',
+    'ent-changelog-1.15.8',
+    'ent-changelog-1.15.7',
+    'ent-changelog-1.14.13',
+    'ent-changelog-1.14.12',
+    'ent-changelog-1.14.11',
+    '2.2.3',
     '2.2.2',
     '2.2.1',
     '2.2.0',
@@ -118,12 +125,6 @@ export const vaultprojectioPackage = {
     '1.16.0',
     '1.15.6',
     '1.14.10',
-    'ent-changelog-1.15.9',
-    'ent-changelog-1.15.8',
-    'ent-changelog-1.15.7',
-    'ent-changelog-1.14.13',
-    'ent-changelog-1.14.12',
-    'ent-changelog-1.14.11',
   ] as const,
   aliases: [] as const,
 }

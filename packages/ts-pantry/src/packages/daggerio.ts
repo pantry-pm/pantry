@@ -3,7 +3,7 @@
  *
  * @domain `dagger.io`
  * @programs `dagger`
- * @version `0.21.12` (134 versions available)
+ * @version `1.0.0` (135 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install dagger.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "dagger"
  * console.log(pkg.description) // "An engine to run your pipelines in containers"
  * console.log(pkg.programs)    // ["dagger"]
- * console.log(pkg.versions[0]) // "0.21.12" (latest)
+ * console.log(pkg.versions[0]) // "1.0.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/dagger-io.md
@@ -67,6 +67,7 @@ export const daggerioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.0.0',
     '0.21.12',
     '0.21.11',
     '0.21.10',

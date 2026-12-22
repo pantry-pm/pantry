@@ -1,0 +1,17 @@
+{
+  "id": "50946277348-1",
+  "domains": [
+    "anthropic.com/claude-code",
+    "dagger.io",
+    "dprint.dev",
+    "flutter.dev",
+    "fly.io",
+    "github.com/chainguard-dev/apko",
+    "github.com/ggerganov/llama.cpp",
+    "kaggle.com",
+    "mise.jdx.dev",
+    "rubygems.org",
+    "squawkhq.com",
+    "vaultproject.io"
+  ]
+}
