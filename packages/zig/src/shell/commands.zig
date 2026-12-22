@@ -491,19 +491,23 @@ pub const ShellCommands = struct {
         return names.items;
     }
 
-    /// Declared dependencies with no installed package under `pantry/`.
+    /// Declared dependencies with no installed package under `pantry/`, deduplicated in file order.
     fn missingDependencies(self: *ShellCommands, arena: std.mem.Allocator, project_root: []const u8, deps: []const @import("../deps/parser.zig").PackageDependency) ![]const []const u8 {
+        var seen = std.StringHashMap(void).init(arena);
         var names: std.ArrayList([]const u8) = .empty;
         for (deps) |dep| {
             // Runtimes live under ~/.pantry/runtimes (or pantry/) and npm packages
             // live in node_modules; only Pantry registry packages are checked here.
             if (dep.isRuntime()) continue;
             if (!dep.isSystemDep() and canonicalPantryDomain(dep.name) == null) continue;
+            if (seen.contains(dep.name)) continue;
             if (try self.resolveProjectPackageDir(project_root, dep.name, dep.version)) |found| {
                 self.allocator.free(found);
                 continue;
             }
-            try names.append(arena, try arena.dupe(u8, dep.name));
+            const duped = try arena.dupe(u8, dep.name);
+            try seen.put(duped, {});
+            try names.append(arena, duped);
         }
         return names.items;
     }
@@ -3441,6 +3445,27 @@ test "ShellCommands activate prints the environment as JSON" {
     try std.testing.expect(root.get("path").?.array.items.len >= 1);
     try std.testing.expectEqualStrings("nonexistent.example.invalid 1.0.0", root.get("dependencies").?.array.items[0].string);
     try std.testing.expect(commands.failure != null);
+}
+
+test "ShellCommands missingDependencies deduplicates repeated missing entries" {
+    const allocator = std.testing.allocator;
+    var commands = try ShellCommands.init(allocator);
+    defer commands.deinit();
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const Dep = @import("../deps/parser.zig").PackageDependency;
+    const deps = [_]Dep{
+        .{ .name = "example.invalid/a", .version = "1.0.0" },
+        .{ .name = "example.invalid/b", .version = "1.0.0" },
+        .{ .name = "example.invalid/b", .version = "1.0.0" },
+    };
+    const missing = try commands.missingDependencies(arena, "/tmp/nonexistent-pantry-dedup-test", &deps);
+    try std.testing.expectEqual(@as(usize, 2), missing.len);
+    try std.testing.expectEqualStrings("example.invalid/a", missing[0]);
+    try std.testing.expectEqualStrings("example.invalid/b", missing[1]);
 }
 
 test "ShellCommands activate prints an empty JSON report outside a project" {
