@@ -665,6 +665,20 @@ fn startSingleService(allocator: std.mem.Allocator, service_name: []const u8, pr
     }
     const canonical_name = try allocator.dupe(u8, service_config.name);
     defer allocator.free(canonical_name);
+
+    // The service's stderr log, and how much of it earlier runs wrote, so a
+    // start that fails can say what this one wrote there ("env: initdb: No
+    // such file or directory" for a package `pantry install` never fetched).
+    const err_log: ?[]u8 = if (services.logs.logsDir(allocator, service_config.project_id)) |dir| blk: {
+        defer allocator.free(dir);
+        break :blk std.fmt.allocPrint(allocator, "{s}/{s}.err", .{ dir, canonical_name }) catch null;
+    } else null;
+    defer if (err_log) |path| allocator.free(path);
+    const err_log_offset: u64 = if (err_log) |path|
+        (if (service_io.statFile(path)) |stat| stat.size else |_| 0)
+    else
+        0;
+
     try manager.register(service_config);
 
     style.print("Starting {s}...\n", .{service_name});
@@ -682,18 +696,38 @@ fn startSingleService(allocator: std.mem.Allocator, service_name: []const u8, pr
     const registered = manager.getService(canonical_name) orelse unreachable;
     const healthy = waitForServiceHealth(allocator, registered, project_root, 60, 500) catch false;
     if (!healthy) {
+        const written = if (err_log) |path| readLinesWrittenSince(allocator, path, err_log_offset) else null;
+        defer if (written) |lines| allocator.free(lines);
         manager.stop(canonical_name) catch {};
         const health_command = registered.health_check orelse "(none)";
-        const msg = try std.fmt.allocPrint(
-            allocator,
-            "{s} started but did not become healthy within 30 seconds (check: {s})",
-            .{ service_name, health_command },
-        );
+        const msg = if (written) |lines|
+            try std.fmt.allocPrint(
+                allocator,
+                "{s} started but did not become healthy within 30 seconds (check: {s})\nIt wrote to {s}:\n{s}",
+                .{ service_name, health_command, err_log.?, lines },
+            )
+        else
+            try std.fmt.allocPrint(
+                allocator,
+                "{s} started but did not become healthy within 30 seconds (check: {s})",
+                .{ service_name, health_command },
+            );
         return .{ .exit_code = 1, .message = msg };
     }
 
     style.print("✓ Started {s} (healthy)\n", .{service_name});
     return .{ .exit_code = 0 };
+}
+
+/// The last lines a service wrote to `path` past `offset`, caller-owned, or
+/// null when it wrote nothing or the log cannot be read.
+fn readLinesWrittenSince(allocator: std.mem.Allocator, path: []const u8, offset: u64) ?[]u8 {
+    // A start rotates the log once it passes 10 MiB, which bounds this read.
+    const content = service_io.readFileAllocAbsolute(allocator, path, 64 * 1024 * 1024) catch return null;
+    defer allocator.free(content);
+    const lines = services.logs.linesWrittenSince(content, offset, 10);
+    if (lines.len == 0) return null;
+    return allocator.dupe(u8, lines) catch null;
 }
 
 /// Print a group member's failure reason, free its message, and say whether

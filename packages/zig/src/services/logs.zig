@@ -87,6 +87,24 @@ pub fn logsDir(allocator: std.mem.Allocator, project_id: ?[]const u8) ?[]u8 {
     return std.fmt.allocPrint(allocator, "{s}/{s}", .{ root, pid }) catch null;
 }
 
+/// The last `max_lines` lines of `content` past `offset`: what one start of a
+/// service wrote to its log, without the earlier runs the file still holds.
+/// Content shorter than `offset` means the file was rotated in between (a
+/// start rotates it), so all of it is new. Slices `content`.
+pub fn linesWrittenSince(content: []const u8, offset: u64, max_lines: usize) []const u8 {
+    const start: usize = if (offset <= content.len) @intCast(offset) else 0;
+    const written = std.mem.trim(u8, content[start..], "\r\n");
+    if (max_lines == 0) return written[written.len..];
+    var seen: usize = 0;
+    var i = written.len;
+    while (i > 0) : (i -= 1) {
+        if (written[i - 1] != '\n') continue;
+        seen += 1;
+        if (seen == max_lines) return written[i..];
+    }
+    return written;
+}
+
 const copy_chunk = 1024 * 1024;
 
 /// Copy the last `len` bytes of `src` into a fresh `dest`.
@@ -380,4 +398,26 @@ test "rotateFile is a no-op when the policy is disabled" {
 
     const stat = try io_helper.statFile(path);
     try std.testing.expectEqual(@as(u64, 2000), stat.size);
+}
+
+test "linesWrittenSince keeps only what came after the offset" {
+    const earlier = "old run 1\nold run 2\n";
+    const content = earlier ++ "env: initdb: No such file or directory\nenv: postgres: No such file or directory\n";
+    try std.testing.expectEqualStrings(
+        "env: initdb: No such file or directory\nenv: postgres: No such file or directory",
+        linesWrittenSince(content, earlier.len, 10),
+    );
+}
+
+test "linesWrittenSince keeps the last lines when a start wrote many" {
+    try std.testing.expectEqualStrings("c\nd", linesWrittenSince("a\nb\nc\nd\n", 0, 2));
+}
+
+test "linesWrittenSince reads all of a file rotated since the offset" {
+    try std.testing.expectEqualStrings("fresh", linesWrittenSince("fresh\n", 4096, 10));
+}
+
+test "linesWrittenSince is empty when nothing was written" {
+    try std.testing.expectEqualStrings("", linesWrittenSince("old\n", 4, 10));
+    try std.testing.expectEqualStrings("", linesWrittenSince("old\nnew\n", 4, 0));
 }
