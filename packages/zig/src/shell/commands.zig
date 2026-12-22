@@ -32,6 +32,12 @@ pub const ShellCommands = struct {
 
     pub const Format = enum { shell, json };
 
+    /// A project-declared environment variable (`env:` in deps.yaml / pantry.jsonc).
+    pub const EnvVar = struct {
+        key: []const u8,
+        value: []const u8,
+    };
+
     /// The environment a project activates, as `pantry env --json` prints it.
     pub const Report = struct {
         ok: bool = true,
@@ -41,6 +47,7 @@ pub const ShellCommands = struct {
         library_path_variable: []const u8 = "",
         library_path: []const []const u8 = &.{},
         dependencies: []const []const u8 = &.{},
+        env_vars: []const EnvVar = &.{},
         @"error": ?[]const u8 = null,
     };
 
@@ -501,6 +508,83 @@ pub const ShellCommands = struct {
         return names.items;
     }
 
+    fn isValidEnvKey(key: []const u8) bool {
+        if (key.len == 0) return false;
+        if (!std.ascii.isAlphabetic(key[0]) and key[0] != '_') return false;
+        for (key[1..]) |c| {
+            if (!std.ascii.isAlphanumeric(c) and c != '_') return false;
+        }
+        return true;
+    }
+
+    /// Parse project-declared `env:` variables from the project's primary
+    /// manifest (`deps.yaml`/`pantry.yaml`/`pantry.json`/`pantry.jsonc`).
+    fn loadProjectEnvVars(self: *ShellCommands, arena: std.mem.Allocator, project_root: []const u8) []const EnvVar {
+        const dep_file = (self.findDependencyFile(project_root) catch null) orelse return &.{};
+        defer self.allocator.free(dep_file);
+
+        const content = io_helper.readFileAlloc(self.allocator, dep_file, 1 * 1024 * 1024) catch return &.{};
+        defer self.allocator.free(content);
+
+        var vars: std.ArrayList(EnvVar) = .empty;
+
+        if (std.mem.endsWith(u8, dep_file, ".json") or std.mem.endsWith(u8, dep_file, ".jsonc")) {
+            const jsonc = @import("../utils/jsonc.zig");
+            const uncommented = jsonc.stripComments(arena, content) catch return &.{};
+            const normalized = jsonc.stripTrailingCommas(arena, uncommented) catch return &.{};
+            const parsed = std.json.parseFromSlice(std.json.Value, arena, normalized, .{}) catch return &.{};
+            if (parsed.value != .object) return &.{};
+            const env_val = parsed.value.object.get("env") orelse return &.{};
+            if (env_val != .object) return &.{};
+            var it = env_val.object.iterator();
+            while (it.next()) |entry| {
+                const key = entry.key_ptr.*;
+                if (!isValidEnvKey(key)) continue;
+                const val_str: []const u8 = switch (entry.value_ptr.*) {
+                    .string => |s| arena.dupe(u8, s) catch continue,
+                    .integer => |i| std.fmt.allocPrint(arena, "{d}", .{i}) catch continue,
+                    .float => |f| std.fmt.allocPrint(arena, "{d}", .{f}) catch continue,
+                    .bool => |b| arena.dupe(u8, if (b) "true" else "false") catch continue,
+                    else => continue,
+                };
+                vars.append(arena, .{
+                    .key = arena.dupe(u8, key) catch continue,
+                    .value = val_str,
+                }) catch continue;
+            }
+            return vars.items;
+        }
+
+        if (std.mem.endsWith(u8, dep_file, ".yaml") or std.mem.endsWith(u8, dep_file, ".yml")) {
+            var in_env = false;
+            var line_iter = std.mem.splitScalar(u8, content, '\n');
+            while (line_iter.next()) |line| {
+                const trimmed = std.mem.trim(u8, line, " \t\r");
+                if (trimmed.len == 0 or trimmed[0] == '#') continue;
+
+                const is_top_level = !std.mem.startsWith(u8, line, " ") and !std.mem.startsWith(u8, line, "\t");
+                if (is_top_level) {
+                    in_env = std.mem.eql(u8, trimmed, "env:");
+                    continue;
+                }
+                if (!in_env) continue;
+                if (std.mem.startsWith(u8, trimmed, "- ")) continue;
+
+                const colon = std.mem.indexOfScalar(u8, trimmed, ':') orelse continue;
+                const key = std.mem.trim(u8, trimmed[0..colon], " \t\"'");
+                if (!isValidEnvKey(key)) continue;
+                const value = parseYamlValue(trimmed[colon + 1 ..]);
+                vars.append(arena, .{
+                    .key = arena.dupe(u8, key) catch continue,
+                    .value = arena.dupe(u8, value) catch continue,
+                }) catch continue;
+            }
+            return vars.items;
+        }
+
+        return &.{};
+    }
+
     /// The JSON form of an activated environment: the same PATH and library
     /// path the shell code exports, as arrays, plus what the project declares.
     fn environmentReport(
@@ -511,6 +595,7 @@ pub const ShellCommands = struct {
         lib_join: []const u8,
         lib_var: []const u8,
         deps: []const @import("../deps/parser.zig").PackageDependency,
+        env_vars: []const EnvVar,
     ) ![]const u8 {
         var arena_state = std.heap.ArenaAllocator.init(self.allocator);
         defer arena_state.deinit();
@@ -544,6 +629,7 @@ pub const ShellCommands = struct {
             .library_path_variable = lib_var,
             .library_path = libs.items,
             .dependencies = self.declaredDependencies(arena, deps) catch &.{},
+            .env_vars = env_vars,
         }, .{});
     }
 
@@ -632,8 +718,12 @@ pub const ShellCommands = struct {
             else => "LD_LIBRARY_PATH",
         };
 
+        var env_arena_state = std.heap.ArenaAllocator.init(self.allocator);
+        defer env_arena_state.deinit();
+        const project_env_vars = self.loadProjectEnvVars(env_arena_state.allocator(), project_root);
+
         if (self.format == .json)
-            return try self.environmentReport(project_root, env_dir, path_components.items, lib_join, lib_var, deps);
+            return try self.environmentReport(project_root, env_dir, path_components.items, lib_join, lib_var, deps, project_env_vars);
 
         // QoL: activation banner + the project's deps on stderr (respects PANTRY_QUIET=1).
         const quiet = blk: {
@@ -693,6 +783,10 @@ pub const ShellCommands = struct {
             try out.print(self.allocator, "\nexport {s}=", .{lib_var});
             try integration.appendShellSingleQuoted(&out, self.allocator, lib_join);
             try out.print(self.allocator, "${{{s}:+\":${s}\"}}", .{ lib_var, lib_var });
+        }
+        for (project_env_vars) |ev| {
+            try out.print(self.allocator, "\nexport {s}=", .{ev.key});
+            try integration.appendShellSingleQuoted(&out, self.allocator, ev.value);
         }
 
         return out.toOwnedSlice(self.allocator);
@@ -1202,137 +1296,10 @@ pub const ShellCommands = struct {
         }
         self.parseCustomServices(content, &custom_configs) catch {};
 
-        // Simple YAML parser for services.autoStart with port override support
-        var in_services = false;
-        var in_auto_start = false;
-        var services_enabled = false;
-        var in_map_entry = false;
-        var current_entry_name: ?[]const u8 = null;
-        var current_entry_port: ?u16 = null;
-
-        var auto_start_entries: std.ArrayList(AutoStartEntry) = .empty;
-        defer {
-            for (auto_start_entries.items) |*entry| entry.deinit(self.allocator);
-            auto_start_entries.deinit(self.allocator);
-        }
-
-        var line_iter = std.mem.splitScalar(u8, content, '\n');
-        while (line_iter.next()) |line| {
-            const trimmed = std.mem.trim(u8, line, " \t\r");
-
-            if (trimmed.len == 0 or trimmed[0] == '#') continue;
-
-            // Check for "services:" top-level section
-            if (std.mem.eql(u8, trimmed, "services:")) {
-                in_services = true;
-                in_auto_start = false;
-                continue;
-            }
-
-            // If we hit another top-level key, exit services section
-            if (in_services and trimmed.len > 0 and trimmed[0] != ' ' and trimmed[0] != '-' and !std.mem.startsWith(u8, line, " ") and !std.mem.startsWith(u8, line, "\t")) {
-                if (!std.mem.eql(u8, trimmed, "services:")) {
-                    in_services = false;
-                    in_auto_start = false;
-                    continue;
-                }
-            }
-
-            if (in_services) {
-                // Check for "enabled: true"
-                if (std.mem.indexOf(u8, trimmed, "enabled:")) |_| {
-                    if (std.mem.indexOf(u8, trimmed, "true") != null) {
-                        services_enabled = true;
-                    }
-                    continue;
-                }
-
-                // Check for "autoStart:"
-                if (std.mem.indexOf(u8, trimmed, "autoStart:")) |_| {
-                    in_auto_start = true;
-                    in_map_entry = false;
-                    continue;
-                }
-
-                // Parse autoStart list items
-                if (in_auto_start and std.mem.startsWith(u8, trimmed, "- ")) {
-                    // Flush previous map entry if any
-                    if (current_entry_name) |name| {
-                        auto_start_entries.append(self.allocator, .{
-                            .name = name,
-                            .port = current_entry_port,
-                        }) catch {};
-                        current_entry_name = null;
-                        current_entry_port = null;
-                    }
-
-                    const value = std.mem.trim(u8, trimmed[2..], " \t\r");
-                    if (value.len == 0) continue;
-
-                    // Check if this is a map-style entry: "- name: redis"
-                    if (std.mem.startsWith(u8, value, "name:")) {
-                        const name_val = parseYamlValue(value["name:".len..]);
-                        if (name_val.len > 0) {
-                            current_entry_name = self.allocator.dupe(u8, name_val) catch continue;
-                            current_entry_port = null;
-                            in_map_entry = true;
-                        }
-                    } else {
-                        // Simple string entry: "- postgres"
-                        const duped = self.allocator.dupe(u8, value) catch continue;
-                        auto_start_entries.append(self.allocator, .{
-                            .name = duped,
-                            .port = null,
-                        }) catch {
-                            self.allocator.free(duped);
-                        };
-                        in_map_entry = false;
-                    }
-                } else if (in_auto_start and in_map_entry and current_entry_name != null) {
-                    // Parse properties of map-style entry
-                    if (std.mem.startsWith(u8, trimmed, "port:")) {
-                        const port_val = parseYamlValue(trimmed["port:".len..]);
-                        current_entry_port = std.fmt.parseInt(u16, port_val, 10) catch null;
-                    } else if (!std.mem.startsWith(u8, trimmed, "- ") and
-                        !std.mem.startsWith(u8, trimmed, "name:") and
-                        countLeadingSpaces(line) <= 4)
-                    {
-                        // End of map entry, flush
-                        if (current_entry_name) |name| {
-                            auto_start_entries.append(self.allocator, .{
-                                .name = name,
-                                .port = current_entry_port,
-                            }) catch {};
-                            current_entry_name = null;
-                            current_entry_port = null;
-                        }
-                        in_map_entry = false;
-                        in_auto_start = false;
-                    }
-                } else if (in_auto_start and !std.mem.startsWith(u8, trimmed, "- ")) {
-                    // Flush final map entry
-                    if (current_entry_name) |name| {
-                        auto_start_entries.append(self.allocator, .{
-                            .name = name,
-                            .port = current_entry_port,
-                        }) catch {};
-                        current_entry_name = null;
-                        current_entry_port = null;
-                    }
-                    in_auto_start = false;
-                }
-            }
-        }
-
-        // Flush any remaining map entry
-        if (current_entry_name) |name| {
-            auto_start_entries.append(self.allocator, .{
-                .name = name,
-                .port = current_entry_port,
-            }) catch {};
-        }
-
-        if (!services_enabled) return;
+        var parsed_yaml = try self.parseYamlAutoStart(content);
+        defer parsed_yaml.deinit(self.allocator);
+        if (!parsed_yaml.enabled) return;
+        const auto_start_entries = parsed_yaml.entries;
 
         // Compute project hash for per-project isolation
         const service_cmd = @import("../cli/commands/services.zig");
@@ -1419,7 +1386,7 @@ pub const ShellCommands = struct {
     ) !void {
         // Check if this is a custom service
         if (custom_configs.get(entry.name)) |custom_def| {
-            self.startCustomService(entry.name, custom_def, project_root) catch |err| {
+            self.startCustomService(entry.name, custom_def, project_root, project_hash) catch |err| {
                 style.print("Failed to start custom service {s}: {s}\n", .{ entry.name, @errorName(err) });
             };
         } else if (entry.port) |port| {
@@ -1433,6 +1400,8 @@ pub const ShellCommands = struct {
             // Apply project isolation if available
             if (project_hash) |ph| {
                 config.project_id = self.allocator.dupe(u8, ph) catch null;
+                config.project_root = self.allocator.dupe(u8, project_root) catch null;
+                lib.services.ports.reserve(self.allocator, ph, project_root, config.name, port);
             }
 
             var mgr = lib.services.manager.ServiceManager.init(self.allocator);
@@ -1491,6 +1460,136 @@ pub const ShellCommands = struct {
         }
     };
 
+    const ParsedYamlAutoStart = struct {
+        enabled: bool = false,
+        entries: std.ArrayList(AutoStartEntry) = .empty,
+
+        fn deinit(self: *ParsedYamlAutoStart, allocator: std.mem.Allocator) void {
+            for (self.entries.items) |*entry| entry.deinit(allocator);
+            self.entries.deinit(allocator);
+        }
+    };
+
+    fn parseYamlAutoStart(self: *ShellCommands, content: []const u8) !ParsedYamlAutoStart {
+        var result = ParsedYamlAutoStart{};
+        errdefer result.deinit(self.allocator);
+
+        var in_services = false;
+        var in_auto_start = false;
+        var in_map_entry = false;
+        var current_entry_name: ?[]const u8 = null;
+        var current_entry_port: ?u16 = null;
+        errdefer if (current_entry_name) |n| self.allocator.free(n);
+
+        var line_iter = std.mem.splitScalar(u8, content, '\n');
+        while (line_iter.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \t\r");
+            if (trimmed.len == 0 or trimmed[0] == '#') continue;
+
+            if (std.mem.eql(u8, trimmed, "services:")) {
+                in_services = true;
+                in_auto_start = false;
+                continue;
+            }
+
+            if (in_services and trimmed.len > 0 and trimmed[0] != ' ' and trimmed[0] != '-' and !std.mem.startsWith(u8, line, " ") and !std.mem.startsWith(u8, line, "\t")) {
+                if (!std.mem.eql(u8, trimmed, "services:")) {
+                    in_services = false;
+                    in_auto_start = false;
+                    continue;
+                }
+            }
+
+            if (in_services) {
+                if (std.mem.indexOf(u8, trimmed, "enabled:")) |_| {
+                    if (std.mem.indexOf(u8, trimmed, "true") != null) {
+                        result.enabled = true;
+                    }
+                    continue;
+                }
+
+                if (std.mem.indexOf(u8, trimmed, "autoStart:")) |_| {
+                    in_auto_start = true;
+                    in_map_entry = false;
+                    continue;
+                }
+
+                if (in_auto_start and std.mem.startsWith(u8, trimmed, "- ")) {
+                    if (current_entry_name) |name| {
+                        try result.entries.append(self.allocator, .{
+                            .name = name,
+                            .port = current_entry_port,
+                        });
+                        current_entry_name = null;
+                        current_entry_port = null;
+                    }
+
+                    const value = std.mem.trim(u8, trimmed[2..], " \t\r");
+                    if (value.len == 0) continue;
+
+                    if (std.mem.startsWith(u8, value, "name:")) {
+                        const name_val = parseYamlValue(value["name:".len..]);
+                        if (name_val.len > 0) {
+                            current_entry_name = try self.allocator.dupe(u8, name_val);
+                            current_entry_port = null;
+                            in_map_entry = true;
+                        }
+                    } else {
+                        const clean_val = parseYamlValue(value);
+                        if (clean_val.len > 0) {
+                            const duped = try self.allocator.dupe(u8, clean_val);
+                            errdefer self.allocator.free(duped);
+                            try result.entries.append(self.allocator, .{
+                                .name = duped,
+                                .port = null,
+                            });
+                        }
+                        in_map_entry = false;
+                    }
+                } else if (in_auto_start and in_map_entry and current_entry_name != null) {
+                    if (std.mem.startsWith(u8, trimmed, "port:")) {
+                        const port_val = parseYamlValue(trimmed["port:".len..]);
+                        current_entry_port = std.fmt.parseInt(u16, port_val, 10) catch null;
+                    } else if (!std.mem.startsWith(u8, trimmed, "- ") and
+                        !std.mem.startsWith(u8, trimmed, "name:") and
+                        countLeadingSpaces(line) <= 4)
+                    {
+                        if (current_entry_name) |name| {
+                            try result.entries.append(self.allocator, .{
+                                .name = name,
+                                .port = current_entry_port,
+                            });
+                            current_entry_name = null;
+                            current_entry_port = null;
+                        }
+                        in_map_entry = false;
+                        in_auto_start = false;
+                    }
+                } else if (in_auto_start and !std.mem.startsWith(u8, trimmed, "- ")) {
+                    if (current_entry_name) |name| {
+                        try result.entries.append(self.allocator, .{
+                            .name = name,
+                            .port = current_entry_port,
+                        });
+                        current_entry_name = null;
+                        current_entry_port = null;
+                    }
+                    in_auto_start = false;
+                }
+            }
+        }
+
+        if (current_entry_name) |name| {
+            try result.entries.append(self.allocator, .{
+                .name = name,
+                .port = current_entry_port,
+            });
+            current_entry_name = null;
+        }
+
+        return result;
+    }
+
     /// Parse custom: section under services: in deps.yaml
     /// Format:
     ///   services:
@@ -1539,14 +1638,15 @@ pub const ShellCommands = struct {
 
             if (!in_services) continue;
 
-            // "  custom:" at indent 2 or 4
-            if (indent <= custom_indent and std.mem.eql(u8, trimmed, "custom:")) {
+            // "  custom:" or "  define:" at indent 2 or 4
+            if (indent <= custom_indent and (std.mem.eql(u8, trimmed, "custom:") or std.mem.eql(u8, trimmed, "define:"))) {
                 in_custom = true;
                 continue;
             }
 
-            // If we're at a sibling key at the same indent as custom:, exit custom section
+            // If we're at a sibling key at the same indent as custom:/define:, exit custom section
             if (in_custom and indent <= custom_indent and !std.mem.eql(u8, trimmed, "custom:") and
+                !std.mem.eql(u8, trimmed, "define:") and
                 !std.mem.startsWith(u8, trimmed, "- "))
             {
                 // Flush current
@@ -1609,8 +1709,18 @@ pub const ShellCommands = struct {
                     if (val.len > 0) {
                         current_def.health_check = try self.allocator.dupe(u8, val);
                     }
+                } else if (std.mem.startsWith(u8, trimmed, "health:")) {
+                    const val = parseYamlValue(trimmed["health:".len..]);
+                    if (val.len > 0) {
+                        current_def.health_check = try self.allocator.dupe(u8, val);
+                    }
                 } else if (std.mem.startsWith(u8, trimmed, "workingDirectory:")) {
                     const val = parseYamlValue(trimmed["workingDirectory:".len..]);
+                    if (val.len > 0) {
+                        current_def.working_directory = try self.allocator.dupe(u8, val);
+                    }
+                } else if (std.mem.startsWith(u8, trimmed, "cwd:")) {
+                    const val = parseYamlValue(trimmed["cwd:".len..]);
                     if (val.len > 0) {
                         current_def.working_directory = try self.allocator.dupe(u8, val);
                     }
@@ -1672,17 +1782,20 @@ pub const ShellCommands = struct {
     /// and surrounding quotes. Comments are only stripped on unquoted values
     /// (so a literal '#' inside a quoted string is preserved).
     fn parseYamlValue(raw: []const u8) []const u8 {
-        var val = std.mem.trim(u8, raw, " \t\r");
-        // Strip surrounding quotes; if quoted, '#' is part of the value.
-        if (val.len >= 2) {
-            if ((val[0] == '"' and val[val.len - 1] == '"') or
-                (val[0] == '\'' and val[val.len - 1] == '\''))
-            {
-                return val[1 .. val.len - 1];
+        const val = std.mem.trim(u8, raw, " \t\r");
+        if (val.len == 0) return val;
+        // Quoted string: find the matching closing quote so trailing `# comments`
+        // after the quote don't prevent unquoting, while `#` inside quotes stays intact.
+        if (val[0] == '"' or val[0] == '\'') {
+            const quote = val[0];
+            if (std.mem.indexOfScalarPos(u8, val, 1, quote)) |end_idx| {
+                const after = std.mem.trimStart(u8, val[end_idx + 1 ..], " \t");
+                if (after.len == 0 or after[0] == '#') {
+                    return val[1..end_idx];
+                }
             }
         }
         // Unquoted: strip YAML inline comment ('#' preceded by whitespace).
-        if (val.len == 0) return val;
         if (val[0] == '#') return "";
         var i: usize = 1;
         while (i < val.len) : (i += 1) {
@@ -1694,13 +1807,13 @@ pub const ShellCommands = struct {
     }
 
     /// Start a custom service defined in deps.yaml
-    fn startCustomService(self: *ShellCommands, name: []const u8, def: CustomServiceDef, project_root: []const u8) !void {
+    fn startCustomService(self: *ShellCommands, name: []const u8, def: CustomServiceDef, project_root: []const u8, project_hash: ?[]const u8) !void {
         style.print("🚀 Starting custom service: {s}...\n", .{name});
 
         // Build a ServiceConfig from the custom definition
         const env_vars = std.StringHashMap([]const u8).init(self.allocator);
 
-        // Resolve working directory
+        // Resolve working directory (default to project_root to match services.define)
         var wd: ?[]const u8 = null;
         if (def.working_directory) |w| {
             if (std.mem.eql(u8, w, ".")) {
@@ -1710,9 +1823,11 @@ pub const ShellCommands = struct {
             } else {
                 wd = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ project_root, w });
             }
+        } else {
+            wd = try self.allocator.dupe(u8, project_root);
         }
 
-        const config = lib.services.ServiceConfig{
+        var config = lib.services.ServiceConfig{
             .name = try self.allocator.dupe(u8, name),
             .display_name = try self.allocator.dupe(u8, name),
             .description = try std.fmt.allocPrint(self.allocator, "Custom service: {s}", .{name}),
@@ -1722,6 +1837,13 @@ pub const ShellCommands = struct {
             .port = def.port,
             .health_check = if (def.health_check) |hc| try self.allocator.dupe(u8, hc) else null,
         };
+        if (project_hash) |ph| {
+            config.project_id = self.allocator.dupe(u8, ph) catch null;
+            config.project_root = self.allocator.dupe(u8, project_root) catch null;
+            if (def.port) |p| {
+                lib.services.ports.reserve(self.allocator, ph, project_root, name, p);
+            }
+        }
 
         // Register and start via ServiceManager
         var mgr = lib.services.manager.ServiceManager.init(self.allocator);
@@ -1766,6 +1888,9 @@ pub const ShellCommands = struct {
         if (project_hash) |ph| {
             config.project_id = self.allocator.dupe(u8, ph) catch null;
         }
+        if (project_root) |pr| {
+            config.project_root = self.allocator.dupe(u8, pr) catch null;
+        }
 
         var mgr = lib.services.manager.ServiceManager.init(self.allocator);
         defer mgr.deinit();
@@ -1800,56 +1925,36 @@ pub const ShellCommands = struct {
         };
         defer self.allocator.free(content);
 
-        // Collect service names from autoStart section
-        var service_names: std.ArrayList([]const u8) = .empty;
-        defer service_names.deinit(self.allocator);
-
-        var in_services = false;
-        var in_auto_start = false;
-        var line_iter = std.mem.splitScalar(u8, content, '\n');
-        while (line_iter.next()) |line| {
-            const trimmed = std.mem.trim(u8, line, " \t\r");
-            if (trimmed.len == 0 or trimmed[0] == '#') continue;
-
-            if (std.mem.eql(u8, trimmed, "services:")) {
-                in_services = true;
-                in_auto_start = false;
-                continue;
+        var custom_configs = std.StringHashMap(CustomServiceDef).init(self.allocator);
+        defer {
+            var it = custom_configs.iterator();
+            while (it.next()) |entry| {
+                self.allocator.free(entry.key_ptr.*);
+                entry.value_ptr.deinit(self.allocator);
             }
-
-            if (in_services and trimmed.len > 0 and trimmed[0] != ' ' and trimmed[0] != '-' and
-                !std.mem.startsWith(u8, line, " ") and !std.mem.startsWith(u8, line, "\t"))
-            {
-                if (!std.mem.eql(u8, trimmed, "services:")) {
-                    in_services = false;
-                    in_auto_start = false;
-                    continue;
-                }
-            }
-
-            if (in_services) {
-                if (std.mem.indexOf(u8, trimmed, "autoStart:") != null) {
-                    in_auto_start = true;
-                    continue;
-                }
-                if (in_auto_start and std.mem.startsWith(u8, trimmed, "- ")) {
-                    const svc_name = std.mem.trim(u8, trimmed[2..], " \t\r");
-                    if (svc_name.len > 0) {
-                        service_names.append(self.allocator, svc_name) catch continue;
-                    }
-                } else if (in_auto_start and !std.mem.startsWith(u8, trimmed, "- ")) {
-                    in_auto_start = false;
-                }
-            }
+            custom_configs.deinit();
         }
+        self.parseCustomServices(content, &custom_configs) catch {};
 
-        // Run health checks for each service
+        var parsed_yaml = self.parseYamlAutoStart(content) catch return;
+        defer parsed_yaml.deinit(self.allocator);
+
+        // Run health checks for each service (supporting simple, map+port, and custom entries)
         const service_cmd = @import("../cli/commands/services.zig");
-        for (service_names.items) |svc_name| {
-            var config = service_cmd.getServiceConfig(self.allocator, svc_name, project_root) catch continue;
-            defer config.deinit(self.allocator);
+        for (parsed_yaml.entries.items) |entry| {
+            var owned_config: ?lib.services.ServiceConfig = null;
+            defer if (owned_config) |*c| c.deinit(self.allocator);
 
-            const health_cmd = config.health_check orelse continue;
+            const health_cmd: []const u8 = if (custom_configs.get(entry.name)) |custom_def|
+                custom_def.health_check orelse continue
+            else blk: {
+                const effective_port = entry.port orelse self.lookupAssignedServicePort(project_root, entry.name);
+                owned_config = (if (effective_port) |p|
+                    service_cmd.getServiceConfigWithPort(self.allocator, entry.name, p, project_root)
+                else
+                    service_cmd.getServiceConfig(self.allocator, entry.name, project_root)) catch continue;
+                break :blk owned_config.?.health_check orelse continue;
+            };
 
             // Resolve health-check binaries (pg_isready, redis-cli, mysqladmin…)
             // via the project's pantry/.bin while keeping system bins (curl) on
@@ -2071,6 +2176,15 @@ pub const ShellCommands = struct {
         }
     }
 
+    fn lookupAssignedServicePort(self: *ShellCommands, project_root: []const u8, service_name: []const u8) ?u16 {
+        const service_cmd = @import("../cli/commands/services.zig");
+        const project_hash = service_cmd.computeProjectHash(self.allocator, project_root) catch return null;
+        defer self.allocator.free(project_hash);
+        var reg = lib.services.ports.Registry.load(self.allocator);
+        defer reg.deinit();
+        return reg.portFor(project_hash, service_name);
+    }
+
     /// Auto-create database based on pantry.config.ts services.database or .env file
     fn autoCreateDatabase(self: *ShellCommands, project_root: []const u8) !void {
         // Try pantry.config.ts services.database first, then fall back to .env
@@ -2078,7 +2192,7 @@ pub const ShellCommands = struct {
         var db_database: ?[]const u8 = null;
         var db_database_path: ?[]const u8 = null;
         var db_host: []const u8 = "127.0.0.1";
-        var db_port: []const u8 = "5432";
+        var db_port: ?[]const u8 = null;
         var db_username: ?[]const u8 = null;
         var env_content_owned: ?[]u8 = null;
         defer if (env_content_owned) |content| self.allocator.free(content);
@@ -2160,16 +2274,28 @@ pub const ShellCommands = struct {
             std.mem.eql(u8, connection, "postgres") or
             std.mem.eql(u8, connection, "postgresql"))
         {
-            const username = db_username orelse return;
-            if (username.len == 0) return;
-            try self.ensurePostgresDatabase(project_root, db_host, db_port, username, database);
+            const username = if (db_username) |u| (if (u.len > 0) u else "postgres") else "postgres";
+            var port_buf: [16]u8 = undefined;
+            const effective_port: []const u8 = if (db_port) |p|
+                (if (p.len > 0) p else "5432")
+            else if (self.lookupAssignedServicePort(project_root, "postgres")) |assigned|
+                std.fmt.bufPrint(&port_buf, "{d}", .{assigned}) catch "5432"
+            else
+                "5432";
+            try self.ensurePostgresDatabase(project_root, db_host, effective_port, username, database);
             return;
         }
 
         if (std.mem.eql(u8, connection, "mysql")) {
-            const username = db_username orelse return;
-            if (username.len == 0) return;
-            try self.ensureMysqlDatabase(project_root, db_host, db_port, username, database);
+            const username = if (db_username) |u| (if (u.len > 0) u else "root") else "root";
+            var port_buf: [16]u8 = undefined;
+            const effective_port: []const u8 = if (db_port) |p|
+                (if (p.len > 0) p else "3306")
+            else if (self.lookupAssignedServicePort(project_root, "mysql")) |assigned|
+                std.fmt.bufPrint(&port_buf, "{d}", .{assigned}) catch "3306"
+            else
+                "3306";
+            try self.ensureMysqlDatabase(project_root, db_host, effective_port, username, database);
         }
     }
 
@@ -3397,6 +3523,116 @@ test "ShellCommands resolves aliased semver deps, prefers deps.yml over config/d
     try std.testing.expect(has_curl);
     try std.testing.expect(has_sqlite);
     try std.testing.expect(!has_zlib_root);
+}
+
+test "ShellCommands exports project env vars from deps.yaml and pantry.jsonc in JSON and shell formats" {
+    const allocator = std.testing.allocator;
+    style.setDiagnosticsToStderr(true);
+    defer style.setDiagnosticsToStderr(false);
+
+    // 1. YAML env block
+    {
+        const env_cache = try allocator.create(lib.cache.EnvCache);
+        env_cache.* = lib.cache.EnvCache.init(allocator);
+        var commands = ShellCommands{ .allocator = allocator, .env_cache = env_cache, .skip_install = true, .format = .json };
+        defer commands.deinit();
+
+        const test_dir = "/tmp/pantry_test_env_vars_yaml";
+        io_helper.deleteTree(test_dir) catch {};
+        defer io_helper.deleteTree(test_dir) catch {};
+        try io_helper.makePath(test_dir ++ "/pantry/.bin");
+
+        const f = try io_helper.createFileAbsolute(test_dir ++ "/deps.yaml", .{});
+        defer f.close(io_helper.io);
+        try io_helper.writeAllToFile(
+            f,
+            "dependencies: {}\nenv:\n  APP_ENV: staging\n  API_URL: \"https://api.example.com/v1\" # comment\n  1INVALID: skip\n",
+        );
+
+        const json_out = try commands.activate(test_dir);
+        defer allocator.free(json_out);
+        var parsed = try std.json.parseFromSlice(std.json.Value, allocator, json_out, .{});
+        defer parsed.deinit();
+        const env_arr = parsed.value.object.get("env_vars").?.array.items;
+        try std.testing.expectEqual(@as(usize, 2), env_arr.len);
+        try std.testing.expectEqualStrings("APP_ENV", env_arr[0].object.get("key").?.string);
+        try std.testing.expectEqualStrings("staging", env_arr[0].object.get("value").?.string);
+        try std.testing.expectEqualStrings("API_URL", env_arr[1].object.get("key").?.string);
+        try std.testing.expectEqualStrings("https://api.example.com/v1", env_arr[1].object.get("value").?.string);
+
+        commands.format = .shell;
+        const sh_out = try commands.activate(test_dir);
+        defer allocator.free(sh_out);
+        try std.testing.expect(std.mem.indexOf(u8, sh_out, "export APP_ENV='staging'") != null);
+        try std.testing.expect(std.mem.indexOf(u8, sh_out, "export API_URL='https://api.example.com/v1'") != null);
+        try std.testing.expect(std.mem.indexOf(u8, sh_out, "1INVALID") == null);
+    }
+
+    // 2. JSONC env object
+    {
+        const env_cache = try allocator.create(lib.cache.EnvCache);
+        env_cache.* = lib.cache.EnvCache.init(allocator);
+        var commands = ShellCommands{ .allocator = allocator, .env_cache = env_cache, .skip_install = true, .format = .json };
+        defer commands.deinit();
+
+        const test_dir = "/tmp/pantry_test_env_vars_jsonc";
+        io_helper.deleteTree(test_dir) catch {};
+        defer io_helper.deleteTree(test_dir) catch {};
+        try io_helper.makePath(test_dir ++ "/pantry/.bin");
+
+        const f = try io_helper.createFileAbsolute(test_dir ++ "/pantry.jsonc", .{});
+        defer f.close(io_helper.io);
+        try io_helper.writeAllToFile(
+            f,
+            "{\n  // project deps\n  \"dependencies\": {},\n  \"env\": { \"SERVICE_PORT\": 8080, \"DEBUG\": true, \"GREETING\": \"hi'there\", },\n}\n",
+        );
+
+        const json_out = try commands.activate(test_dir);
+        defer allocator.free(json_out);
+        var parsed = try std.json.parseFromSlice(std.json.Value, allocator, json_out, .{});
+        defer parsed.deinit();
+        const env_arr = parsed.value.object.get("env_vars").?.array.items;
+        try std.testing.expectEqual(@as(usize, 3), env_arr.len);
+
+        commands.format = .shell;
+        const sh_out = try commands.activate(test_dir);
+        defer allocator.free(sh_out);
+        try std.testing.expect(std.mem.indexOf(u8, sh_out, "export SERVICE_PORT='8080'") != null);
+        try std.testing.expect(std.mem.indexOf(u8, sh_out, "export DEBUG='true'") != null);
+        try std.testing.expect(std.mem.indexOf(u8, sh_out, "export GREETING='hi'\\''there'") != null);
+    }
+}
+
+test "ShellCommands parseYamlAutoStart handles simple and map entries with ports" {
+    const allocator = std.testing.allocator;
+    const env_cache = try allocator.create(lib.cache.EnvCache);
+    env_cache.* = lib.cache.EnvCache.init(allocator);
+    var commands = ShellCommands{ .allocator = allocator, .env_cache = env_cache };
+    defer commands.deinit();
+
+    const yaml =
+        \\dependencies:
+        \\  redis: ^8.0.0
+        \\services:
+        \\  enabled: true
+        \\  autoStart:
+        \\    - postgres
+        \\    - name: redis
+        \\      port: 6389
+        \\    - nginx
+        \\
+    ;
+    var parsed = try commands.parseYamlAutoStart(yaml);
+    defer parsed.deinit(allocator);
+
+    try std.testing.expect(parsed.enabled);
+    try std.testing.expectEqual(@as(usize, 3), parsed.entries.items.len);
+    try std.testing.expectEqualStrings("postgres", parsed.entries.items[0].name);
+    try std.testing.expect(parsed.entries.items[0].port == null);
+    try std.testing.expectEqualStrings("redis", parsed.entries.items[1].name);
+    try std.testing.expectEqual(@as(?u16, 6389), parsed.entries.items[1].port);
+    try std.testing.expectEqualStrings("nginx", parsed.entries.items[2].name);
+    try std.testing.expect(parsed.entries.items[2].port == null);
 }
 
 fn appendShellSingleQuoted(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
