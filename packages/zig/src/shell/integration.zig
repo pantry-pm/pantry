@@ -347,21 +347,25 @@ fn generateDenHook(allocator: std.mem.Allocator) ![]const u8 {
         \\__pantry_switch() {
         \\    command -v pantry >/dev/null 2>&1 || return 0
         \\    __ps_lookup="$(pantry shell:lookup "$PWD" 2>/dev/null)"
-        \\    [ -z "$__ps_lookup" ] && __PANTRY_LAST_NONE="$PWD" && __pantry_deactivate && return 0
-        \\    __pantry_activate "$__ps_lookup" "$PWD" && return 0
+        \\    [ -n "$__ps_lookup" ] && __pantry_activate "$__ps_lookup" "$PWD" && return 0
+        \\    [ -d "$PWD/pantry/.bin" ] && __pantry_activate "$PWD/pantry|$PWD" "$PWD" && return 0
+        \\    __pantry_deactivate
+        \\    __ps_proj="${__ps_lookup#*|}"
+        \\    [ -z "$__ps_lookup" ] && __ps_proj="$PWD"
         \\    [ -n "$PANTRY_NO_AUTO_INSTALL" ] && return 0
         \\    # One attempt per project directory, so a project whose install
         \\    # fails is not reinstalled on every prompt.
-        \\    [ "$__PANTRY_NOINSTALL" = "${__ps_lookup#*|}" ] && return 0
-        \\    __PANTRY_NOINSTALL="${__ps_lookup#*|}"
+        \\    [ "$__PANTRY_NOINSTALL" = "$__ps_proj" ] && return 0
+        \\    __PANTRY_NOINSTALL="$__ps_proj"
         \\    # Only a pantry project (pantry.lock or a pantry deps file) is
         \\    # installed by pantry; anything else belongs to its own package
         \\    # manager. Memoised above, per project, like the install itself.
-        \\    pantry shell:route "${__ps_lookup#*|}" >/dev/null 2>&1 || return 0
-        \\    [ -n "$PANTRY_QUIET" ] || printf 'pantry: installing dependencies for %s\n' "${PWD##*/}"
+        \\    pantry shell:route "$__ps_proj" >/dev/null 2>&1 || { __PANTRY_LAST_NONE="$PWD"; return 0; }
+        \\    [ -n "$PANTRY_QUIET" ] || printf 'pantry: installing dependencies for %s\n' "${__ps_proj##*/}"
         \\    pantry install
         \\    __ps_lookup="$(pantry shell:lookup "$PWD" 2>/dev/null)"
-        \\    [ -n "$__ps_lookup" ] && __pantry_activate "$__ps_lookup" "$PWD" && __PANTRY_NOINSTALL=""
+        \\    [ -n "$__ps_lookup" ] && __pantry_activate "$__ps_lookup" "$PWD" && __PANTRY_NOINSTALL="" && return 0
+        \\    [ -d "$__ps_proj/pantry/.bin" ] && __pantry_activate "$__ps_proj/pantry|$__ps_proj" "$__ps_proj" && __PANTRY_NOINSTALL=""
         \\    return 0
         \\}
         \\

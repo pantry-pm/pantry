@@ -55,6 +55,9 @@ pub const ShellIntegrator = struct {
         if (std.mem.endsWith(u8, file, ".bashrc") or std.mem.endsWith(u8, file, ".bash_profile")) {
             return "command -v pantry >/dev/null 2>&1 && eval \"$(PANTRY_SHELL=bash pantry dev:shellcode)\"";
         }
+        if (std.mem.endsWith(u8, file, ".denrc")) {
+            return "command -v pantry >/dev/null 2>&1 && eval \"$(PANTRY_SHELL=den pantry dev:shellcode)\"";
+        }
         return "command -v pantry >/dev/null 2>&1 && eval \"$(pantry dev:shellcode)\"";
     }
 
@@ -105,6 +108,7 @@ pub const ShellIntegrator = struct {
             .{ .dir = zdotdir, .file = ".zshrc" },
             .{ .dir = home_dir, .file = ".bashrc" },
             .{ .dir = home_dir, .file = ".bash_profile" },
+            .{ .dir = home_dir, .file = ".denrc" },
         };
 
         for (candidates) |candidate| {

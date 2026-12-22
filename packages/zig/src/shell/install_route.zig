@@ -527,6 +527,69 @@ test "den: cd runs pantry install only in pantry projects" {
     try testing.expect(std.mem.indexOf(u8, log, "/js-only\ninstall") == null);
 }
 
+test "den: cd auto-installs cold pantry projects even when shell:lookup misses" {
+    const allocator = testing.allocator;
+    if (!haveShell(allocator, "den")) return error.SkipZigTest;
+    const f = try Fixture.init(allocator);
+    defer f.deinit();
+
+    const hook = try integration.generateHook(.den, allocator);
+    defer allocator.free(hook);
+    try f.write("hook.sh", hook);
+    try f.write("bin/pantry",
+        \\#!/bin/sh
+        \\echo "$*" >> "$PANTRY_STUB_LOG"
+        \\case "$1" in
+        \\  shell:lookup) exit 1 ;;
+        \\  shell:route) { [ -f "$2/pantry.lock" ] || [ -f "$2/deps.yaml" ]; } && exit 0; exit 1 ;;
+        \\  install) mkdir -p "$PWD/pantry/.bin"; exit 0 ;;
+        \\esac
+        \\exit 0
+        \\
+    );
+    const stub = try f.path("bin/pantry");
+    defer allocator.free(stub);
+    const chmod = try io_helper.childRun(allocator, &.{ "chmod", "+x", stub });
+    allocator.free(chmod.stdout);
+    allocator.free(chmod.stderr);
+    try f.write("cold-proj/deps.yaml", "dependencies:\n  jq: ^1.7\n");
+    try f.write("home/.keep", "");
+
+    const script = try std.fmt.allocPrint(allocator,
+        \\HOME="{0s}/home"
+        \\export HOME
+        \\PATH="{0s}/bin:$PATH"
+        \\export PATH
+        \\PANTRY_STUB_LOG="{0s}/log"
+        \\export PANTRY_STUB_LOG
+        \\PANTRY_QUIET=1
+        \\export PANTRY_QUIET
+        \\unset PANTRY_NO_AUTO_INSTALL
+        \\source "{0s}/hook.sh"
+        \\cd "{0s}/cold-proj"
+        \\__pantry_switch
+        \\case ":$PATH:" in *":{0s}/cold-proj/pantry/.bin:"*) ;; *) exit 31 ;; esac
+        \\
+    , .{f.root});
+    defer allocator.free(script);
+    try f.write("run.sh", script);
+    try f.write("log", "");
+    const run_path = try f.path("run.sh");
+    defer allocator.free(run_path);
+    const res = try io_helper.childRun(allocator, &.{ "den", "--norc", run_path });
+    defer allocator.free(res.stdout);
+    defer allocator.free(res.stderr);
+    if (res.term != .exited or res.term.exited != 0) {
+        std.debug.print("den cold auto-install failed ({any}):\nstdout: {s}\nstderr: {s}\n", .{ res.term, res.stdout, res.stderr });
+        return error.ShellRoutingError;
+    }
+    const log_path = try f.path("log");
+    defer allocator.free(log_path);
+    const log = try io_helper.readFileAlloc(allocator, log_path, 1024 * 1024);
+    defer allocator.free(log);
+    try testing.expectEqual(@as(usize, 1), countLines(log, "install"));
+}
+
 test "den: hook preserves mid-session PATH edits and command exit status" {
     const allocator = testing.allocator;
     if (!haveShell(allocator, "den")) return error.SkipZigTest;
