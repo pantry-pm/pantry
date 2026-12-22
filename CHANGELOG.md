@@ -1,3 +1,22 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.235...v0.11.236)
+
+## ✨ Features
+
+- **shell**: emit project env vars and fix isolated service auto-start ([d32e3f0](https://github.com/pantry-pm/pantry/commit/d32e3f0)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **services**: scope Meilisearch and Nginx data dirs per project ([7910aba](https://github.com/pantry-pm/pantry/commit/7910aba)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **shell**: fix Den hook cold auto-install, deactivation, and .denrc integration ([6c2df2c](https://github.com/pantry-pm/pantry/commit/6c2df2c)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.11.236 ([992d6c5](https://github.com/pantry-pm/pantry/commit/992d6c5)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.234...v0.11.235)
 
 ## ✨ Features
