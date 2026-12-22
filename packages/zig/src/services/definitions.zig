@@ -779,7 +779,9 @@ pub const Services = struct {
         // minimal self-contained config under a writable data dir and run nginx
         // with an absolute binary, `-p <data_dir>`, and `-c <conf>`. (Real sites
         // replace this config; this just makes the service start cleanly.)
-        const data_dir = try serviceDataDir(allocator, home, "nginx");
+        const scope = if (project_root) |root| try projectScopeId(allocator, root) else null;
+        defer if (scope) |s| allocator.free(s);
+        const data_dir = try serviceDataDirScoped(allocator, home, "nginx", scope);
         defer allocator.free(data_dir);
 
         // Workers can't run as root; drop to www-data on a server (system scope).
@@ -997,18 +999,14 @@ pub const Services = struct {
         const home = io_helper.getEnvVarOwned(allocator, "HOME") catch null;
         defer if (home) |h| allocator.free(h);
 
-        // Meilisearch data directory
-        const data_dir = if (home) |h|
-            try std.fmt.allocPrint(allocator, "{s}/.local/share/pantry/data/meilisearch", .{h})
-        else
-            try allocator.dupe(u8, "/tmp/meilisearch-data");
+        // Meilisearch data directory (scoped per-project so different projects/versions never collide)
+        const scope = if (project_root) |root| try projectScopeId(allocator, root) else null;
+        defer if (scope) |s| allocator.free(s);
+        const data_dir = try serviceDataDirScoped(allocator, home, "meilisearch", scope);
         defer allocator.free(data_dir);
 
-        // Ensure data directory exists
-        io_helper.makePath(data_dir) catch {};
-
         // Check if data VERSION file exists and differs from binary version
-        // If so, add --experimental-dumpless-upgrade to auto-migrate
+        // If so, add --upgrade-db to auto-migrate without a dump
         var needs_upgrade = false;
         const version_path = try std.fmt.allocPrint(allocator, "{s}/VERSION", .{data_dir});
         defer allocator.free(version_path);
@@ -1030,16 +1028,13 @@ pub const Services = struct {
 
         const meili_bin = try resolveServiceBinary(allocator, "meilisearch", project_root, home);
         const start_cmd = if (needs_upgrade)
-            try std.fmt.allocPrint(allocator, "{s} --http-addr 127.0.0.1:{d} --db-path {s} --no-analytics --experimental-dumpless-upgrade", .{ meili_bin, port, data_dir })
+            try std.fmt.allocPrint(allocator, "{s} --http-addr 127.0.0.1:{d} --db-path {s} --no-analytics --upgrade-db", .{ meili_bin, port, data_dir })
         else
             try std.fmt.allocPrint(allocator, "{s} --http-addr 127.0.0.1:{d} --db-path {s} --no-analytics", .{ meili_bin, port, data_dir });
         allocator.free(meili_bin);
 
         // Set working directory to data dir so launchd doesn't use / (read-only on macOS)
-        const working_dir = if (home) |h|
-            try std.fmt.allocPrint(allocator, "{s}/.local/share/pantry/data/meilisearch", .{h})
-        else
-            try allocator.dupe(u8, "/tmp/meilisearch-data");
+        const working_dir = try allocator.dupe(u8, data_dir);
 
         return ServiceConfig{
             .name = try allocator.dupe(u8, "meilisearch"),
