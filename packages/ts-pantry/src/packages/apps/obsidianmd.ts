@@ -3,7 +3,7 @@
  *
  * @domain `obsidian.md`
  * @programs `obsidian`
- * @version `1.15.1` (56 versions available)
+ * @version `1.16.2` (57 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install obsidian.md`
@@ -22,6 +22,7 @@ export const obsidianmdPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.16.2',
     '1.15.1',
     '1.15.0',
     '1.14.5',

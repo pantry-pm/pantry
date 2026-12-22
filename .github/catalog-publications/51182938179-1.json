@@ -1,0 +1,18 @@
+{
+  "id": "51182938179-1",
+  "domains": [
+    "anthropic.com/claude-code",
+    "biomejs.dev",
+    "claude.ai",
+    "coder.com",
+    "dozzle.dev",
+    "fly.io",
+    "github.com/ggerganov/llama.cpp",
+    "gomplate.ca",
+    "goreleaser.com",
+    "libgeos.org",
+    "strace.io",
+    "vale.sh",
+    "xpra.org"
+  ]
+}

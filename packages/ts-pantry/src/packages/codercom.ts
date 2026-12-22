@@ -3,7 +3,7 @@
  *
  * @domain `coder.com`
  * @programs `coder`
- * @version `2.40.2` (172 versions available)
+ * @version `2.40.2` (173 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install coder.com`
@@ -77,6 +77,7 @@ export const codercomPackage = {
     '2.39.2',
     '2.39.1',
     '2.39.0',
+    '2.38.14',
     '2.38.13',
     '2.38.12',
     '2.38.11',

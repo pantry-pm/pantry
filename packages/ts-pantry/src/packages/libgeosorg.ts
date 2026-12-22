@@ -3,7 +3,7 @@
  *
  * @domain `libgeos.org`
  * @programs `geos-config`
- * @version `3.15.1` (28 versions available)
+ * @version `3.15.1` (29 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install libgeos.org`
@@ -68,12 +68,13 @@ export const libgeosorgPackage = {
   */
   versions: [
     '3.15.1',
-    '3.15.0',
     '3.15.0rc1.pantry1',
+    '3.15.0rc1',
     '3.15.0beta3',
     '3.15.0beta2',
     '3.15.0beta1',
-    '3.15.0rc1',
+    '3.15.0',
+    '3.14.2',
     '3.14.1',
     '3.14.0',
     '3.13.1',
@@ -81,9 +82,9 @@ export const libgeosorgPackage = {
     '3.12.3',
     '3.12.2',
     '3.12.1',
-    '3.12.0',
     '3.12.0beta2',
     '3.12.0beta1',
+    '3.12.0',
     '3.11.5',
     '3.11.4',
     '3.11.3',
