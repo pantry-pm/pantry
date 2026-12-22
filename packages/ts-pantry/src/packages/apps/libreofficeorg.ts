@@ -3,7 +3,7 @@
  *
  * @domain `libreoffice.org`
  * @programs `libreoffice`
- * @version `26.8.3` (8 versions available)
+ * @version `26.8.4` (9 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install libreoffice.org`
@@ -22,6 +22,7 @@ export const libreofficeorgPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '26.8.4',
     '26.8.3',
     '26.8.2',
     '26.8.1',

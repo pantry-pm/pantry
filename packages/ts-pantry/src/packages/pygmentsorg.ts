@@ -3,7 +3,7 @@
  *
  * @domain `pygments.org`
  * @programs `pygmentize`
- * @version `2.21.0` (68 versions available)
+ * @version `2.21.1` (69 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pygments.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "pygmentize"
  * console.log(pkg.description) // "Pygments is a generic syntax highlighter writte..."
  * console.log(pkg.programs)    // ["pygmentize"]
- * console.log(pkg.versions[0]) // "2.21.0" (latest)
+ * console.log(pkg.versions[0]) // "2.21.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/pygments-org.md
@@ -67,6 +67,7 @@ export const pygmentsorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.21.1',
     '2.21.0',
     '2.20.0',
     '2.19.2',

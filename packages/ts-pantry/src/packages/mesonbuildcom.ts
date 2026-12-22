@@ -3,7 +3,7 @@
  *
  * @domain `mesonbuild.com`
  * @programs `meson`
- * @version `1.13.0` (43 versions available)
+ * @version `1.13.1` (44 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install mesonbuild.com`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "meson"
  * console.log(pkg.description) // "Fast and user friendly build system"
  * console.log(pkg.programs)    // ["meson"]
- * console.log(pkg.versions[0]) // "1.13.0" (latest)
+ * console.log(pkg.versions[0]) // "1.13.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/mesonbuild-com.md
@@ -67,6 +67,7 @@ export const mesonbuildcomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.13.1',
     '1.13.0',
     '1.12.1',
     '1.12.0',

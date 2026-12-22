@@ -3,7 +3,7 @@
  *
  * @domain `opentofu.org`
  * @programs `tofu`
- * @version `1.13.12` (66 versions available)
+ * @version `1.13.13` (68 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install opentofu.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "tofu"
  * console.log(pkg.description) // "OpenTofu lets you declaratively manage your clo..."
  * console.log(pkg.programs)    // ["tofu"]
- * console.log(pkg.versions[0]) // "1.13.12" (latest)
+ * console.log(pkg.versions[0]) // "1.13.13" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/opentofu-org.md
@@ -75,6 +75,7 @@ export const opentofuorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.13.13',
     '1.13.12',
     '1.13.11',
     '1.13.10',
@@ -83,6 +84,7 @@ export const opentofuorgPackage = {
     '1.13.2',
     '1.13.1',
     '1.13.0',
+    '1.12.15',
     '1.12.14',
     '1.12.13',
     '1.12.12',
