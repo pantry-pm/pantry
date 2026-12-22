@@ -1,0 +1,12 @@
+{
+  "id": "51018725007-1",
+  "domains": [
+    "anthropic.com/claude-code",
+    "cnquery.io",
+    "dart.dev",
+    "github.com/ggerganov/llama.cpp",
+    "ohmyposh.dev",
+    "pdm.fming.dev",
+    "pipenv.pypa.io"
+  ]
+}
