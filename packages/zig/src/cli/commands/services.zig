@@ -696,12 +696,22 @@ fn startSingleService(allocator: std.mem.Allocator, service_name: []const u8, pr
     return .{ .exit_code = 0 };
 }
 
+/// Print a group member's failure reason, free its message, and say whether
+/// it failed. The group's own summary only counts failures, so without this
+/// a group reported how many members failed and never why.
+fn reportGroupMember(allocator: std.mem.Allocator, result: CommandResult) bool {
+    const failed = result.exit_code != 0;
+    if (result.message) |msg| {
+        if (failed) style.printForced("{s}\n", .{msg});
+        allocator.free(msg);
+    }
+    return failed;
+}
+
 fn startGroup(allocator: std.mem.Allocator, members: []const []const u8, project_root: ?[]const u8) !CommandResult {
     var failed: u32 = 0;
     for (members) |member| {
-        const result = try startSingleService(allocator, member, project_root, null);
-        if (result.exit_code != 0) failed += 1;
-        if (result.message) |msg| allocator.free(msg);
+        if (reportGroupMember(allocator, try startSingleService(allocator, member, project_root, null))) failed += 1;
     }
     if (failed > 0) {
         const msg = try std.fmt.allocPrint(allocator, "{d} service(s) failed to start", .{failed});
@@ -764,9 +774,7 @@ fn stopSingleService(allocator: std.mem.Allocator, service_name: []const u8) !Co
 fn stopGroup(allocator: std.mem.Allocator, members: []const []const u8) !CommandResult {
     var failed: u32 = 0;
     for (members) |member| {
-        const result = try stopSingleService(allocator, member);
-        if (result.exit_code != 0) failed += 1;
-        if (result.message) |msg| allocator.free(msg);
+        if (reportGroupMember(allocator, try stopSingleService(allocator, member))) failed += 1;
     }
     if (failed > 0) {
         const msg = try std.fmt.allocPrint(allocator, "{d} service(s) failed to stop", .{failed});
