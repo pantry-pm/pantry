@@ -27,6 +27,9 @@ export async function installResolvedSystemPackages(
         quiet: true,
         onRetry: options.onRetry,
         onWarn: options.onWarn,
+      }).catch((error: unknown) => {
+        // The caller reports the whole deps file; say which package it was.
+        throw new Error(`${domain}@${version}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
       })
       return { kind: 'sdk' as const, domain, version: installed.version }
     }

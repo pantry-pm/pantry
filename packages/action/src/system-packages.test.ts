@@ -53,4 +53,24 @@ describe('native system package dependency graphs', () => {
       installDir: '/unused', platform: { os: 'linux', arch: 'x86_64' }, nativeInstall: async () => { throw new Error('A required library is unavailable') },
     })).rejects.toThrow('A required library is unavailable')
   })
+
+  // Its registry builds cover every platform; the GitHub release it used to be
+  // fetched from has no such asset, and one 404 failed a whole deps file.
+  it('installs the mail server from the registry on every platform it is built for', async () => {
+    for (const platform of [{ os: 'linux', arch: 'x86_64' }, { os: 'linux', arch: 'aarch64' }, { os: 'darwin', arch: 'aarch64' }] as const) {
+      const plans: string[][] = []
+      await installResolvedSystemPackages([{ domain: 'github.com/mail-os/mail', version: '0.3.26' }], {
+        installDir: '/unused', platform, nativeInstall: async specs => { plans.push(specs); return 0 },
+      })
+      expect(plans).toEqual([['github.com/mail-os/mail@0.3.26']])
+    }
+  })
+
+  it('names the package whose download failed', async () => {
+    await expect(installResolvedSystemPackages([
+      { domain: 'git-scm.org', version: '2.53.0' },
+      { domain: 'sqlite.org', version: '2.0.0' },
+    ], { installDir: '/unused', platform: { os: 'linux', arch: 'x86_64' }, nativeInstall: async () => 0 }))
+      .rejects.toThrow('sqlite.org@2.0.0: ')
+  })
 })

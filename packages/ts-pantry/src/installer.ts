@@ -197,23 +197,6 @@ function isBunDomain(domain: string): boolean {
 }
 
 const resolvers: Record<string, PackageResolver> = {
-  'github.com/mail-os/mail': {
-    getDownloadUrl(version: string, platform: Platform): string {
-      if (platform.os !== 'linux' || platform.arch !== 'x86_64') {
-        throw new Error('github.com/mail-os/mail currently publishes linux-x86_64 release binaries')
-      }
-      const osMap: Record<string, string> = { darwin: 'macos', linux: 'linux', windows: 'windows' }
-      const artifact = `mail-${platform.arch}-${osMap[platform.os]}`
-      return `https://github.com/mail-os/mail/releases/download/v${version}/${artifact}.tar.gz`
-    },
-    getArchiveFormat() {
-      return 'tar.gz' as const
-    },
-    getBinaries(platform: Platform) {
-      const osMap: Record<string, string> = { darwin: 'macos', linux: 'linux', windows: 'windows' }
-      return [`mail-${platform.arch}-${osMap[platform.os]}`, 'mail']
-    },
-  },
 
   'github.com/zig-utils/zig-search': {
     getDownloadUrl(version: string, platform: Platform): string {
@@ -802,19 +785,6 @@ export async function resolveLatestVersion(domain: string, platform: Platform = 
     const fallback = await latestFromPackageMetadata(domain)
     if (fallback) return fallback
     throw new Error('Failed to resolve latest nodejs.org version')
-  }
-  if (domain === 'github.com/mail-os/mail') {
-    const resp = await fetchJSON('https://api.github.com/repos/mail-os/mail/releases/latest').catch(() => null)
-    const releaseTag = (resp as { tag_name?: string } | null)?.tag_name?.replace(/^v/, '') || ''
-    if (releaseTag) return releaseTag
-
-    const tags = await fetchJSON('https://api.github.com/repos/mail-os/mail/tags?per_page=1').catch(() => null)
-    const tag = ((tags as Array<{ name?: string }> | null)?.[0]?.name || '').replace(/^v/, '')
-    if (tag) return tag
-
-    const fallback = await latestFromPackageMetadata(domain)
-    if (fallback) return fallback
-    throw new Error('Failed to resolve latest github.com/mail-os/mail version')
   }
   if (domain === 'github.com/zig-utils/zig-search') {
     const resp = await fetchJSON('https://api.github.com/repos/zig-utils/zig-search/releases/latest').catch(() => null)
