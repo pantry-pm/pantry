@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import { versionSatisfiesSpec } from './lock-version'
 import { resolveNativeExecutable } from './native-executable'
 import { recipeBuildVersion } from '../../ts-pantry/scripts/package-revisions'
 import { recipe as postgresRecipe } from '../../ts-pantry/src/recipes/postgresql.org'
@@ -68,9 +69,20 @@ export function mergeServicePackages(packages: string, services: ServiceSpec[]):
   const requested = packages.split(/\s+/).filter(Boolean)
   for (const service of services) {
     const existing = requested.find(spec => serviceName(spec.split('@')[0] || '') === service.name)
-    if (existing && existing.split('@')[1] !== service.packageSpec.split('@')[1])
-      throw new Error(`Conflicting package and service versions for ${service.name}: ${existing} vs ${service.packageSpec}`)
-    if (!existing) requested.push(service.packageSpec)
+    if (!existing) {
+      requested.push(service.packageSpec)
+      continue
+    }
+    const wanted = existing.split('@')[1]
+    const pinned = service.packageSpec.split('@')[1]
+    if (wanted === pinned) continue
+    // A deps file states a range and the service one version inside it: that
+    // version is what both asked for.
+    if (wanted && pinned && /^[\^~><=]/.test(wanted) && versionSatisfiesSpec(pinned, wanted)) {
+      requested[requested.indexOf(existing)] = service.packageSpec
+      continue
+    }
+    throw new Error(`Conflicting package and service versions for ${service.name}: ${existing} vs ${service.packageSpec}`)
   }
   return requested.join(' ')
 }

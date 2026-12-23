@@ -109,6 +109,14 @@ describe('GitHub Actions services', () => {
     expect(() => mergeServicePackages('postgres@17.10', services)).toThrow('Conflicting')
   })
 
+  test('takes the service version when the deps file states a range that allows it', () => {
+    const typesense = parseServiceSpecs('typesense@30.2')
+    expect(mergeServicePackages('bun@1.4.4 typesense.org@^30.2.0 curl@^8.0.0', typesense)).toBe('bun@1.4.4 typesense.org@30.2 curl@^8.0.0')
+    expect(mergeServicePackages('redis@~8.8.0', parseServiceSpecs('redis@8.8.3'))).toBe('redis@8.8.3')
+    expect(() => mergeServicePackages('typesense.org@^31.0.0', typesense)).toThrow('Conflicting')
+    expect(() => mergeServicePackages('typesense.org@^30.3.0', typesense)).toThrow('Conflicting')
+  })
+
   test('builds a loopback-only, non-persistent CI service and parses its version', () => {
     const args = redisLaunchArgs('/runner/temp')
     expect(args).toContain('127.0.0.1')
