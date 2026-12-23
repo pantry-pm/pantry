@@ -1127,6 +1127,14 @@ function numericCore(version: string): number[] {
   return base.split(/[+_-]/, 1)[0].split('.').map(part => Number.parseInt(part, 10))
 }
 
+/** `30.2.0` as `30.2`, and `1.0.0-rc1` as `1-rc1`: omitted components are zero. */
+function withoutTrailingZeros(version: string): string {
+  const numbers = /^[\d.]*/.exec(version)![0]
+  const parts = numbers.split('.')
+  while (parts.length > 1 && parts.at(-1) === '0') parts.pop()
+  return parts.join('.') + version.slice(numbers.length)
+}
+
 function compareInstallerVersions(a: string, b: string): number {
   const leftSplit = splitPantryRevision(a)
   const rightSplit = splitPantryRevision(b)
@@ -1145,8 +1153,12 @@ function compareInstallerVersions(a: string, b: string): number {
   const rightDev = Number.parseInt(rightSplit.base.match(/-dev\.(\d+)/)?.[1] || '0', 10)
   if (leftDev !== rightDev) return leftDev - rightDev
 
-  if (leftSplit.base !== rightSplit.base) {
-    const lex = leftSplit.base.localeCompare(rightSplit.base, undefined, { numeric: true })
+  // Only what follows the numbers is left to compare: `30.2` and `30.2.0` are
+  // one version, and as text the shorter one sorted below its own `^30.2.0`.
+  const leftText = withoutTrailingZeros(leftSplit.base)
+  const rightText = withoutTrailingZeros(rightSplit.base)
+  if (leftText !== rightText) {
+    const lex = leftText.localeCompare(rightText, undefined, { numeric: true })
     if (lex !== 0) return lex
   }
 

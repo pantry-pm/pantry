@@ -357,3 +357,19 @@ test('buildTokens preserves distinct version.raw and buildkit Clang wrapper matc
   expect(script).toContain('case "$real_cc" in')
   expect(script).not.toContain('case "__REAL_CC__" in')
 })
+
+// Typesense publishes `30.2`, and a deps file asks for `^30.2.0`.
+test('a version satisfies a constraint that spells out its zero components', () => {
+  const satisfies = (version: string, constraint: string) => satisfiesInstallerConstraint(version, parseInstallerConstraint(constraint)!)
+  for (const constraint of ['^30.2.0', '~30.2.0', '>=30.2.0', '<=30.2.0', '=30.2.0'])
+    expect(satisfies('30.2', constraint)).toBe(true)
+  expect(satisfies('30.2.0', '=30.2')).toBe(true)
+  expect(satisfies('30.2', '>30.2.0')).toBe(false)
+  expect(satisfies('30.2', '<30.2.0')).toBe(false)
+  expect(satisfies('30.2', '^30.2.1')).toBe(false)
+  expect(satisfies('30.20', '=30.2')).toBe(false)
+  // What follows the numbers still orders versions.
+  expect(satisfies('1.1.1a', '>=1.1.1w')).toBe(false)
+  expect(satisfies('1.0.0-rc1', '>=1.0.0-rc2')).toBe(false)
+  expect(satisfies('30.2.pantry1', '=30.2.0')).toBe(false)
+})
