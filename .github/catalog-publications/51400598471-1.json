@@ -1,0 +1,17 @@
+{
+  "id": "51400598471-1",
+  "domains": [
+    "dozzle.dev",
+    "github.com/chainguard-dev/apko",
+    "github.com/ggerganov/llama.cpp",
+    "github.com/router-for-me/CLIProxyAPI",
+    "localai.io",
+    "logdy.dev",
+    "mercure.rocks",
+    "pipenv.pypa.io",
+    "projen.io",
+    "psycopg.org/psycopg3",
+    "talos.dev",
+    "vim.org"
+  ]
+}

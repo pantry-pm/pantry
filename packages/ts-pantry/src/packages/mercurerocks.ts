@@ -3,7 +3,7 @@
  *
  * @domain `mercure.rocks`
  * @programs `mercure`
- * @version `helm-chart-0.21.11` (73 versions available)
+ * @version `helm-chart-0.21.11` (74 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install mercure.rocks`
@@ -93,6 +93,7 @@ export const mercurerocksPackage = {
     'helm-chart-0.18.0',
     'helm-chart-0.17.1',
     'helm-chart-0.17.0',
+    '1.1.10',
     '1.1.9',
     '1.1.8',
     '1.1.7',

@@ -3,7 +3,7 @@
  *
  * @domain `localai.io`
  * @programs `local-ai`
- * @version `5.3.0` (98 versions available)
+ * @version `5.3.1` (99 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install localai.io`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "LocalAI"
  * console.log(pkg.description) // ":robot: The free, Open Source alternative to Op..."
  * console.log(pkg.programs)    // ["local-ai"]
- * console.log(pkg.versions[0]) // "5.3.0" (latest)
+ * console.log(pkg.versions[0]) // "5.3.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/localai-io.md
@@ -83,6 +83,7 @@ export const localaiioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '5.3.1',
     '5.3.0',
     '5.2.0',
     '5.1.1',
