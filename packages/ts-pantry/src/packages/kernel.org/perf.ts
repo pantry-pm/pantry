@@ -3,7 +3,7 @@
  *
  * @domain `kernel.org/perf`
  * @programs `perf`
- * @version `7.3.10` (60 versions available)
+ * @version `7.3.11` (62 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install kernel.org/perf`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "perf"
  * console.log(pkg.description) // "Native Linux performance counters, sampling and..."
  * console.log(pkg.programs)    // ["perf"]
- * console.log(pkg.versions[0]) // "7.3.10" (latest)
+ * console.log(pkg.versions[0]) // "7.3.11" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/kernel-org/perf.md
@@ -81,6 +81,7 @@ export const perfPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '7.3.11',
     '7.3.10',
     '7.3.9',
     '7.3.8',
@@ -94,6 +95,7 @@ export const perfPackage = {
     '7.2.13',
     '7.2.12',
     '7.2.11',
+    '6.18.71',
     '6.18.70',
     '6.18.69',
     '6.18.68',

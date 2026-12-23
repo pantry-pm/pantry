@@ -1,0 +1,14 @@
+{
+  "id": "51309273113-1",
+  "domains": [
+    "anthropic.com/claude-code",
+    "github.com/ggerganov/llama.cpp",
+    "github.com/tw93/mole",
+    "kernel.org/perf",
+    "pkgx.sh",
+    "pulumi.io",
+    "rubygems.org",
+    "sing-box.app",
+    "tea.xyz"
+  ]
+}

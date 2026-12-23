@@ -3,7 +3,7 @@
  *
  * @domain `rubygems.org`
  * @programs `bundle`, `bundler`, `gem`
- * @version `bundler-v4.0.8` (67 versions available)
+ * @version `bundler-v4.0.8` (69 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install rubygems.org`
@@ -92,10 +92,12 @@ export const rubygemsorgPackage = {
     'bundler-v2.6.1',
     'bundler-v2.6.0',
     'bundler-v2.5.23',
+    '4.1.4',
     '4.1.3',
     '4.1.2',
     '4.1.1',
     '4.1.0',
+    '4.0.26',
     '4.0.25',
     '4.0.24',
     '4.0.23',
