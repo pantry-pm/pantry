@@ -1,3 +1,24 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.237...v0.11.238)
+
+## 🐛 Bug Fixes
+
+- **ts-pantry**: accept every @stacksjs/env below 1.0 ([d521bed](https://github.com/pantry-pm/pantry/commit/d521bed)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: let a deps file's range and a service's exact version agree ([6583b13](https://github.com/pantry-pm/pantry/commit/6583b13)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: treat 30.2 and 30.2.0 as the same version ([c0dcd3c](https://github.com/pantry-pm/pantry/commit/c0dcd3c)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: install the mail server from the registry on every platform ([22d3e77](https://github.com/pantry-pm/pantry/commit/22d3e77)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.11.238 ([e7aa235](https://github.com/pantry-pm/pantry/commit/e7aa235)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update apko, CLIProxyAPI, Cursor, dozzle, LLaMA.cpp, LocalAI, logdy, mercure, projen, psycopg3, talosctl, vim ([e3db155](https://github.com/pantry-pm/pantry/commit/e3db155)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update claude-code, LLaMA.cpp, mole, perf, pkgx, pulumi, rubygems, sing-box, tea/cli ([2fe6ecc](https://github.com/pantry-pm/pantry/commit/2fe6ecc)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update coder, codex, Codex, Cursor, Jenkins X ([cc4c4ba](https://github.com/pantry-pm/pantry/commit/cc4c4ba)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update biome, Claude Desktop, claude-code, dozzle, fly, gomplate, goreleaser, LLaMA.cpp, Obsidian, Rectangle, strace, vale, xpra ([0e01bfe](https://github.com/pantry-pm/pantry/commit/0e01bfe)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.236...v0.11.237)
 
 ## 🐛 Bug Fixes
