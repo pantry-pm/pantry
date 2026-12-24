@@ -3,7 +3,7 @@
  *
  * @domain `sqlc.dev`
  * @programs `sqlc`
- * @version `1.30.0` (4 versions available)
+ * @version `1.32.0` (37 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install sqlc.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "sqlc"
  * console.log(pkg.description) // "Generate type-safe code from SQL"
  * console.log(pkg.programs)    // ["sqlc"]
- * console.log(pkg.versions[0]) // "1.30.0" (latest)
+ * console.log(pkg.versions[0]) // "1.32.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/sqlc-dev.md
@@ -67,6 +67,7 @@ export const sqlcdevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.32.0',
     '1.31.1',
     '1.31.0',
     '1.30.0',

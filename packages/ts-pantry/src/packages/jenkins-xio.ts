@@ -3,7 +3,7 @@
  *
  * @domain `jenkins-x.io`
  * @programs `jx`
- * @version `3.17.153` (102 versions available)
+ * @version `3.17.155` (103 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install jenkins-x.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "Jenkins X"
  * console.log(pkg.description) // "Jenkins X provides automated CI+CD for Kubernet..."
  * console.log(pkg.programs)    // ["jx"]
- * console.log(pkg.versions[0]) // "3.17.153" (latest)
+ * console.log(pkg.versions[0]) // "3.17.155" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/jenkins-x-io.md
@@ -67,6 +67,7 @@ export const jenkinsxioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.17.155',
     '3.17.153',
     '3.17.149',
     '3.17.145',

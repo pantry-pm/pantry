@@ -3,7 +3,7 @@
  *
  * @domain `logdy.dev`
  * @programs `logdy`
- * @version `0.21.1` (32 versions available)
+ * @version `0.21.2` (33 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install logdy.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "logdy"
  * console.log(pkg.description) // "Web based real-time log viewer. Stream ANY cont..."
  * console.log(pkg.programs)    // ["logdy"]
- * console.log(pkg.versions[0]) // "0.21.1" (latest)
+ * console.log(pkg.versions[0]) // "0.21.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/logdy-dev.md
@@ -67,6 +67,7 @@ export const logdydevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.21.2',
     '0.21.1',
     '0.21.0',
     '0.20.2',

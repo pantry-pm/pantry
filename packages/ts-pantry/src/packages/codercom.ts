@@ -3,7 +3,7 @@
  *
  * @domain `coder.com`
  * @programs `coder`
- * @version `2.40.3` (175 versions available)
+ * @version `2.40.4` (177 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install coder.com`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "coder"
  * console.log(pkg.description) // "Tool for provisioning self-hosted development e..."
  * console.log(pkg.programs)    // ["coder"]
- * console.log(pkg.versions[0]) // "2.40.3" (latest)
+ * console.log(pkg.versions[0]) // "2.40.4" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/coder-com.md
@@ -67,10 +67,12 @@ export const codercomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.40.4',
     '2.40.3',
     '2.40.2',
     '2.40.1',
     '2.40.0',
+    '2.39.9',
     '2.39.8',
     '2.39.7',
     '2.39.6',

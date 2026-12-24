@@ -3,7 +3,7 @@
  *
  * @domain `materialize.com`
  * @programs `mz`
- * @version `26.55.0` (94 versions available)
+ * @version `26.56.0` (95 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install materialize.com`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "mz"
  * console.log(pkg.description) // "Real-time Data Integration and Transformation: ..."
  * console.log(pkg.programs)    // ["mz"]
- * console.log(pkg.versions[0]) // "26.55.0" (latest)
+ * console.log(pkg.versions[0]) // "26.56.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/materialize-com.md
@@ -81,6 +81,7 @@ export const materializecomPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '26.56.0',
     '26.55.0',
     '26.54.0',
     '26.53.0',
