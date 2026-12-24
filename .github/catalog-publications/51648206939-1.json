@@ -1,0 +1,16 @@
+{
+  "id": "51648206939-1",
+  "domains": [
+    "claude.ai",
+    "github.com/ggerganov/llama.cpp",
+    "gohugo.io",
+    "lima-vm.io",
+    "logdy.dev",
+    "pipenv.pypa.io",
+    "projen.io",
+    "rust-lang.org",
+    "squawkhq.com",
+    "werf.io",
+    "ziglang.org"
+  ]
+}
