@@ -83,6 +83,48 @@ describe('extractChangelogSection', () => {
       '- stable note',
     ].join('\n'))
   })
+
+  test('extracts logsmith [Compare changes] sections by target tag without matching the previous tag', () => {
+    const md = [
+      '# Changelog',
+      '',
+      '[Compare changes](https://github.com/stacksjs/scout/compare/v1.2.2...v1.3.0)',
+      '',
+      '## ✨ Features',
+      '',
+      '- new feature _(by [Chris Breuer](https://github.com/chrisbbreuer))_',
+      '',
+      '## Contributors',
+      '',
+      '- _[Chris Breuer](https://github.com/chrisbbreuer)_',
+      '',
+      '[Compare changes](https://github.com/stacksjs/scout/compare/v1.2.1...v1.2.2)',
+      '',
+      '## ✨ Features',
+      '',
+      '- older feature',
+    ].join('\n')
+
+    expect(extractChangelogSection(md, 'v1.3.0')).toBe([
+      '[Compare changes](https://github.com/stacksjs/scout/compare/v1.2.2...v1.3.0)',
+      '',
+      '## ✨ Features',
+      '',
+      '- new feature _(by [Chris Breuer](https://github.com/chrisbbreuer))_',
+      '',
+      '## Contributors',
+      '',
+      '- _[Chris Breuer](https://github.com/chrisbbreuer)_',
+    ].join('\n'))
+
+    expect(extractChangelogSection(md, 'v1.2.2')).toBe([
+      '[Compare changes](https://github.com/stacksjs/scout/compare/v1.2.1...v1.2.2)',
+      '',
+      '## ✨ Features',
+      '',
+      '- older feature',
+    ].join('\n'))
+  })
 })
 
 describe('prepareChangelogAttachments', () => {

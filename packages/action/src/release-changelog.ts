@@ -35,6 +35,7 @@ export function extractChangelogSection(content: string, tag: string): string {
 
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const versionRe = new RegExp(`(?:^|[\\s\\[(])v?${escaped}(?![\\w.-])`, 'i')
+  const compareTargetRe = new RegExp(`(?:\\.\\.\\.|/tag/)v?${escaped}\\)`, 'i')
   const nextVersionHeaderRe = /^#{1,3}\s+\[?v?\d+\.\d+\.\d+/i
 
   const lines = content.split(/\r?\n/)
@@ -43,7 +44,9 @@ export function extractChangelogSection(content: string, tag: string): string {
 
   for (const line of lines) {
     const lower = line.toLowerCase()
-    const isVersionHeader = (lower.includes('[compare changes]') || /^#{1,3}\s/.test(line)) && versionRe.test(line)
+    const isCompareLine = lower.includes('[compare changes]')
+    const isVersionHeader = (isCompareLine && compareTargetRe.test(line))
+      || (/^#{1,3}\s/.test(line) && versionRe.test(line))
 
     if (!capturing && isVersionHeader) {
       capturing = true
