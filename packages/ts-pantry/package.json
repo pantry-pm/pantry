@@ -120,7 +120,7 @@
     "pantry:rescan-binaries": "bun scripts/backfill-malware-scans.ts"
   },
   "dependencies": {
-    "@stacksjs/bumpx": "^0.2.29",
+    "@stacksjs/bumpx": "^0.2.37",
     "@stacksjs/env": ">=0.75.311 <1.0.0",
     "ts-web-scraper": "^0.2.2"
   },
