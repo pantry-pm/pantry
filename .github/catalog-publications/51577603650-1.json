@@ -1,0 +1,9 @@
+{
+  "id": "51577603650-1",
+  "domains": [
+    "anthropic.com/claude-code",
+    "github.com/ggerganov/llama.cpp",
+    "openapi-generator.tech",
+    "vim.org"
+  ]
+}
