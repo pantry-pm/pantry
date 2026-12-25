@@ -20,6 +20,7 @@ import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
 import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
 import { deliverIosTestFlight, deliverReleaseToAppStore } from './release-app-store'
+import { collectStandaloneDeliveryFiles, shouldRunStandaloneDelivery } from './standalone-delivery'
 import { deliverReleaseToGooglePlay, prepareNativeRelease, publishDesktopArtifactToPantryRegistry, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
 import { setupAppleSigning } from './apple-signing'
 import { createReleaseManifest, hashFile as hashReleaseFile, writeReleaseManifest } from './release-manifest'
@@ -918,7 +919,7 @@ export async function run(): Promise<void> {
       await configureNativeRelease(inputs)
       if (inputs.release)
         await createGitHubRelease(inputs)
-      else if (inputs.releaseAppStore || inputs.releaseGooglePlay)
+      else if (shouldRunStandaloneDelivery(inputs))
         await runStandaloneStoreDelivery(inputs)
       core.info('Setup complete')
       return
@@ -1147,7 +1148,7 @@ export async function run(): Promise<void> {
     if (inputs.release) {
       await createGitHubRelease(inputs)
     }
-    else if (inputs.releaseAppStore || inputs.releaseGooglePlay) {
+    else if (shouldRunStandaloneDelivery(inputs)) {
       await runStandaloneStoreDelivery(inputs)
     }
 
@@ -1903,13 +1904,10 @@ async function runReleaseTargets(options: {
 
 async function runStandaloneStoreDelivery(inputs: ActionInputs): Promise<void> {
   const { owner, repo } = github.context.repo
-  const releaseDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-store-delivery-'))
+  const releaseDirectory = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'pantry-store-delivery-'))
+  let retainDirectory = false
   try {
-    const releaseFiles: string[] = []
-    if (inputs.releaseAppStorePackage)
-      releaseFiles.push(path.resolve(inputs.releaseAppStorePackage))
-    if (inputs.releaseGooglePlayBundle)
-      releaseFiles.push(path.resolve(inputs.releaseGooglePlayBundle))
+    const releaseFiles = collectStandaloneDeliveryFiles(inputs)
     const tag = inputs.releaseTag || process.env.GITHUB_REF_NAME || 'v0.0.0'
     const manifest = createReleaseManifest({
       repository: `${owner}/${repo}`,
@@ -1919,8 +1917,8 @@ async function runStandaloneStoreDelivery(inputs: ActionInputs): Promise<void> {
     })
     const manifestPath = path.join(releaseDirectory, 'release-manifest.json')
     writeReleaseManifest(manifestPath, manifest)
-    await runReleaseTargets({
-      inputs: { ...inputs, releaseS3: false, releasePantry: false },
+    const receipts = await runReleaseTargets({
+      inputs: { ...inputs, releaseS3: false },
       releaseFiles,
       releaseDirectory,
       manifest,
@@ -1929,9 +1927,11 @@ async function runStandaloneStoreDelivery(inputs: ActionInputs): Promise<void> {
       owner,
       repo,
     })
+    retainDirectory = receipts.length > 0
   }
   finally {
-    fs.rmSync(releaseDirectory, { recursive: true, force: true })
+    if (!retainDirectory)
+      fs.rmSync(releaseDirectory, { recursive: true, force: true })
   }
 }
 
