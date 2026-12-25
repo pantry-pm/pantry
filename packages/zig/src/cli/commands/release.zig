@@ -891,6 +891,14 @@ const ParsedCommit = struct {
     short_hash: []const u8,
     full_hash: []const u8,
     breaking: bool,
+    author: []const u8 = "",
+    email: []const u8 = "",
+};
+
+/// The GitHub account behind a commit email.
+pub const ChangelogLogin = struct {
+    email: []const u8,
+    login: []const u8,
 };
 
 fn categoryFromCommitType(raw_type: []const u8) ?ChangelogCategory {
@@ -963,8 +971,83 @@ pub fn parseChangelogCommit(full_hash: []const u8, short_hash: []const u8, subje
     };
 }
 
+/// Whether `login` is shaped like a GitHub user name, so that it can go into a
+/// link as it is. This leaves out bots (`name[bot]`), which have no profile.
+fn isGithubLogin(login: []const u8) bool {
+    if (login.len == 0 or login.len > 39) return false;
+    for (login) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '-') return false;
+    }
+    return true;
+}
+
+/// The login in a GitHub noreply address: `login@users.noreply.github.com` or
+/// `id+login@users.noreply.github.com`.
+fn loginFromNoreply(email: []const u8) ?[]const u8 {
+    const suffix = "@users.noreply.github.com";
+    if (!std.ascii.endsWithIgnoreCase(email, suffix)) return null;
+    const local = email[0 .. email.len - suffix.len];
+    const login = if (std.mem.indexOfScalar(u8, local, '+')) |plus| local[plus + 1 ..] else local;
+    return if (isGithubLogin(login)) login else null;
+}
+
+fn findLogin(logins: []const ChangelogLogin, email: []const u8) ?[]const u8 {
+    if (loginFromNoreply(email)) |login| return login;
+    for (logins) |entry| {
+        if (std.ascii.eqlIgnoreCase(entry.email, email)) return entry.login;
+    }
+    return null;
+}
+
+/// Ask GitHub which accounts wrote the commits in `raw_log`.
+///
+/// GitHub is asked about a commit it already has, never about an address, so
+/// no email leaves the machine. Without `gh`, a network or a pushed commit the
+/// changelog names the author without a link, which is no reason to fail.
+fn resolveChangelogLogins(arena: std.mem.Allocator, raw_log: []const u8, slug: []const u8) []const ChangelogLogin {
+    const max_lookups = 50;
+    const gh = (io_helper.findExecutable(arena, "gh") catch null) orelse return &.{};
+
+    var seen: std.ArrayList([]const u8) = .empty;
+    var logins: std.ArrayList(ChangelogLogin) = .empty;
+    var lines = std.mem.splitScalar(u8, raw_log, '\n');
+    while (lines.next()) |line| {
+        if (seen.items.len == max_lookups) break;
+        var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, line, "\r"), 0x1f);
+        for (0..4) |_| _ = fields.next();
+        const email = fields.next() orelse continue;
+        if (email.len == 0 or loginFromNoreply(email) != null or containsName(seen.items, email)) continue;
+        seen.append(arena, email) catch break;
+
+        // The commits being released may not be pushed yet, so take the
+        // author's latest one that is.
+        const author = std.fmt.allocPrint(arena, "--author=<{s}>", .{email}) catch break;
+        const hash = gitCapture(arena, &.{ "git", "log", "--remotes=origin", "-1", "--fixed-strings", author, "--pretty=format:%H" }) orelse continue;
+        if (hash.len == 0) continue;
+        const path = std.fmt.allocPrint(arena, "repos/{s}/commits/{s}", .{ slug, hash }) catch break;
+        const login = gitCapture(arena, &.{ gh, "api", path, "--jq", ".author.login // empty" }) orelse continue;
+        if (!isGithubLogin(login)) continue;
+        logins.append(arena, .{ .email = email, .login = login }) catch break;
+    }
+    return logins.items;
+}
+
+fn appendChangelogAuthor(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    commit: ParsedCommit,
+    logins: []const ChangelogLogin,
+) !void {
+    if (findLogin(logins, commit.email)) |login| {
+        try out.print(allocator, "[@{s}](https://github.com/{s})", .{ login, login });
+    } else {
+        try out.appendSlice(allocator, commit.author);
+    }
+}
+
 /// Format a grouped Markdown changelog section for `new_version` from
-/// `git log --pretty=format:%H%x1f%h%x1f%s` output.
+/// `git log --pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ae` output. An author in
+/// `logins` is linked, any other is named; an email is never written.
 pub fn formatChangelogSection(
     allocator: std.mem.Allocator,
     new_version: []const u8,
@@ -972,6 +1055,7 @@ pub fn formatChangelogSection(
     raw_log: []const u8,
     prev_tag: ?[]const u8,
     repo_slug: ?[]const u8,
+    logins: []const ChangelogLogin,
 ) ![]u8 {
     var buckets: [ChangelogCategory.count]std.ArrayList(ParsedCommit) = @splat(.empty);
     defer for (&buckets) |*b| b.deinit(allocator);
@@ -984,8 +1068,10 @@ pub fn formatChangelogSection(
         var fields = std.mem.splitScalar(u8, clean, 0x1f);
         const full_hash = fields.next() orelse continue;
         const short_hash = fields.next() orelse continue;
-        const subject = fields.rest();
-        const parsed = parseChangelogCommit(full_hash, short_hash, subject) orelse continue;
+        const subject = fields.next() orelse continue;
+        var parsed = parseChangelogCommit(full_hash, short_hash, subject) orelse continue;
+        parsed.author = fields.next() orelse "";
+        parsed.email = fields.next() orelse "";
         try buckets[@backingInt(parsed.category)].append(allocator, parsed);
         total_commits += 1;
     }
@@ -1035,6 +1121,27 @@ pub fn formatChangelogSection(
             } else if (commit.short_hash.len > 0) {
                 try out.print(allocator, " (`{s}`)", .{commit.short_hash});
             }
+            if (commit.author.len > 0) {
+                try out.appendSlice(allocator, " by ");
+                try appendChangelogAuthor(allocator, &out, commit, logins);
+            }
+            try out.append(allocator, '\n');
+        }
+    }
+
+    // Everyone once, by account where there is one: people commit under more
+    // than one name and address.
+    var contributors: std.ArrayList([]const u8) = .empty;
+    defer contributors.deinit(allocator);
+    for (buckets) |bucket| {
+        for (bucket.items) |commit| {
+            if (commit.author.len == 0 or std.mem.endsWith(u8, commit.author, "[bot]")) continue;
+            const identity = findLogin(logins, commit.email) orelse commit.author;
+            if (containsName(contributors.items, identity)) continue;
+            if (contributors.items.len == 0) try out.appendSlice(allocator, "\n### Contributors\n\n");
+            try contributors.append(allocator, identity);
+            try out.appendSlice(allocator, "- ");
+            try appendChangelogAuthor(allocator, &out, commit, logins);
             try out.append(allocator, '\n');
         }
     }
@@ -1072,9 +1179,9 @@ fn generateChangelog(allocator: std.mem.Allocator, new_version: []const u8) bool
     defer if (range) |r| allocator.free(r);
 
     const log = if (range) |r|
-        gitCapture(allocator, &.{ "git", "log", r, "--no-merges", "--pretty=format:%H%x1f%h%x1f%s" })
+        gitCapture(allocator, &.{ "git", "log", r, "--no-merges", "--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ae" })
     else
-        gitCapture(allocator, &.{ "git", "log", "--no-merges", "--pretty=format:%H%x1f%h%x1f%s" });
+        gitCapture(allocator, &.{ "git", "log", "--no-merges", "--pretty=format:%H%x1f%h%x1f%s%x1f%an%x1f%ae" });
     defer if (log) |l| allocator.free(l);
 
     const date = gitCapture(allocator, &.{ "git", "log", "-1", "--pretty=format:%cs" }) orelse allocator.dupe(u8, "") catch return false;
@@ -1083,6 +1190,13 @@ fn generateChangelog(allocator: std.mem.Allocator, new_version: []const u8) bool
     const repo_slug = originRepoSlug(allocator);
     defer if (repo_slug) |s| allocator.free(s);
 
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const logins: []const ChangelogLogin = if (repo_slug) |slug|
+        resolveChangelogLogins(arena_state.allocator(), log orelse "", slug)
+    else
+        &.{};
+
     const section = formatChangelogSection(
         allocator,
         new_version,
@@ -1090,6 +1204,7 @@ fn generateChangelog(allocator: std.mem.Allocator, new_version: []const u8) bool
         log orelse "",
         prev_tag,
         repo_slug,
+        logins,
     ) catch return false;
     defer allocator.free(section);
 
@@ -1698,6 +1813,7 @@ test "release: formatChangelogSection groups conventional commits with links and
         raw_log,
         "v0.0.1",
         "zig-utils/zig-gc",
+        &.{},
     );
     defer allocator.free(section);
 
@@ -1709,6 +1825,40 @@ test "release: formatChangelogSection groups conventional commits with links and
     try testing.expect(std.mem.indexOf(u8, section, "### Bug Fixes\n\n- guard wild pointers") != null);
     try testing.expect(std.mem.indexOf(u8, section, "### Documentation\n\n- document benchmarks") != null);
     try testing.expect(std.mem.indexOf(u8, section, "chore: release v0.0.1") == null);
+}
+
+test "release: formatChangelogSection links authors and lists each contributor once" {
+    const allocator = testing.allocator;
+    const raw_log =
+        "1111111111111111111111111111111111111111\x1f1111111\x1ffix: one\x1fChris\x1fchris@example.com\n" ++
+        "2222222222222222222222222222222222222222\x1f2222222\x1ffix: two\x1fChris B\x1f42+chris-b@users.noreply.github.com\n" ++
+        "3333333333333333333333333333333333333333\x1f3333333\x1ffix: three\x1fSam Doe\x1fsam@example.com\n" ++
+        "4444444444444444444444444444444444444444\x1f4444444\x1fchore: four\x1fdependabot[bot]\x1f49699333+dependabot[bot]@users.noreply.github.com\n";
+
+    const section = try formatChangelogSection(allocator, "0.1.0", "", raw_log, null, "o/r", &.{
+        .{ .email = "Chris@example.com", .login = "chris-b" },
+    });
+    defer allocator.free(section);
+
+    try testing.expectEqualStrings(
+        \\## v0.1.0
+        \\
+        \\### Bug Fixes
+        \\
+        \\- one ([`1111111`](https://github.com/o/r/commit/1111111111111111111111111111111111111111)) by [@chris-b](https://github.com/chris-b)
+        \\- two ([`2222222`](https://github.com/o/r/commit/2222222222222222222222222222222222222222)) by [@chris-b](https://github.com/chris-b)
+        \\- three ([`3333333`](https://github.com/o/r/commit/3333333333333333333333333333333333333333)) by Sam Doe
+        \\
+        \\### Chores
+        \\
+        \\- four ([`4444444`](https://github.com/o/r/commit/4444444444444444444444444444444444444444)) by dependabot[bot]
+        \\
+        \\### Contributors
+        \\
+        \\- [@chris-b](https://github.com/chris-b)
+        \\- Sam Doe
+        \\
+    , section);
 }
 
 test "release: mergeChangelogDocument handles initial creation and prepending" {
