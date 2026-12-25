@@ -3,7 +3,7 @@
  *
  * @domain `pipenv.pypa.io`
  * @programs `pipenv`
- * @version `3000.0.0` (88 versions available)
+ * @version `3000.0.0` (92 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pipenv.pypa.io`
@@ -76,6 +76,10 @@ export const pipenvpypaioPackage = {
   */
   versions: [
     '3000.0.0',
+    '2026.17.3',
+    '2026.17.1',
+    '2026.17.0',
+    '2026.16.0',
     '2026.15.0',
     '2026.14.5',
     '2026.14.4',
