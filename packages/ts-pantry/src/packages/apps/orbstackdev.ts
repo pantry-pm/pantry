@@ -3,7 +3,7 @@
  *
  * @domain `orbstack.dev`
  * @programs `orbstack`
- * @version `2.3.0` (9 versions available)
+ * @version `2.3.1` (10 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install orbstack.dev`
@@ -22,6 +22,7 @@ export const orbstackdevPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '2.3.1',
     '2.3.0',
     '2.2.5',
     '2.2.4',
