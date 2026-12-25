@@ -1,3 +1,34 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.238...v0.11.239)
+
+## ✨ Features
+
+- **release**: link commit authors in the changelog ([9fe0b3b](https://github.com/pantry-pm/pantry/commit/9fe0b3b)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **action**: keep the notes below a changelog section's compare link ([3fceb60](https://github.com/pantry-pm/pantry/commit/3fceb60)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: run standalone release-pantry delivery without release flag ([bb70619](https://github.com/pantry-pm/pantry/commit/bb70619)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **action**: extract logsmith Compare changes changelog sections by target tag ([aed1ee4](https://github.com/pantry-pm/pantry/commit/aed1ee4)) _(by Chris Breuer <chris@stacksjs.com>)_
+- **ts-pantry**: build on bumpx 0.2.37 so native releases link changelog authors ([efa9041](https://github.com/pantry-pm/pantry/commit/efa9041)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.11.239 ([e2581b8](https://github.com/pantry-pm/pantry/commit/e2581b8)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update dozzle, LLaMA.cpp, maturin, mergestat, postgrest, ruby-lang, TablePlus, vim ([a6af8e5](https://github.com/pantry-pm/pantry/commit/a6af8e5)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.610 ([c1b2248](https://github.com/pantry-pm/pantry/commit/c1b2248)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 11 apps ([c4f439a](https://github.com/pantry-pm/pantry/commit/c4f439a)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, CLIProxyAPI, mise, vim ([a71d90e](https://github.com/pantry-pm/pantry/commit/a71d90e)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp, lz4, mergestat, OrbStack, pnp ([a99f401](https://github.com/pantry-pm/pantry/commit/a99f401)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update buddy, fly, LLaMA.cpp, logdy, mergestat, mise, ollama, Ollama, OrbStack, vim ([703e2ad](https://github.com/pantry-pm/pantry/commit/703e2ad)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.605 ([8d0fb56](https://github.com/pantry-pm/pantry/commit/8d0fb56)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Claude Desktop, hugo, lima-vm, LLaMA.cpp, logdy, projen, rust, squawk, werf, zig ([8de4ce8](https://github.com/pantry-pm/pantry/commit/8de4ce8)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update claude-code, LLaMA.cpp, openapi-generator, vim ([1611aee](https://github.com/pantry-pm/pantry/commit/1611aee)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update coder, depot, fly, freetds, Jenkins X, LLaMA.cpp, logdy, mise, mz, sqlc, wails ([5e149e8](https://github.com/pantry-pm/pantry/commit/5e149e8)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+
+## Contributors
+
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.237...v0.11.238)
 
 ## 🐛 Bug Fixes
