@@ -141,7 +141,7 @@ resolved stops that package with an error that names the dependency.
 | `--skip <dirs>` | Comma-separated directory names to leave out. |
 | `--force-republish` | Don't skip versions that are already on the registry. |
 | `--ignore-scripts` | Don't run `prepublish`, `prepare`, `prepublishOnly`, `prepack`, `postpack`, `publish`, or `postpublish`. Use it when CI builds in a separate step. |
-| `--github-release` | After publishing, create a GitHub release for the current tag. Needs `GITHUB_TOKEN`. |
+| `--github-release` | After publishing, create a GitHub release for the current tag, once for the whole run. Needs `GITHUB_TOKEN`. If the release exists, only the files it doesn't have yet are attached, so a run that broke off can be repeated. |
 | `--files <paths>` | Comma-separated files to attach to that release. |
 | `--registry <url>` | Select an npm-compatible registry with `--npm`. `--registry npm` selects npm directly. An explicit URL takes precedence over `publishConfig.registry`. |
 | `[paths...]` | Package directories or globs to publish instead of `packages/`. |

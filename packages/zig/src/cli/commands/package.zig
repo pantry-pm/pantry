@@ -863,6 +863,8 @@ pub const PublishOptions = struct {
     confirm_timeout_ms: ?u64 = null,
     /// Batch metadata belongs in the private archive stage, not the checkout.
     root_files_dir: ?[]const u8 = null,
+    /// The GitHub API that `github_release` talks to.
+    github_service: @import("../../auth/github.zig").Service = .{},
 };
 
 pub const DeferredReadback = publish_plan.DeferredReadback;
@@ -959,11 +961,18 @@ pub fn publishCommand(allocator: std.mem.Allocator, args: []const []const u8, op
         }
         var batch_options = options;
         batch_options.root_files_dir = cwd;
+        // The release belongs to the batch, not to each package in it: it is
+        // created once, below. Left on, every package looked the release up
+        // and sent all of its assets again.
+        batch_options.github_release = false;
         if (options.readback) batch_options.deferred_readbacks = &readbacks;
 
         var failed: usize = 0;
         var succeeded: usize = 0;
         var skipped: usize = 0;
+        // Uploads npm accepted. Unlike `succeeded`, a readback that later
+        // times out does not take one back (see publish_plan.batchNeedsRelease).
+        var accepted: usize = 0;
         // Packages that did not publish in this run, so the ones that install
         // them can wait rather than go up uninstallable (publish_plan.zig).
         var failed_names: std.ArrayList([]const u8) = .empty;
@@ -1013,6 +1022,7 @@ pub fn publishCommand(allocator: std.mem.Allocator, args: []const []const u8, op
                         was_skipped = true;
                     } else {
                         succeeded += 1;
+                        accepted += 1;
                     }
                 } else {
                     failed += 1;
@@ -1084,7 +1094,12 @@ pub fn publishCommand(allocator: std.mem.Allocator, args: []const []const u8, op
         }
         style.print("\n", .{});
 
-        if (options.github_release and succeeded > 0) {
+        if (options.github_release and !options.dry_run and publish_plan.batchNeedsRelease(.{
+            .accepted = accepted,
+            .skipped = skipped,
+            .failed = failed,
+            .on_tag = @import("../../auth/github.zig").refIsTag(),
+        })) {
             createGitHubRelease(allocator, options);
         }
 
@@ -1880,12 +1895,17 @@ fn createGitHubRelease(allocator: std.mem.Allocator, options: PublishOptions) vo
         return;
     };
     defer client.deinit();
+    client.service = options.github_service;
 
     // 4. Check if release already exists
-    const existing_id = client.getReleaseByTag(ctx.owner, ctx.repo, ctx.tag) catch null;
-    const release_id: u64 = if (existing_id) |id| blk: {
-        style.print("  Release already exists (id={d}), uploading assets...\n", .{id});
-        break :blk id;
+    var existing = client.getReleaseByTag(ctx.owner, ctx.repo, ctx.tag) catch |err| blk: {
+        style.printWarn("GitHub release: could not look up {s}: {s}\n", .{ ctx.tag, @errorName(err) });
+        break :blk null;
+    };
+    defer if (existing) |*release| release.deinit(allocator);
+    const release_id: u64 = if (existing) |release| blk: {
+        style.print("  Release already exists (id={d})\n", .{release.id});
+        break :blk release.id;
     } else blk: {
         // Create release
         var resp = client.createRelease(
@@ -1896,8 +1916,8 @@ fn createGitHubRelease(allocator: std.mem.Allocator, options: PublishOptions) vo
             "",
             false,
             false,
-        ) catch {
-            style.printWarn("GitHub release: failed to create release\n", .{});
+        ) catch |err| {
+            style.printWarn("GitHub release: failed to create release: {s}\n", .{@errorName(err)});
             return;
         };
         defer resp.deinit(allocator);
@@ -1939,17 +1959,34 @@ fn createGitHubRelease(allocator: std.mem.Allocator, options: PublishOptions) vo
         return;
     }
 
-    // 6. Upload each asset
-    style.print("  Uploading {d} asset(s)...\n", .{assets.len});
+    // 6. Upload each asset the release does not have yet
+    style.print("  {d} asset(s) to attach...\n", .{assets.len});
     for (assets) |asset| {
+        if (existing) |release| already: {
+            const stat = io_helper.statFile(asset.path) catch break :already;
+            switch (release.compare(asset.name, @intCast(stat.size))) {
+                .missing => {},
+                .same => {
+                    style.print("  {s} is already attached\n", .{asset.name});
+                    continue;
+                },
+                // GitHub would refuse it, after being sent all of it. Replacing
+                // a published file is for the publisher to decide.
+                .different_size => |size| {
+                    style.printWarn("  Did not upload {s}: the release already has a file of that name with a different size ({d} bytes, this one is {d}). Delete it there to replace it.\n", .{ asset.name, size, stat.size });
+                    continue;
+                },
+            }
+        }
+
         var upload_resp = client.uploadReleaseAsset(
             ctx.owner,
             ctx.repo,
             release_id,
             asset.path,
             asset.name,
-        ) catch {
-            style.printWarn("  Failed to upload {s}\n", .{asset.name});
+        ) catch |err| {
+            style.printWarn("  Failed to upload {s}: {s}\n", .{ asset.name, @errorName(err) });
             continue;
         };
         defer upload_resp.deinit(allocator);

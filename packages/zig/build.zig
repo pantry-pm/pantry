@@ -585,6 +585,9 @@ pub fn build(b: *std.Build) void {
     artifact_refresh_step.dependOn(&b.addRunArtifact(artifact_registry_tests).step);
     const run_archive_resume_tests = b.addRunArtifact(archive_resume_tests);
     const archive_resume_step = b.step("test:archive-resume", "Resume quarantined native archives without weakening verification or deadlines");
+    const github_release_step = b.step("test:github-release", "Create a batch's GitHub release once, and never wait forever for GitHub");
+    const github_release_tests = b.addTest(.{ .root_module = lib_test_mod, .filters = &.{"github release:"} });
+    github_release_step.dependOn(&b.addRunArtifact(github_release_tests).step);
     const library_paths_step = b.step("test:library-paths", "Keep installed Mach-O libraries usable by new compiler consumers");
     const library_paths_tests = b.addTest(.{ .root_module = lib_test_mod, .filters = &.{ "install.libfixer.", "library normalization" } });
     library_paths_step.dependOn(&b.addRunArtifact(library_paths_tests).step);

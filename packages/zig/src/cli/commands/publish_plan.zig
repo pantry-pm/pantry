@@ -41,6 +41,46 @@ pub fn heldBackBy(allocator: std.mem.Allocator, content: []const u8, failed: []c
     return null;
 }
 
+/// How a batch ended, as far as its GitHub release is concerned.
+pub const BatchOutcome = struct {
+    /// Uploads npm accepted in this run, whether or not they are public yet.
+    accepted: usize,
+    /// Packages with nothing to do: already on npm, or not published there.
+    skipped: usize,
+    failed: usize,
+    /// Whether the run was started for a tag (github.refIsTag).
+    on_tag: bool,
+};
+
+/// Whether `--github-release` has a release to create once a batch is done.
+///
+/// An accepted upload counts even if its readback timed out: npm has the
+/// bytes and the version lands, so skipping the release for it would leave
+/// that version without one (#245).
+///
+/// A batch that found everything on npm already is what re-running a release
+/// looks like after it broke off between its last upload and the GitHub
+/// release, so that one is finished here; files the release already has are
+/// not sent again. Only for a tag, though: a workflow that publishes on every
+/// push to a branch skips everything most of the time, and must not get a
+/// release named after the branch. And not when a package failed, since then
+/// nothing new went out and the next run is the one to finish it.
+pub fn batchNeedsRelease(outcome: BatchOutcome) bool {
+    if (outcome.accepted > 0) return true;
+    return outcome.skipped > 0 and outcome.failed == 0 and outcome.on_tag;
+}
+
+test "github release: a batch needs one after an accepted upload or a finished re-run" {
+    const needs = batchNeedsRelease;
+    try std.testing.expect(needs(.{ .accepted = 2, .skipped = 0, .failed = 0, .on_tag = true }));
+    // Every readback timed out: each accepted upload is also counted failed.
+    try std.testing.expect(needs(.{ .accepted = 2, .skipped = 0, .failed = 2, .on_tag = true }));
+    try std.testing.expect(needs(.{ .accepted = 0, .skipped = 2, .failed = 0, .on_tag = true }));
+    try std.testing.expect(!needs(.{ .accepted = 0, .skipped = 2, .failed = 0, .on_tag = false }));
+    try std.testing.expect(!needs(.{ .accepted = 0, .skipped = 1, .failed = 1, .on_tag = true }));
+    try std.testing.expect(!needs(.{ .accepted = 0, .skipped = 0, .failed = 2, .on_tag = true }));
+}
+
 /// An accepted upload whose public readback waits for the rest of its batch.
 /// What a pending upload is reported as. Release tooling (Pantry's own npm
 /// readback, stx's publish retry) recognises a pending upload by this exact

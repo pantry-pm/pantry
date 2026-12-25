@@ -79,6 +79,7 @@ test {
     // and publish_conflict.zig exist as separate files — testable logic was
     // moved out of package.zig rather than making its tests run.
     _ = @import("cli/commands/package.zig");
+    _ = @import("cli/commands/publish_release_test.zig");
     // Same story as package.zig above: 21 tests nothing imported for their own
     // sake, so none of them had ever run.
     _ = @import("cli/commands/install/helpers.zig");

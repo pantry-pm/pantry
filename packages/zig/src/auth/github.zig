@@ -39,6 +39,47 @@ pub const ReleaseResponse = struct {
     }
 };
 
+/// A file already attached to a release.
+pub const ReleaseAsset = struct {
+    name: []const u8,
+    size: u64,
+    /// GitHub's `state` is "uploaded". An upload that broke off leaves an
+    /// asset in another state ("starter"), which nobody can download.
+    uploaded: bool,
+};
+
+/// A release that exists for a tag, with the files it already has.
+pub const ExistingRelease = struct {
+    id: u64,
+    assets: []ReleaseAsset = &.{},
+
+    pub fn deinit(self: *ExistingRelease, allocator: std.mem.Allocator) void {
+        for (self.assets) |asset| allocator.free(asset.name);
+        allocator.free(self.assets);
+    }
+
+    /// What sending a file of this name and size would do.
+    pub fn compare(self: ExistingRelease, name: []const u8, size: u64) AssetComparison {
+        for (self.assets) |asset| {
+            if (!std.mem.eql(u8, asset.name, name)) continue;
+            // Never finished: let GitHub decide about the new upload.
+            if (!asset.uploaded) return .missing;
+            return if (asset.size == size) .same else .{ .different_size = asset.size };
+        }
+        return .missing;
+    }
+};
+
+pub const AssetComparison = union(enum) {
+    /// Not on the release, or left there by an upload that never finished.
+    missing,
+    /// On the release, complete, with the same size.
+    same,
+    /// On the release, complete, with this other size. GitHub refuses a second
+    /// file of the same name.
+    different_size: u64,
+};
+
 /// Response from uploading an asset
 pub const AssetUploadResponse = struct {
     success: bool,
@@ -51,39 +92,67 @@ pub const AssetUploadResponse = struct {
     }
 };
 
+/// Where the release API lives and how long one call to it may take. The
+/// defaults are GitHub's own; tests point this at a local server.
+pub const Service = struct {
+    api_url: []const u8 = "https://api.github.com",
+    /// Assets go to their own host.
+    uploads_url: []const u8 = "https://uploads.github.com",
+    /// Deadline for a lookup or a create, end to end. These are small JSON
+    /// exchanges that normally finish in about a second.
+    api_timeout_ms: u64 = 60_000,
+    /// Deadline for one asset upload, end to end. Null scales with the file:
+    /// see `uploadTimeoutMs`.
+    upload_timeout_ms: ?u64 = null,
+};
+
+/// Deadline for uploading `size` bytes: two minutes, plus a second for every
+/// MiB. An 80 MB zip gets a little over three minutes, which is slow for any CI
+/// runner and still far from the job's own limit.
+pub fn uploadTimeoutMs(size: usize) u64 {
+    return 120_000 + (@as(u64, size) / (1024 * 1024)) * 1_000;
+}
+
 /// GitHub Release API client
 pub const GitHubClient = struct {
     allocator: std.mem.Allocator,
     http_client: http.Client,
-    io: *std.Io.Threaded,
     token: []const u8,
-    api_url: []const u8,
+    service: Service = .{},
 
     pub fn init(allocator: std.mem.Allocator, token: []const u8) !GitHubClient {
-        const io = try allocator.create(std.Io.Threaded);
-        io.* = .init_single_threaded;
         return GitHubClient{
             .allocator = allocator,
-            .io = io,
-            .http_client = http.Client{ .allocator = allocator, .io = io.io() },
+            // The shared concurrent backend, as the npm client uses: a
+            // single-threaded one ignores cancellation, so no deadline could
+            // end a stalled request made on it.
+            .http_client = http.Client{ .allocator = allocator, .io = io_helper.getIo() },
             .token = token,
-            .api_url = "https://api.github.com",
         };
     }
 
     pub fn deinit(self: *GitHubClient) void {
         self.http_client.deinit();
-        self.io.deinit();
-        self.allocator.destroy(self.io);
     }
 
-    /// Check if a release already exists for the given tag.
-    /// Returns the release ID if found, null on 404.
-    pub fn getReleaseByTag(self: *GitHubClient, owner: []const u8, repo: []const u8, tag: []const u8) !?u64 {
+    /// The release that exists for the given tag, or null when there is none.
+    /// `error.Timeout` when GitHub does not answer within the deadline.
+    pub fn getReleaseByTag(self: *GitHubClient, owner: []const u8, repo: []const u8, tag: []const u8) !?ExistingRelease {
+        var found: ?ExistingRelease = null;
+        errdefer if (found) |*release| release.deinit(self.allocator);
+        try io_helper.runWithTimeout(getReleaseByTagTask, .{ self, owner, repo, tag, &found }, self.service.api_timeout_ms);
+        return found;
+    }
+
+    fn getReleaseByTagTask(self: *GitHubClient, owner: []const u8, repo: []const u8, tag: []const u8, found: *?ExistingRelease) anyerror!void {
+        found.* = try self.requestReleaseByTag(owner, repo, tag);
+    }
+
+    fn requestReleaseByTag(self: *GitHubClient, owner: []const u8, repo: []const u8, tag: []const u8) !?ExistingRelease {
         const url = try std.fmt.allocPrint(
             self.allocator,
             "{s}/repos/{s}/{s}/releases/tags/{s}",
-            .{ self.api_url, owner, repo, tag },
+            .{ self.service.api_url, owner, repo, tag },
         );
         defer self.allocator.free(url);
 
@@ -119,7 +188,8 @@ pub const GitHubClient = struct {
         }
 
         const body_reader = response.reader(&.{});
-        const body = body_reader.allocRemaining(self.allocator, std.Io.Limit.limited(1024 * 1024)) catch {
+        // The answer lists every asset, at up to 2 KB each.
+        const body = body_reader.allocRemaining(self.allocator, std.Io.Limit.limited(8 * 1024 * 1024)) catch {
             return null;
         };
         defer self.allocator.free(body);
@@ -132,11 +202,73 @@ pub const GitHubClient = struct {
         if (parsed.value != .object) return null;
         const id_val = parsed.value.object.get("id") orelse return null;
         if (id_val != .integer) return null;
-        return @intCast(id_val.integer);
+        return .{
+            .id = @intCast(id_val.integer),
+            .assets = try parseReleaseAssets(self.allocator, parsed.value.object.get("assets")),
+        };
+    }
+
+    fn parseReleaseAssets(allocator: std.mem.Allocator, listed: ?std.json.Value) ![]ReleaseAsset {
+        var assets: std.ArrayList(ReleaseAsset) = .empty;
+        errdefer {
+            for (assets.items) |asset| allocator.free(asset.name);
+            assets.deinit(allocator);
+        }
+        const list = listed orelse return &.{};
+        if (list != .array) return &.{};
+        for (list.array.items) |item| {
+            if (item != .object) continue;
+            const name = item.object.get("name") orelse continue;
+            const size = item.object.get("size") orelse continue;
+            const state = item.object.get("state") orelse continue;
+            if (name != .string or size != .integer or state != .string or size.integer < 0) continue;
+            try assets.ensureUnusedCapacity(allocator, 1);
+            assets.appendAssumeCapacity(.{
+                .name = try allocator.dupe(u8, name.string),
+                .size = @intCast(size.integer),
+                .uploaded = std.mem.eql(u8, state.string, "uploaded"),
+            });
+        }
+        return assets.toOwnedSlice(allocator);
     }
 
     /// Create a new GitHub release.
+    /// `error.Timeout` when GitHub does not answer within the deadline.
     pub fn createRelease(
+        self: *GitHubClient,
+        owner: []const u8,
+        repo: []const u8,
+        tag: []const u8,
+        name: []const u8,
+        body_text: []const u8,
+        draft: bool,
+        prerelease: bool,
+    ) !ReleaseResponse {
+        var response: ?ReleaseResponse = null;
+        errdefer if (response) |*r| r.deinit(self.allocator);
+        try io_helper.runWithTimeout(
+            createReleaseTask,
+            .{ self, owner, repo, tag, name, body_text, draft, prerelease, &response },
+            self.service.api_timeout_ms,
+        );
+        return response.?;
+    }
+
+    fn createReleaseTask(
+        self: *GitHubClient,
+        owner: []const u8,
+        repo: []const u8,
+        tag: []const u8,
+        name: []const u8,
+        body_text: []const u8,
+        draft: bool,
+        prerelease: bool,
+        response: *?ReleaseResponse,
+    ) anyerror!void {
+        response.* = try self.requestCreateRelease(owner, repo, tag, name, body_text, draft, prerelease);
+    }
+
+    fn requestCreateRelease(
         self: *GitHubClient,
         owner: []const u8,
         repo: []const u8,
@@ -149,7 +281,7 @@ pub const GitHubClient = struct {
         const url = try std.fmt.allocPrint(
             self.allocator,
             "{s}/repos/{s}/{s}/releases",
-            .{ self.api_url, owner, repo },
+            .{ self.service.api_url, owner, repo },
         );
         defer self.allocator.free(url);
 
@@ -248,6 +380,11 @@ pub const GitHubClient = struct {
 
     /// Upload a file as a release asset.
     /// Note: uploads go to uploads.github.com, not api.github.com.
+    ///
+    /// `error.Timeout` when the upload is not answered within the deadline. A
+    /// server can refuse an upload from its head alone and stop reading; the
+    /// HTTP client only looks for an answer once the whole body is written, so
+    /// without a deadline it writes into a full socket forever.
     pub fn uploadReleaseAsset(
         self: *GitHubClient,
         owner: []const u8,
@@ -256,21 +393,51 @@ pub const GitHubClient = struct {
         file_path: []const u8,
         file_name: []const u8,
     ) !AssetUploadResponse {
-        const url = try std.fmt.allocPrint(
-            self.allocator,
-            "https://uploads.github.com/repos/{s}/{s}/releases/{d}/assets?name={s}",
-            .{ owner, repo, release_id, file_name },
-        );
-        defer self.allocator.free(url);
-
-        const uri = try std.Uri.parse(url);
-
         // Read the file
         const file_data = io_helper.readFileAlloc(self.allocator, file_path, 500 * 1024 * 1024) catch |err| {
             const msg = try std.fmt.allocPrint(self.allocator, "Failed to read asset file: {any}", .{err});
             return .{ .success = false, .message = msg };
         };
         defer self.allocator.free(file_data);
+
+        var response: ?AssetUploadResponse = null;
+        errdefer if (response) |*r| r.deinit(self.allocator);
+        try io_helper.runWithTimeout(
+            uploadReleaseAssetTask,
+            .{ self, owner, repo, release_id, file_data, file_name, &response },
+            self.service.upload_timeout_ms orelse uploadTimeoutMs(file_data.len),
+        );
+        return response.?;
+    }
+
+    fn uploadReleaseAssetTask(
+        self: *GitHubClient,
+        owner: []const u8,
+        repo: []const u8,
+        release_id: u64,
+        file_data: []u8,
+        file_name: []const u8,
+        response: *?AssetUploadResponse,
+    ) anyerror!void {
+        response.* = try self.requestUploadReleaseAsset(owner, repo, release_id, file_data, file_name);
+    }
+
+    fn requestUploadReleaseAsset(
+        self: *GitHubClient,
+        owner: []const u8,
+        repo: []const u8,
+        release_id: u64,
+        file_data: []u8,
+        file_name: []const u8,
+    ) !AssetUploadResponse {
+        const url = try std.fmt.allocPrint(
+            self.allocator,
+            "{s}/repos/{s}/{s}/releases/{d}/assets?name={s}",
+            .{ self.service.uploads_url, owner, repo, release_id, file_name },
+        );
+        defer self.allocator.free(url);
+
+        const uri = try std.Uri.parse(url);
 
         const auth_header = try std.fmt.allocPrint(self.allocator, "token {s}", .{self.token});
         defer self.allocator.free(auth_header);
@@ -290,7 +457,7 @@ pub const GitHubClient = struct {
         defer req.deinit();
 
         req.transfer_encoding = .{ .content_length = file_data.len };
-        try req.sendBodyComplete(@constCast(file_data));
+        try req.sendBodyComplete(file_data);
 
         var redirect_buffer: [4096]u8 = undefined;
         var response = try req.receiveHead(&redirect_buffer);
@@ -353,6 +520,14 @@ pub fn detectGitHubContext(allocator: std.mem.Allocator) ?GitHubContext {
 
     allocator.free(tag);
     return null;
+}
+
+/// Whether the run was started for a tag. GitHub Actions names the kind of ref
+/// in GITHUB_REF_TYPE; GITHUB_REF_NAME alone is the branch name on a branch
+/// push. Elsewhere the tag comes from git, or was set on purpose.
+pub fn refIsTag() bool {
+    const kind = io_helper.getenv("GITHUB_REF_TYPE") orelse return true;
+    return kind.len == 0 or std.mem.eql(u8, kind, "tag");
 }
 
 /// Detect release assets from the given directory paths.
