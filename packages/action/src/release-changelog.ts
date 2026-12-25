@@ -54,7 +54,9 @@ export function extractChangelogSection(content: string, tag: string): string {
       continue
     }
 
-    if (capturing && (lower.includes('[compare changes]') || nextVersionHeaderRe.test(line)))
+    // The section's own compare link follows its heading in the changelog that
+    // `pantry release` writes. Only another version's link starts a new section.
+    if (capturing && ((isCompareLine && !isVersionHeader) || nextVersionHeaderRe.test(line)))
       break
 
     if (capturing)

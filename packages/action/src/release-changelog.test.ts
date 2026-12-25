@@ -125,6 +125,23 @@ describe('extractChangelogSection', () => {
       '- older feature',
     ].join('\n'))
   })
+
+  test('keeps the notes below the compare link that `pantry release` writes under its heading', () => {
+    const section = [
+      '## v0.5.5 (2026-12-26)',
+      '',
+      '[Compare changes](https://github.com/zig-utils/zig-regex/compare/v0.5.4...v0.5.5)',
+      '',
+      '### Bug Fixes',
+      '',
+      '- **vm**: a fix ([`abc1234`](https://github.com/zig-utils/zig-regex/commit/abc1234)) by [@chrisbbreuer](https://github.com/chrisbbreuer)',
+    ].join('\n')
+    const older = section.replaceAll('0.5.4', '0.5.3').replaceAll('0.5.5', '0.5.4')
+    const md = `# Changelog\n\n${section}\n\n${older}\n`
+
+    expect(extractChangelogSection(md, 'v0.5.5')).toBe(section)
+    expect(extractChangelogSection(md, 'v0.5.4')).toBe(older)
+  })
 })
 
 describe('prepareChangelogAttachments', () => {
