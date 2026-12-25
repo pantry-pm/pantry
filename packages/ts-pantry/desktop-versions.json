@@ -102,8 +102,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.101.67",
-      "published": "1.101.67",
+      "latest": "1.101.68",
+      "published": "1.101.68",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -164,8 +164,8 @@
           "host": "macos"
         }
       ],
-      "latest": "19.39161.7",
-      "published": "19.39161.7",
+      "latest": "20.3155.1",
+      "published": "20.3155.1",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -218,8 +218,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "26.1215.61830",
-      "published": "26.1215.61830",
+      "latest": "26.1218.51550",
+      "published": "26.1218.51550",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -236,8 +236,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.35.11",
-      "published": "3.35.11",
+      "latest": "3.36.4",
+      "published": "3.36.4",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -272,8 +272,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.62.2",
-      "published": "1.62.2",
+      "latest": "1.63.0",
+      "published": "1.63.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -460,8 +460,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.2.0",
-      "published": "1.2.0",
+      "latest": "1.3.2",
+      "published": "1.3.2",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1018,8 +1018,8 @@
           "host": "macos"
         }
       ],
-      "latest": "1.15.1",
-      "published": "1.15.1",
+      "latest": "1.16.2",
+      "published": "1.16.2",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1036,8 +1036,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "0.40.25",
-      "published": "0.40.25",
+      "latest": "0.40.26",
+      "published": "0.40.26",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1080,8 +1080,8 @@
           "host": "macos"
         }
       ],
-      "latest": "2.2.5",
-      "published": "2.2.5",
+      "latest": "2.3.1",
+      "published": "2.3.1",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1152,8 +1152,8 @@
           "host": "macos"
         }
       ],
-      "latest": "2.0.6",
-      "published": "2.0.6",
+      "latest": "2.0.7",
+      "published": "2.0.7",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1296,13 +1296,13 @@
           "host": "macos"
         }
       ],
-      "latest": "27.5.0",
-      "published": "27.5.0",
+      "latest": "27.6.0",
+      "published": "27.6.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://tableplus.com/release/osx/tableplus_latest",
-      "sourceFingerprint": "[\"https://files.tableplus.com/macos/862/TablePlus.dmg\",\"\\\"b04e1755668e8d1870085e090f8d3efc\\\"\",\"Fri, 11 Dec 2026 19:00:52 GMT\",\"165903082\"]"
+      "sourceFingerprint": "[\"https://files.tableplus.com/macos/868/TablePlus.dmg\",\"\\\"5887a31cc290be7d2267216cc2150e0b\\\"\",\"Wed, 23 Dec 2026 09:48:28 GMT\",\"166198108\"]"
     },
     {
       "domain": "telegram.org",
