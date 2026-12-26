@@ -3,7 +3,7 @@
  *
  * @domain `ohmyposh.dev`
  * @programs `oh-my-posh`
- * @version `33.4.4` (139 versions available)
+ * @version `33.5.1` (141 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install ohmyposh.dev`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "oh-my-posh"
  * console.log(pkg.description) // "The most customisable and low-latency cross pla..."
  * console.log(pkg.programs)    // ["oh-my-posh"]
- * console.log(pkg.versions[0]) // "33.4.4" (latest)
+ * console.log(pkg.versions[0]) // "33.5.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/ohmyposh-dev.md
@@ -67,6 +67,8 @@ export const ohmyposhdevPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '33.5.1',
+    '33.5.0',
     '33.4.4',
     '33.4.3',
     '33.4.2',
