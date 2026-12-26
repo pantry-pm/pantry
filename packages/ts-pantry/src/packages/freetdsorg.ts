@@ -3,7 +3,7 @@
  *
  * @domain `freetds.org`
  * @programs `bsqldb`, `bsqlodbc`, `datacopy`, `defncopy`, `fisql`, ... (+4 more)
- * @version `1.6.6` (32 versions available)
+ * @version `1.6.7` (33 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install freetds.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "freetds"
  * console.log(pkg.description) // "Libraries to talk to Microsoft SQL Server and S..."
  * console.log(pkg.programs)    // ["bsqldb", "bsqlodbc", ...]
- * console.log(pkg.versions[0]) // "1.6.6" (latest)
+ * console.log(pkg.versions[0]) // "1.6.7" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/freetds-org.md
@@ -89,6 +89,7 @@ export const freetdsorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.6.7',
     '1.6.6',
     '1.6.5',
     '1.6.3',
