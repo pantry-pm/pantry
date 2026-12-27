@@ -1,0 +1,13 @@
+{
+  "id": "52116821222-1",
+  "domains": [
+    "github.com/ggerganov/llama.cpp",
+    "github.com/router-for-me/CLIProxyAPI",
+    "github.com/tw93/mole",
+    "logdy.dev",
+    "mise.jdx.dev",
+    "pipenv.pypa.io",
+    "projen.io",
+    "vim.org"
+  ]
+}

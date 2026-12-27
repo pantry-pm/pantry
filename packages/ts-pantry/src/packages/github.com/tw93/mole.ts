@@ -3,7 +3,7 @@
  *
  * @domain `github.com/tw93/mole`
  * @programs `mole`, `mo`
- * @version `1.78.0` (88 versions available)
+ * @version `1.78.0` (89 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install github.com/tw93/mole`
@@ -102,6 +102,7 @@ export const molePackage = {
     '1.49.0',
     '1.48.1',
     '1.48.0',
+    '1.48.0-windows',
     '1.47.1',
     '1.47.0',
     '1.46.0',
