@@ -540,8 +540,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "1.14.0",
-      "published": "1.14.0",
+      "latest": "1.15.0",
+      "published": "1.15.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -656,8 +656,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "3.7.10",
-      "published": "3.7.10",
+      "latest": "3.7.11",
+      "published": "3.7.11",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1080,8 +1080,8 @@
           "host": "macos"
         }
       ],
-      "latest": "2.3.1",
-      "published": "2.3.1",
+      "latest": "2.3.2",
+      "published": "2.3.2",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1278,8 +1278,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.1.5",
-      "published": "3.1.5",
+      "latest": "3.1.6",
+      "published": "3.1.6",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
