@@ -3,7 +3,7 @@
  *
  * @domain `kubeshark.co`
  * @programs `kubeshark`
- * @version `72.3.83` (74 versions available)
+ * @version `72.3.83` (75 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install kubeshark.co`
@@ -69,6 +69,7 @@ export const kubesharkcoPackage = {
   */
   versions: [
     '72.3.83',
+    '53.7.0',
     '53.6.0',
     '53.5.0',
     '53.4.0',
