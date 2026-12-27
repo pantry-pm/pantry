@@ -3,7 +3,7 @@
  *
  * @domain `hiddenbar.app`
  * @programs `hiddenbar`
- * @version `1.14.0` (19 versions available)
+ * @version `1.15.0` (20 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install hiddenbar.app`
@@ -22,6 +22,7 @@ export const hiddenbarappPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '1.15.0',
     '1.14.0',
     '1.13.4',
     '1.13.3',

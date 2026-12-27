@@ -3,7 +3,7 @@
  *
  * @domain `cruft.github.io`
  * @programs `cruft`
- * @version `2.16.0` (2 versions available)
+ * @version `2.17.0` (21 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install cruft.github.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "cruft"
  * console.log(pkg.description) // "Allows you to maintain all the necessary cruft ..."
  * console.log(pkg.programs)    // ["cruft"]
- * console.log(pkg.versions[0]) // "2.16.0" (latest)
+ * console.log(pkg.versions[0]) // "2.17.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/cruft-github-io.md
@@ -68,6 +68,7 @@ export const cruftgithubioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.17.0',
     '2.16.0',
     '2.15.0',
     '2.14.0',
