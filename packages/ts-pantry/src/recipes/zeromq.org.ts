@@ -23,7 +23,9 @@ export const recipe: Recipe = {
       '',
     ],
     env: {
-      'ARGS': ['--disable-Werror', '--disable-debug', '--prefix={{prefix}}', '--without-docs', '--disable-curve'],
+      // configure turns libunwind and libbsd on where the build machine has them,
+      // and then every program that loads libzmq needs that machine's copies.
+      'ARGS': ['--disable-Werror', '--disable-debug', '--prefix={{prefix}}', '--without-docs', '--disable-curve', '--disable-libunwind', '--disable-libbsd'],
     },
   },
 }
