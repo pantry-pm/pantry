@@ -87,6 +87,9 @@ export const recipe: Recipe = {
       // CMake insists on spatialite_tool and spatialite, but only the test
       // suite's tz.sqlite uses them, and tests are off. Warn instead.
       'sed -i.orig \'s/message(FATAL_ERROR "spatialite-tools not found/message(WARNING "spatialite-tools not found/\' CMakeLists.txt',
+      // SpatiaLite's pkg-config file names its own libraries too. Linked as they
+      // are listed, every program needs a libxml2 of its own beside SpatiaLite's.
+      'export LDFLAGS="${LDFLAGS:-} -Wl,--as-needed"',
       'cmake -S . -B build $ARGS',
       'cmake --build build --parallel {{hw.concurrency}}',
       'cmake --install build',
