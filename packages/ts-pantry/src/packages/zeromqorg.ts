@@ -2,7 +2,7 @@
  * **zeromq** - ZeroMQ core engine in C++, implements ZMTP/3.1
  *
  * @domain `zeromq.org`
- * @version `4.3.5` (2 versions available)
+ * @version `4.3.5.1` (13 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install zeromq.org`
@@ -15,7 +15,7 @@
  * const pkg = pantry.zeromqorg
  * console.log(pkg.name)        // "zeromq"
  * console.log(pkg.description) // "ZeroMQ core engine in C++, implements ZMTP/3.1"
- * console.log(pkg.versions[0]) // "4.3.5" (latest)
+ * console.log(pkg.versions[0]) // "4.3.5.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/zeromq-org.md
@@ -52,6 +52,7 @@ export const zeromqorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '4.3.5.1',
     '4.3.5',
     '4.3.4',
     '4.3.3',
@@ -66,6 +67,7 @@ export const zeromqorgPackage = {
     '4.2.0',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type ZeromqorgPackage = typeof zeromqorgPackage

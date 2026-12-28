@@ -7,6 +7,8 @@ export const recipe: Recipe = {
   homepage: 'https://www.zeromq.org',
   github: 'https://github.com/zeromq/libzmq',
   programs: [],
+  // The archives published before need libunwind.so.8 and libbsd.so.0 from the system.
+  revisions: { '4.3.5': 1 },
   versionSource: {
     type: 'github-releases',
     repo: 'zeromq/libzmq',

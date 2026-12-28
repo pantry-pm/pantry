@@ -19647,7 +19647,8 @@ pub const packages = [_]PackageInfo{ .{
     .dependencies = &[_][]const u8{},
     .build_dependencies = &[_][]const u8{},
     .aliases = &[_][]const u8{},
-    .versions = &[_][]const u8{ "4.3.5", "4.3.4", "4.3.3", "4.3.2", "4.3.1", "4.3.0", "4.2.5", "4.2.4", "4.2.3", "4.2.2", "4.2.1", "4.2.0" },
+    .versions = &[_][]const u8{ "4.3.5.1", "4.3.5", "4.3.4", "4.3.3", "4.3.2", "4.3.1", "4.3.0", "4.2.5", "4.2.4", "4.2.3", "4.2.2", "4.2.1", "4.2.0" },
+    .build_revisions = &[_]BuildRevision{.{ .release = "4.3.5", .revision = 1 }},
 }, .{
     .name = "czmq",
     .domain = "zeromq.org/czmq",
