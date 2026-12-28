@@ -18,6 +18,8 @@ import type { Recipe } from '../../../../scripts/recipe-types'
  */
 export const recipe: Recipe = {
   domain: 'github.com/valhalla/valhalla',
+  // The first 3.9.3 was built from the default branch: the builder dropped `ref`.
+  revisions: { '3.9.3': 1 },
   name: 'valhalla',
   description: 'Open source routing engine for OpenStreetMap, with tools for time-dependent routing, isochrones, map matching and elevation',
   homepage: 'https://valhalla.github.io/valhalla/',

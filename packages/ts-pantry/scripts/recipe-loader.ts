@@ -212,6 +212,17 @@ function normalizeRecipe(recipe: Record<string, any>): Record<string, any> {
   return normalized
 }
 
+/**
+ * The source of a native recipe. A git source always names what to check out:
+ * a recipe that leaves `ref` out gets the release's tag. Without one the
+ * builder would take the default branch and publish it as the release.
+ */
+function normalizeDistributable(source: NonNullable<Recipe['distributable']>, platform: string, version?: string): { url: string, 'strip-components'?: number, ref?: string } {
+  const url = typeof source.url === 'function' ? (version ? source.url(version, platform) : '') : source.url
+  const ref = source.ref ?? (/^git\+https?:/.test(url ?? '') ? '{{version.tag}}' : undefined)
+  return { url, 'strip-components': source.stripComponents, ...(ref ? { ref } : {}) }
+}
+
 /** Convert a native Recipe to buildkit-compatible format */
 function recipeDefToNormalized(def: Recipe, platform = '', version?: string): Record<string, any> {
   let dependencies = { ...def.dependencies }
@@ -223,9 +234,7 @@ function recipeDefToNormalized(def: Recipe, platform = '', version?: string): Re
     }
   }
   return {
-    distributable: def.distributable
-      ? { url: typeof def.distributable.url === 'function' ? (version ? def.distributable.url(version, platform) : '') : def.distributable.url, 'strip-components': def.distributable.stripComponents }
-      : undefined,
+    distributable: def.distributable ? normalizeDistributable(def.distributable, platform, version) : undefined,
     dependencies,
     build: {
       dependencies: buildDependencies,
