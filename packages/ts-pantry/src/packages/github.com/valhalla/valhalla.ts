@@ -2,22 +2,33 @@
  * **valhalla** - Open source routing engine for OpenStreetMap, with tools for time-dependent routing, isochrones, map matching and elevation
  *
  * @domain `github.com/valhalla/valhalla`
- * @programs `valhalla_service`, `valhalla_build_tiles`, `valhalla_build_config`, `valhalla_build_elevation`, `valhalla_build_admins`, `valhalla_build_timezones`, `valhalla_build_extract`, `valhalla_add_elevation`, `valhalla_run_route`
- * @version `3.9.0`
+ * @programs `valhalla_service`, `valhalla_build_tiles`, `valhalla_build_config`, `valhalla_build_elevation`, `valhalla_build_admins`, ... (+4 more)
+ * @version `3.9.3` (23 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install github.com/valhalla/valhalla`
  * @name `valhalla`
  * @homepage https://valhalla.github.io/valhalla/
+ * @dependencies `protobuf.dev~34.1`, `abseil.io^20250127`, `zlib.net`, ... (+12 more)
+ * @buildDependencies `boost.org>=1.71`, `cmake.org`, `freedesktop.org/pkg-config`, ... (+1 more) - required only when building from source
  *
  * @example
  * ```typescript
  * import { pantry } from 'ts-pantry'
  *
+ * // Access the package
  * const pkg = pantry.valhalla
+ * // Or access via domain
+ * const samePkg = pantry.githubcomvalhalla
+ * console.log(pkg === samePkg) // true
  * console.log(pkg.name)        // "valhalla"
+ * console.log(pkg.description) // "Open source routing engine for OpenStreetMap, w..."
+ * console.log(pkg.programs)    // ["valhalla_service", "valhalla_build_tiles", ...]
  * console.log(pkg.versions[0]) // "3.9.3" (latest)
  * ```
+ *
+ * @see https://ts-pantry.netlify.app/packages/github-com/valhalla/valhalla.md
+ * @see https://ts-pantry.netlify.app/usage
  */
 export const valhallaPackage = {
   /**
@@ -32,7 +43,6 @@ export const valhallaPackage = {
   * Brief description of what this package does.
   */
   description: 'Open source routing engine for OpenStreetMap, with tools for time-dependent routing, isochrones, map matching and elevation' as const,
-  // First-party: not mirrored from pkgx; the recipe lives in this repository.
   packageYmlUrl: 'https://github.com/pantry-pm/pantry/tree/main/packages/ts-pantry/src/recipes/github.com/valhalla/valhalla.ts' as const,
   homepageUrl: 'https://valhalla.github.io/valhalla/' as const,
   githubUrl: 'https://github.com/valhalla/valhalla' as const,
@@ -44,6 +54,7 @@ export const valhallaPackage = {
   pantryInstallCommand: 'pantry install github.com/valhalla/valhalla' as const,
   /**
   * Executable programs provided by this package.
+  * These can be run after installation.
   */
   programs: [
     'valhalla_service',
@@ -54,11 +65,12 @@ export const valhallaPackage = {
     'valhalla_build_timezones',
     'valhalla_build_extract',
     'valhalla_add_elevation',
-    'valhalla_run_route',
+    'valhalla_export_edges',
   ] as const,
   companions: [] as const,
   /**
   * Runtime dependencies for this package.
+  * These are required when running the package.
   */
   dependencies: [
     'protobuf.dev~34.1',
@@ -74,6 +86,8 @@ export const valhallaPackage = {
     'zeromq.org^4.2',
     'zeromq.org/czmq^4',
     'python.org^3',
+    'gaia-gis.it/spatialite-tools>=5.1',
+    'info-zip.org/unzip',
   ] as const,
   /**
   * Build dependencies for this package.
@@ -87,6 +101,7 @@ export const valhallaPackage = {
   ] as const,
   /**
   * Available versions from newest to oldest.
+  * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
     '3.9.3',
@@ -115,10 +130,12 @@ export const valhallaPackage = {
   ] as const,
   /**
   * Alternative names for this package.
+  * You can use any of these names to access the package.
   */
   aliases: [
     'valhalla',
   ] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type ValhallaPackage = typeof valhallaPackage

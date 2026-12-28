@@ -17937,7 +17937,7 @@
         "valhalla_build_timezones",
         "valhalla_build_extract",
         "valhalla_add_elevation",
-        "valhalla_run_route"
+        "valhalla_export_edges"
       ],
       "latestVersion": "3.9.1",
       "homepageUrl": "https://valhalla.github.io/valhalla/",
