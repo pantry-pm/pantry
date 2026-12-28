@@ -1,0 +1,20 @@
+{
+  "id": "52401502090-1",
+  "domains": [
+    "babashka.org",
+    "depot.dev",
+    "fly.io",
+    "github.com/ggerganov/llama.cpp",
+    "julialang.org",
+    "maturin.rs",
+    "mergestat.com/mergestat-lite",
+    "numpy.org",
+    "opentofu.org",
+    "projen.io",
+    "rsync.samba.org",
+    "sing-box.app",
+    "vim.org",
+    "ziglang.org",
+    "zrok.io"
+  ]
+}
