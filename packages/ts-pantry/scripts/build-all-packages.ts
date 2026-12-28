@@ -40,7 +40,7 @@ import { BINARY_SYNC_DOMAIN_SET } from './binary-sync-packages.ts'
 import { parseDep } from './build-package'
 import { publicationOrder } from './publication-order'
 import { publicationResultAnnotation } from './changed-package-domains'
-import { recipeAllowsMirror, revisionAppliesTo, revisionReason, selectRevisionVersions } from './package-revisions'
+import { recipeAllowsMirror, revisionAppliesTo, revisionIdentity, revisionReason, selectRevisionVersions } from './package-revisions'
 import { missingCatalogProgram } from './catalog-programs'
 import { loadRecipe, loadRecipeRevisionReasons, loadRecipeRevisions } from './recipe-loader'
 import { removeTree } from './remove-tree'
@@ -662,6 +662,16 @@ export async function selectVersionsForBuild(pkg: BuildablePackage, maxVersions:
   let versions = (PKGX_MIRROR_MODE || DOWNLOAD_ONLY_MODE)
     ? selectRecentVersions(candidates, effectiveMax)
     : selectImportantVersions(candidates, effectiveMax)
+
+  // The budget is for vendor releases. A declared revision is a repair someone
+  // asked for, however old its release is: abseil.io 20250127.2.pantry1 lies
+  // behind newer ones, so its publish succeeded without building it. One that
+  // is published already is skipped like any other version.
+  for (const [release, revision] of Object.entries(revisions ?? {})) {
+    const identity = revisionIdentity(release, revision)
+    if (currentVersions.includes(identity) && !versions.includes(identity) && !isVersionSkipped(pkg.domain, identity))
+      versions.push(identity)
+  }
 
   // For ziglang.org, build ALL current versions >= 0.14.1 + latest dev from ziglang.org index.
   // Use currentVersions (not raw pkg.versions) so superseded revision bases like 0.17.1

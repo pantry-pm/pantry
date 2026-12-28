@@ -596,6 +596,11 @@ describe('automatic package build revisions', () => {
     expect(await selectVersionsForBuild(chrome, 1)).toEqual(['155.0.8059.84.2'])
   })
 
+  test('selects a declared revision that lies behind the version budget', async () => {
+    const abseil = { ...postgres, domain: 'abseil.io', name: 'abseil', versions: ['20260817.0', '20260526.0', '20250127.2.pantry1', '20250127.2', '20250127.1'], latestVersion: '20260817.0' }
+    expect(await selectVersionsForBuild(abseil, 1)).toEqual(['20260817.0', '20250127.2.pantry1'])
+  })
+
   test('preserves explicit historical pins for the immutable build guard', async () => {
     const pinned = applyVersionPins(postgres, new Map([['facebook.com/zstd', ['1.5.7']]]))
     expect(await selectVersionsForBuild(pinned, 1)).toEqual(['1.5.7'])
