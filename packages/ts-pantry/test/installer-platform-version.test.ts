@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { registryVersionsForPlatform, sqliteOfficialDownloadUrl, ziglangOfficialDownload, zigPurgedDevBuildHint, zigRegistryMirror } from '../src/installer'
+import { isSupported, registryVersionsForPlatform, sqliteOfficialDownloadUrl, supportedPackages, ziglangOfficialDownload, zigPurgedDevBuildHint, zigRegistryMirror } from '../src/installer'
 
 describe('registry platform version resolution', () => {
   const metadata = {
@@ -150,5 +150,13 @@ describe('official SQLite tool downloads', () => {
   it('builds the minimum supported Linux archive URL', () => {
     expect(sqliteOfficialDownloadUrl('3.47.2', { os: 'linux', arch: 'x86_64' }))
       .toBe('https://sqlite.org/2024/sqlite-tools-linux-x64-3470200.zip')
+  })
+
+  it('leaves Linux on ARM to the registry, since sqlite.org has no tools for it', () => {
+    const arm = { os: 'linux', arch: 'aarch64' } as const
+    expect(isSupported('sqlite.org', arm)).toBe(false)
+    expect(supportedPackages(arm)).not.toContain('sqlite.org')
+    expect(isSupported('sqlite.org', { os: 'linux', arch: 'x86_64' })).toBe(true)
+    expect(isSupported('sqlite.org', { os: 'darwin', arch: 'aarch64' })).toBe(true)
   })
 })

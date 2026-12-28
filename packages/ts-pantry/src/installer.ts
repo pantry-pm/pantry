@@ -309,6 +309,8 @@ const windowsGitResolver: PackageResolver = {
 }
 
 function packageResolver(domain: string, platform: Platform): PackageResolver | undefined {
+  // sqlite.org has no command-line tools for Linux on ARM. The registry does.
+  if (domain === 'sqlite.org' && platform.os === 'linux' && platform.arch === 'aarch64') return undefined
   return domain === 'git-scm.org' && platform.os === 'windows' ? windowsGitResolver : resolvers[domain]
 }
 
@@ -1926,7 +1928,7 @@ export async function isInstallable(
  * Get list of all supported package domains.
  */
 export function supportedPackages(platform: Platform = detectPlatform()): string[] {
-  return [...Object.keys(resolvers), ...(platform.os === 'windows' ? ['git-scm.org'] : [])]
+  return [...Object.keys(resolvers).filter(domain => isSupported(domain, platform)), ...(platform.os === 'windows' ? ['git-scm.org'] : [])]
 }
 
 /**
