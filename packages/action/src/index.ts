@@ -12,9 +12,11 @@ import {
 import { normalizeReleaseMakeLatest, resolveReleasePrerelease, resolveSemanticMakeLatest } from './release-latest'
 import {
   extractChangelogSection,
+  fitReleaseNotes,
   normalizeAttachChangelogMode,
   prepareChangelogAttachments,
   resolveReleaseAssetContentType,
+  testerNotes,
 } from './release-changelog'
 import { installBootstrap } from './bootstrap'
 import { runRetryingTransientInstall } from './transient-install'
@@ -789,6 +791,7 @@ export async function run(): Promise<void> {
       releaseAppStoreRetryExisting: boolInput('release-app-store-retry-existing', true),
       releaseAppStoreTestFlightGroup: core.getInput('release-app-store-testflight-group') || '',
       releaseAppStoreWhatsNew: core.getInput('release-app-store-whats-new') || '',
+      releaseAppStoreWhatsNewScopes: core.getInput('release-app-store-whats-new-scopes') || '',
       releaseAppStoreTesters: core.getInput('release-app-store-testers') || '',
       releaseGooglePlay: boolInput('release-google-play', false),
       releaseGooglePlayBundle: core.getInput('release-google-play-bundle') || '',
@@ -1775,7 +1778,9 @@ async function runReleaseTargets(options: {
           retryExisting: inputs.releaseAppStoreRetryExisting,
           dryRun: inputs.releaseDryRun,
           betaGroupName: inputs.releaseAppStoreTestFlightGroup || undefined,
-          whatsNew: inputs.releaseAppStoreWhatsNew || undefined,
+          whatsNew: (inputs.releaseAppStoreWhatsNew === 'auto'
+            ? testerNotes(releaseNotes, inputs.releaseAppStoreWhatsNewScopes.split(/[\n,]/))
+            : inputs.releaseAppStoreWhatsNew) || undefined,
           testers,
         })
         receipt = tfReceipt
@@ -1923,7 +1928,8 @@ async function runStandaloneStoreDelivery(inputs: ActionInputs): Promise<void> {
       releaseDirectory,
       manifest,
       manifestPath,
-      releaseNotes: inputs.releaseNotes || '',
+      // Without a GitHub release nothing else has written the notes yet.
+      releaseNotes: inputs.releaseNotes || (inputs.releaseAppStore && inputs.releaseAppStoreWhatsNew === 'auto' ? await generateReleaseNotes(tag, true) : ''),
       owner,
       repo,
     })
@@ -1957,6 +1963,13 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
       ? ''
       : extractChangelogForVersion(inputs.releaseChangelog, tag)) || inputs.releaseNotes
 
+  // GitHub refuses notes over its limit, which a first release or a long gap
+  // reaches. The release then shows what fits, and the attached file has it all.
+  const notesAttachment = `CHANGELOG-${tag.replace(/[^\w.-]/g, '_')}.md`
+  const { body: githubBody, shortened } = fitReleaseNotes(body, notesAttachment)
+  if (shortened)
+    core.warning(`The notes for ${tag} are ${body.length} characters, over GitHub's limit. The release shows the most important part, and ${notesAttachment} has everything.`)
+
   // Resolve file patterns — auto-discover if no explicit files given
   const requestedFilePatterns = resolveReleaseFilePatterns(inputs.releaseFiles)
   let filePatterns: string[]
@@ -1982,7 +1995,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     core.info(`Omitted ${omittedRawAssets} raw or duplicate asset(s) with packaged equivalents`)
 
   const attachedChangelogs = prepareChangelogAttachments({
-    mode: attachChangelogMode,
+    mode: !shortened || attachChangelogMode === 'section' ? attachChangelogMode : attachChangelogMode === 'false' ? 'section' : 'both',
     tag,
     body,
     changelogPath: inputs.releaseChangelog,
@@ -2074,10 +2087,10 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     core.info(`Found existing release: ${tag} (${releaseId})`)
 
     // Keep an existing release synchronized with the current Logsmith output.
-    if (body && body !== existing.body && !existingImmutable) {
+    if (githubBody && githubBody !== existing.body && !existingImmutable) {
       await retryGitHubReleaseOperation(
         `Update of release ${tag}`,
-        () => octokit.rest.repos.updateRelease({ owner, repo, release_id: releaseId, body }),
+        () => octokit.rest.repos.updateRelease({ owner, repo, release_id: releaseId, body: githubBody }),
         { onRetry: message => core.warning(message) },
       )
       core.info('Updated release body with changelog')
@@ -2093,7 +2106,7 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
           tag_name: tag,
           ...(targetCommitish ? { target_commitish: targetCommitish } : {}),
           name: tag,
-          body,
+          body: githubBody,
           // Attach every asset before publication. This is required when release
           // immutability is enabled and avoids GitHub's release-policy race while
           // attestations are being generated for a newly published release.

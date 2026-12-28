@@ -190,7 +190,11 @@ inputs:
     required: false
     default: ''
   release-app-store-whats-new:
-    description: Optional TestFlight "What to Test" release notes for the uploaded iOS build
+    description: 'Optional TestFlight "What to Test" release notes for the uploaded iOS build. Set to "auto" to write them from the release notes: what is new, fixed and faster, in plain text.'
+    required: false
+    default: ''
+  release-app-store-whats-new-scopes:
+    description: 'With release-app-store-whats-new: auto, keep only commits with one of these comma- or newline-separated scopes (e.g. "mobile, ios"), for a repository that ships more than the app'
     required: false
     default: ''
   release-app-store-testers:

@@ -337,6 +337,16 @@ publishes the GitHub release.
     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
+For an iOS `.ipa`, `release-app-store-testflight-group` hands the processed build to
+an internal TestFlight group. `release-app-store-whats-new: auto` writes "What to Test"
+from the release notes, in plain text and within App Store Connect's 4,000 characters.
+Add `release-app-store-whats-new-scopes: mobile, ios` when the repository ships more
+than the app, so testers read only about commits with those scopes.
+
+GitHub refuses release notes over 125,000 characters. When a release's notes are longer,
+the release leaves out housekeeping sections first and says so, and
+`CHANGELOG-<tag>.md` is attached with everything.
+
 The Mac App Store target requires a macOS runner and a package signed with a
 Mac Installer Distribution certificate. The API key is written to an
 owner-only temporary directory for `xcrun altool` and removed after delivery.

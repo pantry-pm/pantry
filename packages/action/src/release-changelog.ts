@@ -116,6 +116,82 @@ export function prepareChangelogAttachments(options: {
   return attached
 }
 
+/** GitHub refuses a release whose notes are longer than this many characters. */
+export const RELEASE_NOTES_LIMIT = 125_000
+/** App Store Connect refuses a longer "What to Test". */
+export const TESTER_NOTES_LIMIT = 4000
+
+/** The sections a reader misses least go first when notes have to be shortened. */
+const expendableSections = [/miscellaneous/i, /chore/i, /style/i, /continuous integration|\bci\b/i, /build/i, /test/i, /documentation|\bdocs\b/i, /refactor/i]
+
+/**
+ * Release notes GitHub will accept. Notes that are too long lose whole sections,
+ * housekeeping first, and then the end of what remains. The last line says what
+ * is missing and names the attached file that has everything.
+ */
+export function fitReleaseNotes(notes: string, attachment: string, limit: number = RELEASE_NOTES_LIMIT): { body: string, shortened: boolean } {
+  if (notes.length <= limit)
+    return { body: notes, shortened: false }
+
+  let sections = notes.split(/^(?=## )/m)
+  const omitted: string[] = []
+  const closing = (cut: boolean): string => {
+    const missing = [...omitted.map(title => title.toLowerCase()), ...(cut ? ['the rest of the list'] : [])]
+    return `\n\n_These notes are too long for GitHub, so they leave out ${missing.join(', ')}. ${attachment} below has everything._\n`
+  }
+  const joined = (): string => sections.join('').trimEnd()
+
+  for (const expendable of expendableSections) {
+    if (joined().length + closing(false).length <= limit)
+      break
+    sections = sections.filter((section) => {
+      const title = /^## (.+)/.exec(section)?.[1]
+      if (!title || !expendable.test(title))
+        return true
+      omitted.push(title.replace(/^[^\p{L}]+/u, '').trim())
+      return false
+    })
+  }
+
+  const kept = joined()
+  if (kept.length + closing(false).length <= limit)
+    return { body: kept + closing(false), shortened: true }
+  const room = kept.slice(0, limit - closing(true).length)
+  return { body: room.slice(0, room.lastIndexOf('\n')).trimEnd() + closing(true), shortened: true }
+}
+
+/**
+ * TestFlight's "What to Test" from the same notes: what is new and what is fixed,
+ * as plain text, since testers see Markdown as typed. `scopes` keeps only commits
+ * with one of those scopes, for a repository that ships more than the app.
+ */
+export function testerNotes(notes: string, scopes: string[] = [], limit: number = TESTER_NOTES_LIMIT): string {
+  const wanted = new Set(scopes.map(scope => scope.trim().toLowerCase()).filter(Boolean))
+  const blocks: string[] = []
+  for (const [heading, title] of [[/^## .*features/i, 'New'], [/^## .*bug fixes/i, 'Fixed'], [/^## .*performance/i, 'Faster']] as const) {
+    const section = notes.split(/^(?=## )/m).find(part => heading.test(part))
+    const lines = (section?.split(/\r?\n/) ?? []).flatMap((line) => {
+      const entry = /^- (?:\*\*(.+?)\*\*: )?(.+)$/.exec(line)
+      if (!entry || (wanted.size && !wanted.has((entry[1] ?? '').toLowerCase())))
+        return []
+      const text = entry[2]!
+        .replace(/ \(\[[0-9a-f]{7,40}\]\([^)]*\)\).*$/, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/[`*]/g, '')
+        .trim()
+      return text ? [`- ${text[0]!.toUpperCase()}${text.slice(1)}`] : []
+    })
+    if (lines.length)
+      blocks.push([title, ...new Set(lines)].join('\n'))
+  }
+  const text = blocks.join('\n\n')
+  if (text.length <= limit)
+    return text
+  const more = '\n- And more'
+  const room = text.slice(0, limit - more.length)
+  return room.slice(0, room.lastIndexOf('\n')).trimEnd() + more
+}
+
 /** Choose an accurate Content-Type header when uploading a GitHub Release asset. */
 export function resolveReleaseAssetContentType(filePath: string): string {
   const lower = path.basename(filePath).toLowerCase()

@@ -39,6 +39,7 @@ export interface ActionInputs {
   releaseAppStoreRetryExisting: boolean
   releaseAppStoreTestFlightGroup: string
   releaseAppStoreWhatsNew: string
+  releaseAppStoreWhatsNewScopes: string
   releaseAppStoreTesters: string
   releaseGooglePlay: boolean
   releaseGooglePlayBundle: string

@@ -4,9 +4,11 @@ import path from 'node:path'
 import { describe, expect, test } from 'bun:test'
 import {
   extractChangelogSection,
+  fitReleaseNotes,
   normalizeAttachChangelogMode,
   prepareChangelogAttachments,
   resolveReleaseAssetContentType,
+  testerNotes,
 } from './release-changelog'
 
 describe('normalizeAttachChangelogMode', () => {
@@ -187,5 +189,74 @@ describe('resolveReleaseAssetContentType', () => {
     expect(resolveReleaseAssetContentType('pkg.tar.gz')).toBe('application/gzip')
     expect(resolveReleaseAssetContentType('pkg.zip')).toBe('application/zip')
     expect(resolveReleaseAssetContentType('binary')).toBe('application/octet-stream')
+  })
+})
+
+const longNotes = [
+  '# Changelog',
+  '',
+  '[Compare changes](https://github.com/o/r/compare/v0.0.1...v0.1.0)',
+  '',
+  '## ✨ Features',
+  '',
+  '- **mobile**: draw the phone app with `native` screens ([aaaaaaa](https://github.com/o/r/commit/aaaaaaa)) _(by Chris)_',
+  '- **desktop**: open a thread in its own window ([bbbbbbb](https://github.com/o/r/commit/bbbbbbb)) _(by Chris)_',
+  '',
+  '## 📝 Documentation',
+  '',
+  ...Array.from({ length: 40 }, (_, index) => `- describe part ${index} ([ccccccc](https://github.com/o/r/commit/ccccccc)) _(by Chris)_`),
+  '',
+  '## 🐛 Bug Fixes',
+  '',
+  '- **ios**: keep [the draft](https://example.com) after a restart ([ddddddd](https://github.com/o/r/commit/ddddddd)) ([#12](https://github.com/o/r/issues/12)) _(by Chris)_',
+  '',
+  '## 🔧 Chores',
+  '',
+  '- tidy ([eeeeeee](https://github.com/o/r/commit/eeeeeee)) _(by Chris)_',
+  '',
+  '## Contributors',
+  '',
+  '- _Chris_',
+].join('\n')
+
+describe('fitReleaseNotes', () => {
+  test('leaves notes that fit alone', () => {
+    expect(fitReleaseNotes(longNotes, 'CHANGELOG-v0.1.0.md')).toEqual({ body: longNotes, shortened: false })
+  })
+
+  test('drops housekeeping first and says where the rest is', () => {
+    const { body, shortened } = fitReleaseNotes(longNotes, 'CHANGELOG-v0.1.0.md', 1500)
+    expect(shortened).toBe(true)
+    expect(body.length).toBeLessThanOrEqual(1500)
+    expect(body).toContain('draw the phone app')
+    expect(body).toContain('after a restart')
+    expect(body).toContain('- _Chris_')
+    expect(body).not.toContain('describe part')
+    expect(body).toContain('leave out chores, documentation. CHANGELOG-v0.1.0.md below has everything.')
+  })
+
+  test('cuts between lines when the important sections alone are too long', () => {
+    const features = ['## ✨ Features', '', ...Array.from({ length: 5000 }, (_, index) => `- change number ${index}`)].join('\n')
+    const { body } = fitReleaseNotes(features, 'CHANGELOG-v1.md', 10_000)
+    expect(body.length).toBeLessThanOrEqual(10_000)
+    expect(body).toMatch(/- change number \d+\n\n_These notes are too long for GitHub, so they leave out the rest of the list\. CHANGELOG-v1\.md below has everything\._\n$/)
+  })
+})
+
+describe('testerNotes', () => {
+  test('lists what is new and fixed as plain text', () => {
+    expect(testerNotes(longNotes)).toBe('New\n- Draw the phone app with native screens\n- Open a thread in its own window\n\nFixed\n- Keep the draft after a restart')
+  })
+
+  test('keeps only the scopes of the app', () => {
+    expect(testerNotes(longNotes, ['Mobile', ' ios', ''])).toBe('New\n- Draw the phone app with native screens\n\nFixed\n- Keep the draft after a restart')
+    expect(testerNotes(longNotes, ['watch'])).toBe('')
+  })
+
+  test('stays within what App Store Connect takes', () => {
+    const many = ['## ✨ Features', '', ...Array.from({ length: 900 }, (_, index) => `- change number ${index}`)].join('\n')
+    const text = testerNotes(many)
+    expect(text.length).toBeLessThanOrEqual(4000)
+    expect(text).toMatch(/- Change number \d+\n- And more$/)
   })
 })
