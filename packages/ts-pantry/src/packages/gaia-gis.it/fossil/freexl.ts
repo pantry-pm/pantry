@@ -2,7 +2,7 @@
  * **freexl** - pkgx package
  *
  * @domain `gaia-gis.it/fossil/freexl`
- * @version `2.0.0` (2 versions available)
+ * @version `2.0.0.1` (4 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install gaia-gis.it/fossil/freexl`
@@ -15,7 +15,7 @@
  *
  * const pkg = pantry.gaiagisitfossilfreexl
  * console.log(pkg.name)        // "freexl"
- * console.log(pkg.versions[0]) // "2.0.0" (latest)
+ * console.log(pkg.versions[0]) // "2.0.0.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/gaia-gis-it/fossil/freexl.md
@@ -65,7 +65,9 @@ export const gaiagisitfossilfreexlPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '2.0.0.1',
     '2.0.0',
+    '1.0.6.1',
     '1.0.6',
   ] as const,
   aliases: [] as const,

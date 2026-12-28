@@ -5001,7 +5001,8 @@ pub const packages = [_]PackageInfo{ .{
     .dependencies = &[_][]const u8{ "zlib.net/minizip^1", "libexpat.github.io^2" },
     .build_dependencies = &[_][]const u8{"doxygen.nl@1"},
     .aliases = &[_][]const u8{},
-    .versions = &[_][]const u8{ "2.0.0", "1.0.6" },
+    .versions = &[_][]const u8{ "2.0.0.1", "2.0.0", "1.0.6.1", "1.0.6" },
+    .build_revisions = &[_]BuildRevision{ .{ .release = "2.0.0", .revision = 1 }, .{ .release = "1.0.6", .revision = 1 } },
 }, .{
     .name = "libspatialite",
     .domain = "gaia-gis.it/libspatialite",
