@@ -11,8 +11,10 @@ import type { Recipe } from '../../../../scripts/recipe-types'
  *
  * Off: tests, benchmarks, Python bindings (a separate artefact), GeoTIFF
  * (only isochrone raster export), ccache. Services, data tools and HTTP on.
- * `valhalla_build_config` and `valhalla_build_elevation` are Python scripts,
- * hence python.org at runtime.
+ * `valhalla_build_config`, `valhalla_build_elevation` and
+ * `valhalla_build_extract` are Python scripts, hence python.org at runtime.
+ * `valhalla_build_timezones` is a shell script that calls curl, unzip,
+ * spatialite and spatialite_tool.
  */
 export const recipe: Recipe = {
   domain: 'github.com/valhalla/valhalla',
@@ -29,7 +31,10 @@ export const recipe: Recipe = {
     'valhalla_build_timezones',
     'valhalla_build_extract',
     'valhalla_add_elevation',
-    'valhalla_run_route',
+    // Upstream has no valhalla_run_route any more. While it was listed, every
+    // install failed with InvalidPackageSource, and no later version could be
+    // published. A route without the server: `valhalla_service <config> route <json>`.
+    'valhalla_export_edges',
   ],
   platforms: ['linux/x86-64', 'linux/aarch64'],
   versionSource: {
@@ -64,6 +69,8 @@ export const recipe: Recipe = {
     'zeromq.org': '^4.2',
     'zeromq.org/czmq': '^4',
     'python.org': '^3',
+    'gaia-gis.it/spatialite-tools': '>=5.1',
+    'info-zip.org/unzip': '*',
   },
   buildDependencies: {
     'boost.org': '>=1.71',
@@ -79,7 +86,6 @@ export const recipe: Recipe = {
       'git submodule update --init --recursive --depth 1 third_party/rapidjson third_party/dirent third_party/date third_party/libosmium third_party/protozero third_party/microtar third_party/cpp-statsd-client third_party/cxxopts third_party/just_gtfs third_party/tz third_party/unordered_dense third_party/vtzero third_party/flatbush',
       // CMake insists on spatialite_tool and spatialite, but only the test
       // suite's tz.sqlite uses them, and tests are off. Warn instead.
-      // (valhalla_build_timezones needs them at runtime: spatialite-tools.)
       'sed -i.orig \'s/message(FATAL_ERROR "spatialite-tools not found/message(WARNING "spatialite-tools not found/\' CMakeLists.txt',
       'cmake -S . -B build $ARGS',
       'cmake --build build --parallel {{hw.concurrency}}',
@@ -111,10 +117,19 @@ export const recipe: Recipe = {
       ],
     },
   },
+  // Builds the graph of Liechtenstein, from the extract upstream tests with, and
+  // asks for a route from Vaduz to Schaan. Listing the programs is not enough:
+  // a library that is missing or of another version shows only when they run.
   test: {
+    required: true,
     script: [
-      'valhalla_service --help || test -x {{prefix}}/bin/valhalla_service',
-      'test -x {{prefix}}/bin/valhalla_build_tiles',
+      'command -v unzip spatialite spatialite_tool',
+      'valhalla_build_config --mjolnir-tile-dir "$PWD/tiles" --mjolnir-tile-extract "$PWD/tiles.tar" > valhalla.json',
+      'curl -fsSL --retry 3 -o liechtenstein.osm.pbf "https://raw.githubusercontent.com/valhalla/valhalla/{{version}}/test/data/liechtenstein-latest.osm.pbf"',
+      'valhalla_build_tiles -c valhalla.json -j 2 liechtenstein.osm.pbf',
+      'valhalla_build_extract -c valhalla.json',
+      'valhalla_service valhalla.json route \'{"locations":[{"lat":47.1410,"lon":9.5215},{"lat":47.1650,"lon":9.5100}],"costing":"auto"}\' > route.json',
+      'grep -q \'"trip"\' route.json',
     ],
   },
 }
