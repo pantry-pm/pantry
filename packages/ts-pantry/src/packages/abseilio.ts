@@ -2,13 +2,13 @@
  * **abseil** - Abseil Common Libraries (C++)
  *
  * @domain `abseil.io`
- * @version `20260107.1.0` (26 versions available)
+ * @version `20260817.0` (57 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install abseil.io`
  * @homepage https://abseil.io
- * @dependencies `linux:gnu.org/gcc/libstdcxx^14` (includes OS-specific dependencies with `os:package` format)
- * @buildDependencies `cmake.org@^3`, `linux:gnu.org/gcc@^14` (includes OS-specific dependencies with `os:package` format) - required only when building from source
+ * @dependencies `linux:gnu.org/gcc/libstdcxx^14` (includes platform-specific dependencies)
+ * @buildDependencies `cmake.org^3` - required only when building from source
  *
  * @example
  * ```typescript
@@ -17,7 +17,7 @@
  * const pkg = pantry.abseilio
  * console.log(pkg.name)        // "abseil"
  * console.log(pkg.description) // "Abseil Common Libraries (C++)"
- * console.log(pkg.versions[0]) // "20260107.1.0" (latest)
+ * console.log(pkg.versions[0]) // "20260817.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/abseil-io.md
@@ -50,7 +50,7 @@ export const abseilioPackage = {
   /**
   * Runtime dependencies for this package.
   * These are required when running the package.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:freetype.org`).
+  * Platform-specific dependencies use `os:` or `os/arch:` prefixes (e.g., `linux:freetype.org`).
   */
   dependencies: [
     'linux:gnu.org/gcc/libstdcxx^14',
@@ -58,11 +58,9 @@ export const abseilioPackage = {
   /**
   * Build dependencies for this package.
   * These are only required when building the package from source.
-  * OS-specific dependencies are prefixed with `os:` (e.g., `linux:gnu.org/gcc`).
   */
   buildDependencies: [
-    'cmake.org@^3',
-    'linux:gnu.org/gcc@^14',
+    'cmake.org^3',
   ] as const,
   /**
   * Available versions from newest to oldest.
@@ -87,6 +85,7 @@ export const abseilioPackage = {
     '20250512.1.0',
     '20250512.0',
     '20250512.0.0',
+    '20250127.2.pantry1',
     '20250127.2',
     '20250127.2.0',
     '20250127.1',
@@ -127,6 +126,7 @@ export const abseilioPackage = {
     '20181200.1',
   ] as const,
   aliases: [] as const,
+  runtimeEnvironment: undefined,
 }
 
 export type AbseilioPackage = typeof abseilioPackage

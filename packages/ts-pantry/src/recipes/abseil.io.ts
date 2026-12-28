@@ -7,6 +7,9 @@ export const recipe: Recipe = {
   homepage: 'https://abseil.io',
   github: 'https://github.com/abseil/abseil-cpp',
   programs: [],
+  // Built with GCC, the Linux archive lacks the names that clang gives four of its
+  // LogMessage templates. protobuf 34 and re2 were built with clang and need them.
+  revisions: { '20250127.2': 1 },
   versionSource: {
     type: 'github-releases',
     repo: 'abseil/abseil-cpp',
@@ -14,6 +17,11 @@ export const recipe: Recipe = {
   distributable: {
     url: 'https://github.com/abseil/abseil-cpp/archive/refs/tags/{{version.tag}}.tar.gz',
     stripComponents: 1,
+  },
+  dependencies: {
+    linux: {
+      'gnu.org/gcc/libstdcxx': '^14',
+    },
   },
   buildDependencies: {
     'cmake.org': '^3',
