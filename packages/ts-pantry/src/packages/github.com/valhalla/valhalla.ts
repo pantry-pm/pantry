@@ -3,7 +3,7 @@
  *
  * @domain `github.com/valhalla/valhalla`
  * @programs `valhalla_service`, `valhalla_build_tiles`, `valhalla_build_config`, `valhalla_build_elevation`, `valhalla_build_admins`, ... (+4 more)
- * @version `3.9.3` (23 versions available)
+ * @version `3.9.3.1` (24 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install github.com/valhalla/valhalla`
@@ -24,7 +24,7 @@
  * console.log(pkg.name)        // "valhalla"
  * console.log(pkg.description) // "Open source routing engine for OpenStreetMap, w..."
  * console.log(pkg.programs)    // ["valhalla_service", "valhalla_build_tiles", ...]
- * console.log(pkg.versions[0]) // "3.9.3" (latest)
+ * console.log(pkg.versions[0]) // "3.9.3.1" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/github-com/valhalla/valhalla.md
@@ -104,6 +104,7 @@ export const valhallaPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.9.3.1',
     '3.9.3',
     '3.9.2',
     '3.9.1',

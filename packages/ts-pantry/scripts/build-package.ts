@@ -6,7 +6,7 @@
 
 import { verifyDesktopInstall } from './desktop-artifacts'
 import type { ObjectStorageProvider } from '@stacksjs/ts-cloud'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync, execSync } from 'node:child_process'
 import type { BuildArchiveOptions } from '../../action/src/build-archive-cache'
 import { ArchiveChecksumError, obtainBuildArchive } from '../../action/src/build-archive-cache'
@@ -546,6 +546,38 @@ function downloadFirstAvailable(url: string, destFile: string): void {
   }
 }
 
+/**
+ * Clone a git source at `ref`, a tag, branch or commit.
+ *
+ * A ref that can't be checked out fails the build. Building the default branch
+ * instead would publish unreleased code under the version that was asked for.
+ */
+export function cloneGitSource(gitUrl: string, directory: string, ref?: string): void {
+  const git = (args: string[], cwd?: string) => execFileSync('git', args, { cwd, stdio: 'inherit' })
+  // Submodules come along at clone time: packages like mariadb.com/server keep
+  // their build inputs (libmariadb, wsrep, ...) in them, and their CMake aborts
+  // when they are missing.
+  try {
+    git(['clone', '--depth', '1', '--recurse-submodules', '--shallow-submodules', ...(ref ? ['--branch', ref, '--single-branch'] : []), gitUrl, directory])
+    return
+  }
+  catch {
+    // `--branch` takes no commit, and some servers refuse shallow clones.
+    rmSync(directory, { recursive: true, force: true })
+  }
+  try {
+    git(['clone', '--recurse-submodules', gitUrl, directory])
+    if (ref) {
+      git(['checkout', '--detach', ref], directory)
+      git(['submodule', 'update', '--init', '--recursive'], directory)
+    }
+  }
+  catch {
+    rmSync(directory, { recursive: true, force: true })
+    throw Object.assign(new Error(`DOWNLOAD_FAILED: Failed to clone ${gitUrl}${ref ? ` at ${ref}` : ''}`), { _downloadFailure: true })
+  }
+}
+
 async function downloadSource(url: string, destDir: string, stripComponents: number = 1, ref?: string, pkgDomain?: string, pkgVersion?: string): Promise<void> {
   console.log(`📥 Downloading source from ${url}`)
 
@@ -573,36 +605,8 @@ catch {
 
   // Handle git+https:// URLs — clone the repo
   if (url.startsWith('git+https://') || url.startsWith('git+http://')) {
-    const gitUrl = url.replace(/^git\+/, '')
-    console.log(`📦 Cloning git repository...`)
-    // Clone with specific ref/tag if provided, shallow for speed
-    const refArg = ref ? `--branch "${ref}" --single-branch` : ''
-    // Fetch submodules at clone time — packages like mariadb.com/server vendor
-    // their build inputs (libmariadb, wsrep, …) as git submodules and their
-    // CMake aborts ("submodules.cmake") if they're missing. `--shallow-submodules`
-    // keeps it fast; harmless for repos without submodules.
-    try {
-      execSync(`git clone --depth 1 --recurse-submodules --shallow-submodules ${refArg} "${gitUrl}" "${destDir}/_git_clone"`, { stdio: 'inherit' })
-    }
-catch {
-      // If shallow clone with ref fails, try full clone + checkout
-      try {
-        execSync(`git clone --recurse-submodules "${gitUrl}" "${destDir}/_git_clone"`, { stdio: 'inherit' })
-      }
-catch (cloneError: unknown) {
-        const err = new Error(`DOWNLOAD_FAILED: Failed to clone ${gitUrl}`) as any
-        err._downloadFailure = true
-        throw err
-      }
-      if (ref) {
-        try {
-          execSync(`cd "${destDir}/_git_clone" && git checkout "${ref}" && git submodule update --init --recursive`, { stdio: 'inherit' })
-        }
-catch {
-          console.log(`Warning: Could not checkout ref ${ref}, using default branch`)
-        }
-      }
-    }
+    console.log(`📦 Cloning git repository${ref ? ` at ${ref}` : ''}...`)
+    cloneGitSource(url.replace(/^git\+/, ''), join(destDir, '_git_clone'), ref)
     // Move cloned content to build dir
     execSync(`cp -a "${destDir}/_git_clone/." "${destDir}/"`, { stdio: 'pipe' })
     execSync(`rm -rf "${destDir}/_git_clone"`, { stdio: 'pipe' })

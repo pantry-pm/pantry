@@ -9478,7 +9478,8 @@ pub const packages = [_]PackageInfo{ .{
     .dependencies = &[_][]const u8{ "protobuf.dev~34.1", "abseil.io^20250127", "zlib.net", "lz4.org", "curl.se", "sqlite.org", "gaia-gis.it/libspatialite", "libgeos.org", "luajit.org", "github.com/kevinkreiser/prime_server>=0.11", "zeromq.org^4.2", "zeromq.org/czmq^4", "python.org^3", "gaia-gis.it/spatialite-tools>=5.1", "info-zip.org/unzip" },
     .build_dependencies = &[_][]const u8{ "boost.org>=1.71", "cmake.org", "freedesktop.org/pkg-config", "git-scm.org^2" },
     .aliases = &[_][]const u8{"valhalla"},
-    .versions = &[_][]const u8{ "3.9.3", "3.9.2", "3.9.1", "3.9.0", "3.8.3", "3.8.2", "3.8.1", "3.8.0", "3.7.0", "3.6.3", "3.6.2", "3.6.1", "3.6.0", "3.5.1", "3.5.0", "3.4.0", "3.3.0", "3.2.1", "3.2.0", "3.1.4", "3.1.3", "3.1.2", "3.1.1" },
+    .versions = &[_][]const u8{ "3.9.3.1", "3.9.3", "3.9.2", "3.9.1", "3.9.0", "3.8.3", "3.8.2", "3.8.1", "3.8.0", "3.7.0", "3.6.3", "3.6.2", "3.6.1", "3.6.0", "3.5.1", "3.5.0", "3.4.0", "3.3.0", "3.2.1", "3.2.0", "3.1.4", "3.1.3", "3.1.2", "3.1.1" },
+    .build_revisions = &[_]BuildRevision{.{ .release = "3.9.3", .revision = 1 }},
 }, .{
     .name = "ifacemaker",
     .domain = "github.com/vburenin/ifacemaker",

@@ -197,7 +197,7 @@ export interface LoadedRecipe {
   revisionReason?: import('./package-revisions').RevisionReason
   /** The normalized recipe in buildkit-compatible format */
   recipe: {
-    distributable?: { url: string, 'strip-components'?: number } | null
+    distributable?: { url: string, 'strip-components'?: number, ref?: string } | null
     dependencies?: Record<string, any>
     build?: {
       dependencies?: Record<string, any>
