@@ -88,8 +88,10 @@ export const recipe: Recipe = {
       // suite's tz.sqlite uses them, and tests are off. Warn instead.
       'sed -i.orig \'s/message(FATAL_ERROR "spatialite-tools not found/message(WARNING "spatialite-tools not found/\' CMakeLists.txt',
       // SpatiaLite's pkg-config file names its own libraries too. Linked as they
-      // are listed, every program needs a libxml2 of its own beside SpatiaLite's.
-      'export LDFLAGS="${LDFLAGS:-} -Wl,--as-needed"',
+      // are listed, every program needs libxml2.so.16 beside the libxml2.so.2 that
+      // SpatiaLite loads, and only one of them is installed. The second flag is for
+      // symbols that protobuf and SpatiaLite themselves miss in abseil and libxml2.
+      'export LDFLAGS="${LDFLAGS:-} -Wl,--as-needed -Wl,--allow-shlib-undefined"',
       'cmake -S . -B build $ARGS',
       'cmake --build build --parallel {{hw.concurrency}}',
       'cmake --install build',
