@@ -218,8 +218,8 @@
           "host": "ubuntu"
         }
       ],
-      "latest": "26.1218.51550",
-      "published": "26.1218.51550",
+      "latest": "26.1218.102019",
+      "published": "26.1218.102019",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -236,8 +236,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.36.4",
-      "published": "3.36.4",
+      "latest": "3.36.19",
+      "published": "3.36.19",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -1296,13 +1296,13 @@
           "host": "macos"
         }
       ],
-      "latest": "27.6.0",
-      "published": "27.6.0",
+      "latest": "27.6.2",
+      "published": "27.6.2",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false,
       "sourceUrl": "https://tableplus.com/release/osx/tableplus_latest",
-      "sourceFingerprint": "[\"https://files.tableplus.com/macos/868/TablePlus.dmg\",\"\\\"5887a31cc290be7d2267216cc2150e0b\\\"\",\"Wed, 23 Dec 2026 09:48:28 GMT\",\"166198108\"]"
+      "sourceFingerprint": "[\"https://files.tableplus.com/macos/870/TablePlus.dmg\",\"\\\"283eaf56cd02abf8f23e1278eef75d46\\\"\",\"Mon, 28 Dec 2026 06:51:16 GMT\",\"175652964\"]"
     },
     {
       "domain": "telegram.org",
