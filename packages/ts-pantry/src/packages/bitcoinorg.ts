@@ -3,7 +3,7 @@
  *
  * @domain `bitcoin.org`
  * @programs `bitcoin-cli`, `bitcoin-tx`, `bitcoin-util`, `bitcoin-wallet`, `bitcoind`
- * @version `32.1` (79 versions available)
+ * @version `32.2` (81 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install bitcoin.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "bitcoin"
  * console.log(pkg.description) // "Decentralized, peer to peer payment network"
  * console.log(pkg.programs)    // ["bitcoin-cli", "bitcoin-tx", ...]
- * console.log(pkg.versions[0]) // "32.1" (latest)
+ * console.log(pkg.versions[0]) // "32.2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/bitcoin-org.md
@@ -73,7 +73,9 @@ export const bitcoinorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '32.2',
     '32.1',
+    '31.4',
     '31.3',
     '31.2',
     '31.1',
