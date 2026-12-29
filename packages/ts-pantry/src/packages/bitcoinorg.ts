@@ -3,7 +3,7 @@
  *
  * @domain `bitcoin.org`
  * @programs `bitcoin-cli`, `bitcoin-tx`, `bitcoin-util`, `bitcoin-wallet`, `bitcoind`
- * @version `32.2` (81 versions available)
+ * @version `32.2` (82 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install bitcoin.org`
@@ -80,6 +80,7 @@ export const bitcoinorgPackage = {
     '31.2',
     '31.1',
     '31.0',
+    '30.6',
     '30.5',
     '30.4',
     '30.3',

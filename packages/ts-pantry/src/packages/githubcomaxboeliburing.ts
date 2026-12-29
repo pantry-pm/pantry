@@ -18,6 +18,7 @@ export const githubcomaxboeliburingPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '2.16',
     '2.15',
     '2.14',
     '2.13',

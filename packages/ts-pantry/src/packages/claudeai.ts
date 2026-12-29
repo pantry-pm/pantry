@@ -12,6 +12,7 @@ export const claudeaiPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '20.10192.0',
     '20.3155.1',
     '19.56994.1',
     '19.56994.0',
