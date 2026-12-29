@@ -22,7 +22,7 @@
  * console.log(pkg === samePkg) // true
  * console.log(pkg.name)        // "buddy"
  * console.log(pkg.programs)    // ["buddy"]
- * console.log(pkg.versions[0]) // "0.12.0" (latest)
+ * console.log(pkg.versions[0]) // "0.13.1" (latest)
  * ```
  */
 export const buddyPackage = {
@@ -75,6 +75,8 @@ export const buddyPackage = {
   * whose zips have been pruned would produce a build that 404s.
   */
   versions: [
+    '0.13.1',
+    '0.13.0',
     '0.12.0',
     '0.11.23',
     '0.11.22',
