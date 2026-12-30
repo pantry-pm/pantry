@@ -1,0 +1,14 @@
+{
+  "id": "52722159718-1",
+  "domains": [
+    "dblab.danvergara.com",
+    "github.com/ggerganov/llama.cpp",
+    "github.com/router-for-me/CLIProxyAPI",
+    "groonga.org",
+    "jenkins-x.io",
+    "kubecm.cloud",
+    "pipenv.pypa.io",
+    "pulumi.io",
+    "ziglang.org"
+  ]
+}
