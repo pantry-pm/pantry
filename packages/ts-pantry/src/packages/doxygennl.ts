@@ -3,7 +3,7 @@
  *
  * @domain `doxygen.nl`
  * @programs `doxygen`
- * @version `1.18.0` (21 versions available)
+ * @version `1.19.0` (22 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install doxygen.nl`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "doxygen"
  * console.log(pkg.description) // "Generate documentation for several programming ..."
  * console.log(pkg.programs)    // ["doxygen"]
- * console.log(pkg.versions[0]) // "1.18.0" (latest)
+ * console.log(pkg.versions[0]) // "1.19.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/doxygen-nl.md
@@ -72,6 +72,7 @@ export const doxygennlPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.19.0',
     '1.18.0',
     '1.17.0',
     '1.16.1',

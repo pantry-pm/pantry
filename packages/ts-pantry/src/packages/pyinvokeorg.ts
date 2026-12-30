@@ -3,7 +3,7 @@
  *
  * @domain `pyinvoke.org`
  * @programs `invoke`
- * @version `3.0.3` (70 versions available)
+ * @version `3.0.4` (71 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install pyinvoke.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "invoke"
  * console.log(pkg.description) // "Pythonic task management & command execution."
  * console.log(pkg.programs)    // ["invoke"]
- * console.log(pkg.versions[0]) // "3.0.3" (latest)
+ * console.log(pkg.versions[0]) // "3.0.4" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/pyinvoke-org.md
@@ -74,6 +74,7 @@ export const pyinvokeorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.0.4',
     '3.0.3',
     '3.0.2',
     '3.0.1',
