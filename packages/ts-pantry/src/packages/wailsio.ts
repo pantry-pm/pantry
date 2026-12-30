@@ -3,7 +3,7 @@
  *
  * @domain `wails.io`
  * @programs `wails`
- * @version `3.2.0` (19 versions available)
+ * @version `3.2.0` (20 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install wails.io`
@@ -75,6 +75,7 @@ export const wailsioPackage = {
     '3.2.0',
     '3.1.0',
     '3.0.0',
+    '2.17.8',
     '2.17.1',
     '2.17.0',
     '2.14.0',

@@ -3,7 +3,7 @@
  *
  * @domain `cocoapods.org/xcodeproj`
  * @programs `xcodeproj`
- * @version `1.28.1` (94 versions available)
+ * @version `1.29.0` (95 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install cocoapods.org/xcodeproj`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "xcodeproj"
  * console.log(pkg.description) // "Create and modify Xcode projects from Ruby."
  * console.log(pkg.programs)    // ["xcodeproj"]
- * console.log(pkg.versions[0]) // "1.28.1" (latest)
+ * console.log(pkg.versions[0]) // "1.29.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/cocoapods-org/xcodeproj.md
@@ -68,6 +68,7 @@ export const cocoapodsorgxcodeprojPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.29.0',
     '1.28.1',
     '1.28.0',
     '1.27.0',

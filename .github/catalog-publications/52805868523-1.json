@@ -1,0 +1,18 @@
+{
+  "id": "52805868523-1",
+  "domains": [
+    "cocoapods.org/xcodeproj",
+    "github.com/chainguard-dev/apko",
+    "github.com/ggerganov/llama.cpp",
+    "gleam.run",
+    "huggingface.co",
+    "jenkins-x.io",
+    "kernel.org/perf",
+    "mise.jdx.dev",
+    "pipenv.pypa.io",
+    "projen.io",
+    "vim.org",
+    "wails.io",
+    "ziglang.org"
+  ]
+}
