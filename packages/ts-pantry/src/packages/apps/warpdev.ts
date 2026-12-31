@@ -3,7 +3,7 @@
  *
  * @domain `warp.dev`
  * @programs `warp`
- * @version `0.2026.12.16.08.18.stable_00` (9 versions available)
+ * @version `0.2026.12.30.08.15.stable_01` (10 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install warp.dev`
@@ -22,6 +22,7 @@ export const warpdevPackage = {
   dependencies: [] as const,
   buildDependencies: [] as const,
   versions: [
+    '0.2026.12.30.08.15.stable_01',
     '0.2026.12.16.08.18.stable_00',
     '0.2026.12.09.08.19.stable_01',
     '0.2026.12.02.08.21.stable_02',

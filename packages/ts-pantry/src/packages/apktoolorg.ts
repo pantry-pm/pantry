@@ -3,7 +3,7 @@
  *
  * @domain `apktool.org`
  * @programs `apktool`
- * @version `3.0.2` (29 versions available)
+ * @version `3.1.0` (31 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install apktool.org`
@@ -19,7 +19,7 @@
  * console.log(pkg.name)        // "apktool"
  * console.log(pkg.description) // "Tool for reverse engineering 3rd party, closed,..."
  * console.log(pkg.programs)    // ["apktool"]
- * console.log(pkg.versions[0]) // "3.0.1" (latest)
+ * console.log(pkg.versions[0]) // "3.1.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/apktool-org.md
@@ -73,6 +73,7 @@ export const apktoolorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '3.1.0',
     '3.0.3',
     '3.0.2',
     '3.0.1',
