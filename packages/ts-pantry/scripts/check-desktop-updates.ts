@@ -116,11 +116,13 @@ export async function discoverRecipes(): Promise<Array<{ recipe: Recipe, kind: '
   }
   walk(join(RECIPES_DIR, 'apps'), 'app')
   walk(join(RECIPES_DIR, 'fonts'), 'font')
-  const thirdPartyCatalogApps = desktopCatalog.apps.filter(app => app.category !== 'HQ Suite')
+  const isSelfPublishedFirstParty = (app: { domain: string, category?: string }) =>
+    app.category === 'HQ Suite' || app.domain.startsWith('github.com/stacksjs/')
+  const thirdPartyCatalogApps = desktopCatalog.apps.filter(app => !isSelfPublishedFirstParty(app))
   for (const app of desktopCatalog.apps) {
     const file = findRecipeFile(app.domain)
     if (!file) {
-      if (app.category === 'HQ Suite') continue
+      if (isSelfPublishedFirstParty(app)) continue
       throw new Error(`Catalog app ${app.domain} has no recipe`)
     }
     files.set(file, 'app')
