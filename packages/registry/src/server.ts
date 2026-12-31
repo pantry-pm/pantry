@@ -786,6 +786,25 @@ export function createHandler(
         for (const record of Object.values(result.platforms))
           _binaryAttestationCache.delete(record.tarball)
         invalidateBinaryMetadata(result.domain)
+        _desktopCatalogCache.clear()
+        // Update live build-status coverage immediately so newly published
+        // binaries and desktop apps surface in /api/packages and /desktop-apps
+        // without waiting for the periodic coverage refresh.
+        try {
+          const store = injectedBuildStatus ?? _buildStatus
+          if (store) {
+            for (const platform of Object.keys(result.platforms)) {
+              store.record({
+                domain: result.domain,
+                version: result.version,
+                platform,
+                state: 'built',
+                message: 'Published via Pantry binary API',
+              })
+            }
+          }
+        }
+        catch {}
         await registry.metadata.putVersion(result.domain, result.version, {
           name: result.domain,
           version: result.version,
@@ -1282,38 +1301,125 @@ export function createHandler(
         return new Response(req.method === 'HEAD' ? null : (useGzip ? CATALOG_GZIP : CATALOG_JSON), { headers })
       }
 
-      // Desktop apps listing — returns all desktop apps with live version info from S3
+      // Desktop apps listing - returns curated catalog apps plus any newly
+      // published desktop apps discovered in the Pantry binary registry.
       if (path === '/desktop-apps' && (req.method === 'GET' || req.method === 'HEAD')) {
         const category = (url.searchParams.get('category') || '').trim().toLowerCase()
         const loadApps = async () => {
+          const catalogDomains = new Set(DESKTOP_APPS.map(a => a.domain))
+          const nonDesktopPublished = new Set([
+            'bun.sh',
+            'den.sh',
+            'dragonflydb.io',
+            'github.com/axboe/liburing',
+            'github.com/zig-utils/zig-js',
+            'gnu.org/gcc/libatomic',
+            'mesa3d.org/libgbm',
+            'stacksjs.com/buddy',
+            'stacksjs.com/bun',
+          ])
+          const dynamicEntries: Array<{ domain: string, label: string, desc: string, category: string, dynamic: boolean }> = []
+          try {
+            const store = injectedBuildStatus ?? _buildStatus
+            if (store) {
+              const { packages: allRows } = await store.getPackages()
+              for (const row of allRows) {
+                if (!row.published || !row.latestVersion)
+                  continue
+                if (catalogDomains.has(row.domain) || _knownVersions.has(row.domain) || nonDesktopPublished.has(row.domain))
+                  continue
+                const hasDarwin = Boolean(row.platforms?.['darwin-arm64'] || row.platforms?.['darwin-x86-64'])
+                if (!hasDarwin)
+                  continue
+                const isHq = /(?:^|\.)hq\.(?:org|support|dev)$/i.test(row.domain) || /hq\.org$/i.test(row.domain)
+                const rawSlug = row.domain.includes('/') ? (row.domain.split('/').pop() || row.domain) : row.domain.split('.')[0]
+                const label = rawSlug
+                  .replace(/[-_]+/g, ' ')
+                  .replace(/\b[a-z]/g, ch => ch.toUpperCase())
+                dynamicEntries.push({
+                  domain: row.domain,
+                  label,
+                  desc: isHq
+                    ? `Native ${label} desktop application published on Pantry`
+                    : `Desktop application published through Pantry (${row.domain})`,
+                  category: isHq ? 'HQ Suite' : 'Community',
+                  dynamic: true,
+                })
+              }
+            }
+          }
+          catch {}
+
+          const combined = [
+            ...DESKTOP_APPS.map(app => ({ ...app, dynamic: false })),
+            ...dynamicEntries,
+          ]
+
           const results = await Promise.allSettled(
-            DESKTOP_APPS
+            combined
               .filter(app => !category || app.category.toLowerCase() === category)
               .map(async (app) => {
                 try {
                   const meta = await fetchPackageMetadata(app.domain, binaryStorage)
+                  const latestVer = meta?.latestVersion || null
+                  const verEntry = latestVer ? meta?.versions?.[latestVer] : undefined
+                  const platMap = verEntry?.platforms || {}
+                  const platforms = Object.keys(platMap)
+                  const darwinPlat = platMap['darwin-arm64'] || platMap['darwin-x86-64'] || Object.values(platMap)[0]
+                  // For dynamically discovered binaries, only include artifacts that
+                  // look like packaged desktop apps (e.g. PascalCase AppName-*.tar.gz
+                  // or Stacks/HQ domains) so plain CLI libs do not pollute Apps.
+                  if (app.dynamic) {
+                    const tarballFile = String(darwinPlat?.tarball ?? '').split('/').pop() || ''
+                    const looksLikeDesktopArchive = /^[A-Z][A-Za-z0-9._-]*-\d/.test(tarballFile)
+                      || app.domain.startsWith('github.com/stacksjs/')
+                      || app.category === 'HQ Suite'
+                    if (!looksLikeDesktopArchive)
+                      return null
+                    const inferredBundle = tarballFile.match(/^([A-Z][A-Za-z0-9._ -]+?)-\d/)?.[1]?.replace(/-/g, ' ')
+                    if (inferredBundle)
+                      app = { ...app, label: inferredBundle }
+                  }
                   return {
-                    ...app,
+                    domain: app.domain,
+                    label: app.label,
+                    desc: app.desc,
+                    category: app.category,
                     logo: (packageLogos as Record<string, unknown>)[app.domain] ?? null,
-                    version: meta?.latestVersion || null,
-                    platforms: meta?.latestVersion
-                      ? Object.keys(meta.versions?.[meta.latestVersion]?.platforms || {})
-                      : [],
+                    version: latestVer,
+                    platforms,
+                    size: Number(darwinPlat?.size ?? 0) || 0,
+                    sha256: String(darwinPlat?.sha256 ?? ''),
+                    tarball: String(darwinPlat?.tarball ?? ''),
+                    uploadedAt: String(darwinPlat?.uploadedAt ?? ''),
+                    malwareVerdict: String(darwinPlat?.malwareScan?.verdict ?? ''),
+                    publishedViaPantry: Boolean(latestVer && darwinPlat?.tarball),
                     installed: false,
                   }
                 }
                 catch {
-                  return { ...app, version: null, platforms: [], installed: false }
+                  if (app.dynamic)
+                    return null
+                  return {
+                    domain: app.domain,
+                    label: app.label,
+                    desc: app.desc,
+                    category: app.category,
+                    logo: (packageLogos as Record<string, unknown>)[app.domain] ?? null,
+                    version: null,
+                    platforms: [],
+                    installed: false,
+                  }
                 }
               }),
           )
-          const apps = results.map(r => r.status === 'fulfilled' ? r.value : null).filter(Boolean)
-          const categories = [...new Set(DESKTOP_APPS.map(a => a.category))].sort()
+          const apps = results.map(r => r.status === 'fulfilled' ? r.value : null).filter((item): item is NonNullable<typeof item> => item !== null)
+          const categories = [...new Set(apps.map(a => a.category))].sort()
           const body = JSON.stringify({
             apps,
             categories,
             total: apps.length,
-            totalAvailable: DESKTOP_APPS.length,
+            totalAvailable: apps.length,
           })
           return { body, etag: weakEtag(body), byteLength: String(Buffer.byteLength(body)) }
         }

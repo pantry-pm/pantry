@@ -25,7 +25,7 @@ const overview = state<PantryOverviewData | null>(null)
 const registryUrlInput = state(DEFAULT_PANTRY_URL)
 const autoScan = state(true)
 const autoOpenAfterInstall = state(false)
-const scanRoots = state<string[]>(['~/Code', '~/Code/Apps'])
+const scanRoots = state<string[]>(['~/Code', '~/Code/Apps', '~/Documents/Projects'])
 const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const launchAtLogin = state(false)
@@ -45,7 +45,13 @@ const tokenDesc = derived(() => {
   const tok = overview()?.token
   return tok?.configured ? `Detected at ${tok.source}` : 'Optional for public installs; required for publishing'
 })
-const platformLabel = derived(() => overview()?.platform || 'darwin-arm64')
+const marketplaceDesc = derived(() => {
+  const c = overview()?.counts
+  if (!c)
+    return 'Syncing catalog from pantry.dev...'
+  const pub = c.pantryPublished ?? c.totalApps
+  return `${pub} verified apps published on Pantry (${c.installedApps} installed, ${c.updatesAvailable} updates ready)`
+})
 const projectCountFooter = derived(() => {
   const n = overview()?.counts?.localProjects ?? 0
   return noticeText() || `${n} local project${n === 1 ? '' : 's'} discovered`
@@ -180,7 +186,8 @@ onMount(() => {
           </Pressable>
         </View>
       </SettingsRow>
-      <SettingsRow label="Target Platform" :description="platformLabel()" setting="platform" keywords="architecture arm64" />
+      <SettingsRow label="Marketplace Catalog" :description="marketplaceDesc()" setting="marketplace-catalog" keywords="marketplace apps catalog" />
+      <SettingsRow label="Target Platform" :description="overview()?.platform || 'darwin-arm64'" setting="platform" keywords="architecture arm64" />
       <SettingsRow label="Publisher Token" :description="tokenDesc()" setting="token-status" keywords="pantry token publish">
         <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="reload(true)">
           <Text class="text-[12px] font-medium" style="color: label" :text="scanning() ? 'Syncing...' : 'Refresh'" />

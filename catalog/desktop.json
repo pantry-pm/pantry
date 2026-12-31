@@ -365,6 +365,78 @@
       "label": "HQ.support",
       "desc": "Native customer support inbox, live replies, and channel overview",
       "category": "HQ Suite"
+    },
+    {
+      "domain": "infrahq.org",
+      "label": "InfraHQ",
+      "desc": "Native cloud infrastructure control plane, deployments, and server telemetry",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "storagehq.org",
+      "label": "StorageHQ",
+      "desc": "Native object storage browser, bucket metrics, and asset management",
+      "category": "HQ Suite"
+    },
+    {
+      "domain": "github.com/stacksjs/querybird",
+      "label": "QueryBird",
+      "desc": "Native SQL and database studio for PostgreSQL, MySQL, and SQLite",
+      "category": "Development"
+    },
+    {
+      "domain": "github.com/stacksjs/postline",
+      "label": "Postline",
+      "desc": "Native HTTP, REST, and GraphQL API client built with Stacks and Craft",
+      "category": "Development"
+    },
+    {
+      "domain": "github.com/stacksjs/hush",
+      "label": "Hush",
+      "desc": "Native secrets vault and local environment manager for macOS",
+      "category": "Security"
+    },
+    {
+      "domain": "github.com/stacksjs/library",
+      "label": "Library",
+      "desc": "Native notes, snippets, and local developer knowledge workspace",
+      "category": "Productivity"
+    },
+    {
+      "domain": "codex.openai.com",
+      "label": "Codex",
+      "desc": "OpenAI native coding agent desktop app",
+      "category": "AI"
+    },
+    {
+      "domain": "diabrowser.com",
+      "label": "Dia",
+      "desc": "AI-native desktop web browser by The Browser Company",
+      "category": "Browsers"
+    },
+    {
+      "domain": "insomnia.rest",
+      "label": "Insomnia",
+      "desc": "Open-source API design and testing desktop client",
+      "category": "Development"
+    },
+    {
+      "domain": "transmit.panic.com",
+      "label": "Transmit",
+      "desc": "Fast SFTP, S3, and cloud file transfer app for macOS",
+      "category": "Utilities"
+    },
+    {
+      "domain": "imageoptim.com",
+      "label": "ImageOptim",
+      "desc": "Lossless image compression utility for macOS",
+      "category": "Design"
+    },
+    {
+      "domain": "the-unarchiver.com",
+      "label": "The Unarchiver",
+      "desc": "Archive extractor supporting zip, rar, 7z, and tar formats",
+      "category": "Utilities"
     }
   ],
   "fonts": [

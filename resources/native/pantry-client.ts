@@ -16,7 +16,9 @@ export interface PantryAppItem {
   iconUrl: string
   accent: string
   featured: boolean
+  isStacksApp?: boolean
   staffPick: boolean
+  publishedViaPantry?: boolean
   highlights: string[]
   whatsNew: string
   installed: boolean
@@ -52,6 +54,7 @@ export interface PantrySearchPackage {
   downloads: number
   keywords: string[]
   iconUrl: string
+  installed?: boolean
 }
 
 export interface PantrySettingsState {
@@ -67,8 +70,12 @@ export interface PantryServicePortAssignment {
   port: number
   root: string
   running: boolean
+  failed?: boolean
+  exitCode?: number
   pid: number
   label: string
+  stale?: boolean
+  staleReason?: string
 }
 
 export interface PantryServiceItem {
@@ -77,6 +84,8 @@ export interface PantryServiceItem {
   category: string
   defaultPort: number
   running: boolean
+  failed?: boolean
+  exitCode?: number
   configured: boolean
   autoStart: boolean
   pid: number
@@ -86,6 +95,7 @@ export interface PantryServiceItem {
   hasLogs: boolean
   hasData: boolean
   launchAgentLabel: string
+  staleCount?: number
 }
 
 export interface PantryServicesOverview {
@@ -96,6 +106,8 @@ export interface PantryServicesOverview {
     running: number
     configured: number
     autoStart: number
+    failed?: number
+    stale?: number
   }
   logsDir: string
   dataDir: string
@@ -181,10 +193,12 @@ export interface PantryOverviewData {
     hqInstalled: number
     installedApps: number
     updatesAvailable: number
+    pantryPublished?: number
     globalBins: number
     localProjects: number
     runningServices?: number
     totalServices?: number
+    staleServices?: number
   }
   fetchedAt: string
 }
@@ -275,6 +289,20 @@ export async function installDesktopApp(domain: string): Promise<{ ok: boolean, 
   }
 }
 
+export async function updateAllDesktopApps(): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/apps/update-all', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  })
+  const body = await res.json().catch(() => ({ ok: false, message: 'Update failed.' })) as { ok?: boolean, message?: string, overview?: PantryOverviewData }
+  notifyOtherWindows({ type: 'pantry:sync', reason: 'apps-updated' })
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || 'Finished updating installed apps.',
+    overview: body.overview,
+  }
+}
+
 export async function installAllHqApps(): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
   const res = await fetch('/__desktop/apps/install-hq-suite', {
     method: 'POST',
@@ -341,11 +369,12 @@ export async function runPantryServiceCommand(
   service: string,
   action: 'start' | 'stop' | 'restart' | 'enable' | 'disable',
   cwd?: string,
+  label?: string,
 ): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
   const res = await fetch('/__desktop/services/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ service, action, cwd }),
+    body: JSON.stringify({ service, action, cwd, label }),
   })
   const body = await res.json().catch(() => ({ ok: false, error: `Could not ${action} ${service}.` })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
   return {
@@ -355,8 +384,36 @@ export async function runPantryServiceCommand(
   }
 }
 
-export async function fetchPantryServiceLogs(service: string): Promise<string> {
-  const res = await fetch(`/__desktop/services/logs?service=${encodeURIComponent(service)}`, {
+export async function pruneStaleServices(): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/services/prune', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  })
+  const body = await res.json().catch(() => ({ ok: false, error: 'Could not prune stale services.' })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || body.error || 'Done.',
+    overview: body.overview,
+  }
+}
+
+export async function removeServiceUnit(label: string): Promise<{ ok: boolean, message: string, overview?: PantryOverviewData }> {
+  const res = await fetch('/__desktop/services/remove', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify({ label }),
+  })
+  const body = await res.json().catch(() => ({ ok: false, error: `Could not remove ${label}.` })) as { ok?: boolean, message?: string, error?: string, overview?: PantryOverviewData }
+  return {
+    ok: Boolean(body.ok),
+    message: body.message || body.error || 'Done.',
+    overview: body.overview,
+  }
+}
+
+export async function fetchPantryServiceLogs(service: string, label?: string): Promise<string> {
+  const query = `service=${encodeURIComponent(service)}${label ? `&label=${encodeURIComponent(label)}` : ''}`
+  const res = await fetch(`/__desktop/services/logs?${query}`, {
     headers: { Accept: 'application/json' },
   })
   const body = await res.json().catch(() => ({ logs: '' })) as { logs?: string }
@@ -436,6 +493,7 @@ export async function searchPantryRegistry(query: string): Promise<PantrySearchP
     downloads: Number(row.downloads ?? 0) || 0,
     keywords: Array.isArray(row.keywords) ? row.keywords.map(String).slice(0, 5) : [],
     iconUrl: String(row.iconUrl ?? ''),
+    installed: Boolean(row.installed),
   })).filter(r => r.name.length > 0)
 }
 

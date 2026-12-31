@@ -1,4 +1,3 @@
-import type { AgentHandler } from '@stacksjs/desktop-build'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -8,7 +7,9 @@ import process from 'node:process'
 import desktopCatalog from '../../catalog/desktop.json'
 import { BUNDLED_APP_ICONS } from './bundled-icons'
 import { buildUsageAnalytics, cleanPantryCache, recordUsageEvent, resetUsageLedger } from './pantry-analytics'
-import { readPantryServiceLogs, runPantryServiceAction, scanPantryServices } from './pantry-services'
+import { prunePantryServices, readPantryServiceLogs, removePantryServiceUnit, runPantryServiceAction, scanPantryServices } from './pantry-services'
+
+export type AgentHandler = (request: Request) => Response | Promise<Response>
 
 export interface PantryAppItem {
   domain: string
@@ -21,7 +22,9 @@ export interface PantryAppItem {
   iconUrl: string
   accent: string
   featured: boolean
+  isStacksApp: boolean
   staffPick: boolean
+  publishedViaPantry: boolean
   highlights: string[]
   whatsNew: string
   installed: boolean
@@ -65,42 +68,78 @@ interface InstalledAppInfo {
   path: string
 }
 
+interface BinaryPlatformMeta {
+  tarball?: string
+  sha256?: string
+  size?: number
+  uploadedAt?: string
+  malwareScan?: { verdict?: string }
+}
+
 interface BinaryMetadata {
   name: string
   latestVersion: string
   versions: Record<string, {
-    platforms?: Record<string, {
-      tarball?: string
-      sha256?: string
-      size?: number
-      uploadedAt?: string
-      malwareScan?: { verdict?: string }
-    }>
+    platforms?: Record<string, BinaryPlatformMeta>
   }>
 }
 
-const HQ_SUITE_META: Record<string, {
+interface CatalogDesktopEntry {
+  domain: string
+  label: string
+  desc: string
+  category: string
+  logo?: { url?: string } | null
+}
+
+interface ApiPackageRow {
+  domain: string
+  latestVersion?: string | null
+  platforms?: Record<string, boolean>
+  lastBuilt?: string | null
+  published?: boolean
+}
+
+interface FirstPartyMeta {
   bundleName: string
+  bundleAliases?: string[]
   symbol: string
-  iconUrl: string
   accent: string
   homepage: string
   order: number
+  hqSuite: boolean
   highlights: string[]
   whatsNew: string
-}> = {
+}
+
+const FIRST_PARTY_META: Record<string, FirstPartyMeta> = {
+  'pantry.dev': {
+    bundleName: 'Pantry',
+    symbol: 'shippingbox.fill',
+    accent: '#0284c7',
+    homepage: 'https://pantry.dev',
+    order: 0,
+    hqSuite: true,
+    highlights: [
+      'Direct one-click macOS app installs with SHA-256 and ClamAV verification',
+      'Live package search and CLI installs backed by pantry.dev',
+      'Automatic discovery of local Stacks and Pantry developer workspaces',
+    ],
+    whatsNew: 'Native macOS Pantry Marketplace with live registry discovery, local services, and STX Settings.',
+  },
   'bughq.org': {
     bundleName: 'BugHQ',
     symbol: 'ladybug.fill',
     accent: '#e11d48',
     homepage: 'https://bughq.org',
     order: 1,
+    hqSuite: true,
     highlights: [
       'Auto-discovers local Stacks projects from .env files and hq-desktop.json',
       'Full stack trace inspector with one-click Resolve and Ignore actions',
       'Native macOS Settings window via Cmd+, with live cross-window sync',
     ],
-    whatsNew: 'v1.1.0 adds automatic local Stacks project discovery, sidebar quick switcher, and native macOS Settings window (Cmd+,).',
+    whatsNew: 'Adds automatic local Stacks project discovery, sidebar quick switcher, and native macOS Settings window (Cmd+,).',
   },
   'commshq.org': {
     bundleName: 'CommsHQ',
@@ -108,12 +147,13 @@ const HQ_SUITE_META: Record<string, {
     accent: '#4f46e5',
     homepage: 'https://commshq.org',
     order: 2,
+    hqSuite: true,
     highlights: [
       'Live email deliverability, bounce tracking, and audience metrics',
       'Sending domain DNS verification status and send log inspector',
       'Auto-discovers local COMMSHQ_READ_KEY workspaces with Cmd+, Settings',
     ],
-    whatsNew: 'v1.1.0 adds automatic local project discovery, deduplicated workspace switching, and native macOS Settings window (Cmd+,).',
+    whatsNew: 'Adds automatic local project discovery, deduplicated workspace switching, and native macOS Settings window (Cmd+,).',
   },
   'analyticshq.org': {
     bundleName: 'AnalyticsHQ',
@@ -121,12 +161,13 @@ const HQ_SUITE_META: Record<string, {
     accent: '#2563eb',
     homepage: 'https://analyticshq.org',
     order: 3,
+    hqSuite: true,
     highlights: [
       'Privacy-first cookieless traffic overview with 24h, 7d, and 30d ranges',
       'Live visitor counter, top pages, referrers, and engagement breakdown',
       'Auto-discovers local Stacks sites from .env files with Cmd+, Settings',
     ],
-    whatsNew: 'v1.1.0 adds automatic local Stacks site discovery, instant sidebar site switching, and native macOS Settings window (Cmd+,).',
+    whatsNew: 'Adds automatic local Stacks site discovery, instant sidebar site switching, and native macOS Settings window (Cmd+,).',
   },
   'loghq.org': {
     bundleName: 'LogHQ',
@@ -134,12 +175,13 @@ const HQ_SUITE_META: Record<string, {
     accent: '#d97706',
     homepage: 'https://loghq.org',
     order: 4,
+    hqSuite: true,
     highlights: [
       'Structured log explorer with level filters, search, and Live Tail',
       'Full JSON context inspector and channel volume breakdown',
       'Auto-discovers local LOGHQ_READ_KEY projects with Cmd+, Settings',
     ],
-    whatsNew: 'v1.1.0 adds automatic local Stacks project discovery, instant workspace switching, and native macOS Settings window (Cmd+,).',
+    whatsNew: 'Adds automatic local Stacks project discovery, instant workspace switching, and native macOS Settings window (Cmd+,).',
   },
   'statushq.org': {
     bundleName: 'StatusHQ',
@@ -147,40 +189,173 @@ const HQ_SUITE_META: Record<string, {
     accent: '#059669',
     homepage: 'https://statushq.org',
     order: 5,
+    hqSuite: true,
     highlights: [
       'Real-time uptime percentage, response latency, and endpoint status',
       'Incident timeline viewer with active outage alerts and status filters',
       'Auto-discovers local STATUSHQ_READ_KEY workspaces with Cmd+, Settings',
     ],
-    whatsNew: 'v1.1.0 adds automatic local project discovery, quick workspace switching, and native macOS Settings window (Cmd+,).',
+    whatsNew: 'Adds automatic local project discovery, quick workspace switching, and native macOS Settings window (Cmd+,).',
   },
   'hq.support': {
     bundleName: 'HQ.support',
+    bundleAliases: ['HQ.support', 'HQ-support', 'SupportHQ'],
     symbol: 'bubble.left.and.bubble.right.fill',
     accent: '#0d9488',
     homepage: 'https://hq.support',
     order: 6,
+    hqSuite: true,
     highlights: [
       'Unified customer support inbox with live reply composer',
       'Filter conversations by open, pending, closed, and support channel',
       'Auto-discovers local HQ.support workspaces with Cmd+, Settings',
     ],
-    whatsNew: 'v1.1.0 adds local Stacks workspace discovery, quick workspace switcher, and native macOS Settings window (Cmd+,).',
+    whatsNew: 'Adds local Stacks workspace discovery, quick workspace switcher, and native macOS Settings window (Cmd+,).',
   },
-  'pantry.dev': {
-    bundleName: 'Pantry',
-    symbol: 'shippingbox.fill',
+  'infrahq.org': {
+    bundleName: 'InfraHQ',
+    symbol: 'server.rack',
     accent: '#0284c7',
-    homepage: 'https://pantry.dev',
-    order: 0,
+    homepage: 'https://infrahq.org',
+    order: 7,
+    hqSuite: true,
     highlights: [
-      'Direct one-click macOS app installs with SHA-256 and ClamAV verification',
-      'Live package search and CLI installs backed by pantry.dev',
-      'Automatic discovery of local Stacks and Pantry developer workspaces',
+      'Unified cloud infrastructure, servers, and deployment dashboard',
+      'Real-time cluster health, rollout visibility, and node inspection',
+      'Signed and ClamAV-verified native macOS distribution through Pantry',
     ],
-    whatsNew: 'v1.0.0 launches the native macOS Pantry Marketplace with HQ Suite installer and STX Settings.',
+    whatsNew: 'Published directly through Pantry with verified macOS Apple Silicon binaries.',
+  },
+  'storagehq.org': {
+    bundleName: 'StorageHQ',
+    symbol: 'externaldrive.connected.to.line.below.fill',
+    accent: '#0369a1',
+    homepage: 'https://storagehq.org',
+    order: 8,
+    hqSuite: true,
+    highlights: [
+      'Browse S3, Hetzner, and R2 buckets in a fast native macOS interface',
+      'Inspect object metadata, egress usage, and storage analytics',
+      'Signed and ClamAV-verified native macOS distribution through Pantry',
+    ],
+    whatsNew: 'Published directly through Pantry with verified macOS Apple Silicon binaries.',
+  },
+  'github.com/stacksjs/querybird': {
+    bundleName: 'QueryBird',
+    symbol: 'cylinder.split.1x2.fill',
+    accent: '#0284c7',
+    homepage: 'https://github.com/stacksjs/querybird',
+    order: 9,
+    hqSuite: false,
+    highlights: [
+      'Native SQL editor and table browser for PostgreSQL, MySQL, and SQLite',
+      'Auto-connects to local Pantry-managed database services',
+      'Published to Pantry Marketplace with SHA-256 and ClamAV attestation',
+    ],
+    whatsNew: 'Published through Pantry with verified macOS and Linux binaries.',
+  },
+  'github.com/stacksjs/postline': {
+    bundleName: 'Postline',
+    symbol: 'paperplane.circle.fill',
+    accent: '#0ea5e9',
+    homepage: 'https://github.com/stacksjs/postline',
+    order: 10,
+    hqSuite: false,
+    highlights: [
+      'Fast native HTTP, REST, and GraphQL client built with Craft and STX',
+      'Collections, environment variables, and response history stored locally',
+      'Published to Pantry Marketplace with SHA-256 and ClamAV attestation',
+    ],
+    whatsNew: 'Published directly through Pantry for instant one-click macOS updates.',
+  },
+  'github.com/stacksjs/hush': {
+    bundleName: 'Hush',
+    symbol: 'lock.shield.fill',
+    accent: '#0284c7',
+    homepage: 'https://github.com/stacksjs/hush',
+    order: 11,
+    hqSuite: false,
+    highlights: [
+      'Manage encrypted .env files and project secrets natively on macOS',
+      'Keychain-backed workflows for Stacks and Pantry workspaces',
+      'Published to Pantry Marketplace with SHA-256 and ClamAV attestation',
+    ],
+    whatsNew: 'Published directly through Pantry for macOS Apple Silicon.',
+  },
+  'github.com/stacksjs/launchpad': {
+    bundleName: 'Launchpad',
+    bundleAliases: ['Launchpad', 'Scout'],
+    symbol: 'bolt.fill',
+    accent: '#0284c7',
+    homepage: 'https://github.com/stacksjs/launchpad',
+    order: 12,
+    hqSuite: false,
+    highlights: [
+      'Fast native keyboard launcher built with Stacks and Craft',
+      'Instant app, workspace, and command search across macOS',
+      'Published to Pantry Marketplace with SHA-256 and ClamAV attestation',
+    ],
+    whatsNew: 'Published directly through Pantry for instant one-click updates.',
+  },
+  'github.com/stacksjs/library': {
+    bundleName: 'Notes',
+    bundleAliases: ['Notes', 'Library'],
+    symbol: 'book.closed.fill',
+    accent: '#0284c7',
+    homepage: 'https://github.com/stacksjs/library',
+    order: 13,
+    hqSuite: false,
+    highlights: [
+      'Native notes, snippets, and knowledge base for macOS',
+      'Fast local-first storage built with Stacks and Craft',
+      'Published to Pantry Marketplace with SHA-256 and ClamAV attestation',
+    ],
+    whatsNew: 'Published directly through Pantry for macOS Apple Silicon.',
   },
 }
+
+const NON_DESKTOP_BINARY_DOMAINS = new Set([
+  'bun.sh',
+  'den.sh',
+  'dragonflydb.io',
+  'github.com/axboe/liburing',
+  'github.com/zig-utils/zig-js',
+  'gnu.org/gcc/libatomic',
+  'mesa3d.org/libgbm',
+  'stacksjs.com/buddy',
+  'stacksjs.com/bun',
+  'zig-dtsx.stacksjs.org',
+  'apple.com/container',
+  'augeas.net',
+  'erlang.org',
+  'glew.sourceforge.io',
+  'gource.io',
+  'libcxx.llvm.org',
+  'libgit2.org',
+  'llvm.org',
+  'llm.datasette.io',
+  'macfuse.github.io',
+  'macfuse.github.io/v2',
+  'mediaarea.net',
+  'meilisearch.com',
+  'nginx.org',
+  'openai.com/codex',
+  'pcre.org/v2',
+  'perl.org',
+  'pipenv.pypa.io',
+  'podman.io',
+  'portaudio.com',
+  'railway.app',
+  'redis.io',
+  'swift.org',
+  'tart.run',
+  'tuist.io/xcbeautify',
+  'veracode.com/gen-ir',
+  'wails.io',
+  'wix.com/applesimutils',
+  'wxwidgets.org',
+  'x.org/applewm',
+])
 
 const STAFF_PICK_DOMAINS = new Set([
   'ghostty.org',
@@ -205,13 +380,19 @@ const CATALOG_SYMBOLS: Record<string, string> = {
   'obsidian.md': 'book.closed.fill',
   'ollama.com': 'brain.head.profile',
   'claude.ai': 'sparkles',
+  'codex.openai.com': 'sparkles',
   '1password.com': 'key.fill',
   'slack.com': 'bubble.left.and.bubble.right.fill',
   'discord.com': 'headphones',
   'arc.net': 'safari.fill',
+  'diabrowser.com': 'safari.fill',
   'firefox.org': 'flame.fill',
   'brave.com': 'shield.fill',
   'github.com/stacksjs/launchpad': 'bolt.fill',
+  'github.com/stacksjs/querybird': 'cylinder.split.1x2.fill',
+  'github.com/stacksjs/postline': 'paperplane.circle.fill',
+  'github.com/stacksjs/hush': 'lock.shield.fill',
+  'github.com/stacksjs/library': 'book.closed.fill',
 }
 
 const CATEGORY_SYMBOLS: Record<string, string> = {
@@ -227,6 +408,7 @@ const CATEGORY_SYMBOLS: Record<string, string> = {
   'Utilities': 'wrench.and.screwdriver.fill',
   'Office': 'doc.richtext.fill',
   'VPN & Security': 'network.badge.shield.half.filled',
+  'Community': 'shippingbox.fill',
 }
 
 const SKIP_DIRS = new Set([
@@ -254,6 +436,8 @@ const SKIP_DIRS = new Set([
 const DEFAULT_SCAN_ROOT_SEGMENTS = [
   ['Code'],
   ['Code', 'Apps'],
+  ['Documents', 'Projects'],
+  ['Documents', 'Code'],
   ['Projects'],
   ['Developer'],
   ['Sites'],
@@ -298,7 +482,7 @@ function defaultScanRoots(): string[] {
     }
     catch {}
   }
-  return roots.length > 0 ? roots : ['~/Code', '~/Code/Apps']
+  return roots.length > 0 ? roots : ['~/Code', '~/Documents/Projects']
 }
 
 function defaultDataDir(): string {
@@ -320,19 +504,24 @@ function json(data: unknown, status = 200): Response {
 }
 
 function compareSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map(n => Number.parseInt(n, 10) || 0)
-  const pb = b.replace(/^v/i, '').split('.').map(n => Number.parseInt(n, 10) || 0)
+  const clean = (v: string) => v.replace(/^v/i, '').split(/[+-]/)[0]
+  const pa = clean(a).split('.').map(n => Number.parseInt(n, 10) || 0)
+  const pb = clean(b).split('.').map(n => Number.parseInt(n, 10) || 0)
   const len = Math.max(pa.length, pb.length, 3)
   for (let i = 0; i < len; i++) {
     const diff = (pa[i] ?? 0) - (pb[i] ?? 0)
     if (diff !== 0)
       return diff
   }
+  const aPre = a.includes('-')
+  const bPre = b.includes('-')
+  if (aPre !== bPre)
+    return aPre ? -1 : 1
   return 0
 }
 
 function currentPlatformKey(): string {
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
+  const arch = process.arch === 'arm64' ? 'arm64' : 'x86-64'
   return `darwin-${arch}`
 }
 
@@ -384,11 +573,17 @@ function scanInstalledApplications(): Map<string, InstalledAppInfo> {
 }
 
 function findPantryCli(): { path: string, version: string, globalBinDir: string, globalBins: string[] } {
-  const globalBinDir = join(homedir(), '.local/share/pantry/global/bin')
+  const home = homedir()
+  const globalBinDir = join(home, '.local/share/pantry/global/bin')
+  // Prefer user-owned Pantry installs (matches shell PATH precedence so Finder-launched
+  // Pantry.app never picks an old /usr/local/bin/pantry over ~/.local/bin/pantry).
   const candidates = [
+    join(home, '.local/bin/pantry'),
     join(globalBinDir, 'pantry'),
-    '/usr/local/bin/pantry',
+    join(home, '.pantry/bin/pantry'),
+    join(home, '.bun/bin/pantry'),
     '/opt/homebrew/bin/pantry',
+    '/usr/local/bin/pantry',
   ]
   let cliPath = candidates.find(p => existsSync(p)) || ''
   if (!cliPath) {
@@ -441,6 +636,8 @@ function detectHqServicesInEnv(dir: string): string[] {
     if (/^\s*(?:export\s+)?LOGHQ_READ_KEY\s*=\s*\S+/m.test(txt)) found.push('LogHQ')
     if (/^\s*(?:export\s+)?STATUSHQ_READ_KEY\s*=\s*\S+/m.test(txt)) found.push('StatusHQ')
     if (/^\s*(?:export\s+)?(?:HQ_SUPPORT|SUPPORT)_(?:READ|API)_KEY\s*=\s*\S+/m.test(txt)) found.push('HQ.support')
+    if (/^\s*(?:export\s+)?INFRAHQ_READ_KEY\s*=\s*\S+/m.test(txt)) found.push('InfraHQ')
+    if (/^\s*(?:export\s+)?STORAGEHQ_READ_KEY\s*=\s*\S+/m.test(txt)) found.push('StorageHQ')
     return found
   }
   catch {
@@ -460,7 +657,6 @@ function countDeps(dir: string, manifest: string): number {
       const parsed = JSON.parse(stripped) as { dependencies?: Record<string, unknown>, devDependencies?: Record<string, unknown>, packages?: Record<string, unknown> }
       return Object.keys(parsed.dependencies ?? {}).length + Object.keys(parsed.devDependencies ?? {}).length + Object.keys(parsed.packages ?? {}).length
     }
-    // Rough line count of dep entries for pantry.toml / deps.yaml
     return raw.split(/\r?\n/).filter(l => /^\s*[a-z0-9@._/-]+\s*[:=]/i.test(l) && !/^\s*(?:name|version|description|license|private)\b/i.test(l)).length
   }
   catch {
@@ -573,6 +769,46 @@ async function fetchBinaryMetadata(registryUrl: string, domain: string): Promise
   }
 }
 
+async function fetchBatchBinaryMetadata(registryUrl: string, domains: string[]): Promise<Map<string, BinaryMetadata>> {
+  const out = new Map<string, BinaryMetadata>()
+  const unique = [...new Set(domains.filter(Boolean))]
+  for (let i = 0; i < unique.length; i += 200) {
+    const chunk = unique.slice(i, i + 200)
+    try {
+      const res = await fetch(`${registryUrl}/binaries/metadata/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ domains: chunk }),
+        signal: AbortSignal.timeout(12_000),
+      })
+      if (!res.ok)
+        continue
+      const body = await res.json().catch(() => null) as { results?: Record<string, BinaryMetadata | null> } | null
+      if (body?.results && typeof body.results === 'object') {
+        for (const [domain, meta] of Object.entries(body.results)) {
+          if (meta && typeof meta === 'object' && meta.latestVersion)
+            out.set(domain, meta)
+        }
+      }
+    }
+    catch {}
+  }
+  return out
+}
+
+function inferAppLabelFromDomain(domain: string): string {
+  const raw = domain.includes('/') ? (domain.split('/').pop() || domain) : domain.split('.')[0]
+  return raw
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b[a-z]/g, ch => ch.toUpperCase())
+}
+
+function inferBundleNameFromTarball(tarballPath: string): string {
+  const file = basename(tarballPath)
+  const match = file.match(/^([A-Z][A-Za-z0-9._ -]+?)-\d/)
+  return match?.[1]?.trim() || ''
+}
+
 function sha256Buffer(filePath: string): string {
   const hash = createHash('sha256')
   hash.update(readFileSync(filePath))
@@ -598,10 +834,17 @@ function findExtractedAppBundle(dir: string): string | null {
   return null
 }
 
+function isRasterImageUrl(url: string): boolean {
+  const clean = url.split('?')[0].toLowerCase()
+  return clean.endsWith('.png') || clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.webp')
+}
+
 export function createPantryDesktopAgent(): AgentHandler {
   const settingsPath = (): string => join(defaultDataDir(), 'desktop-settings.json')
 
   let cachedMetadata = new Map<string, BinaryMetadata>()
+  let cachedCatalogEntries: CatalogDesktopEntry[] = []
+  let cachedApiPackages: ApiPackageRow[] = []
   let cachedMetadataAt = 0
   let cachedProjects: LocalPantryProject[] | null = null
   let cachedProjectsAt = 0
@@ -610,7 +853,8 @@ export function createPantryDesktopAgent(): AgentHandler {
   function writeSecureJson(filePath: string, payload: unknown): void {
     mkdirSync(dirname(filePath), { recursive: true })
     writeFileSync(filePath, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 })
-    try { chmodSync(filePath, 0o600) } catch {}
+    try { chmodSync(filePath, 0o600) }
+    catch {}
   }
 
   function readSettings(): PantrySettingsState {
@@ -669,20 +913,127 @@ export function createPantryDesktopAgent(): AgentHandler {
     return merged
   }
 
-  async function refreshBinaryMetadata(registryUrl: string, force = false): Promise<Map<string, BinaryMetadata>> {
+  async function refreshMarketplaceData(registryUrl: string, force = false): Promise<{
+    catalogEntries: CatalogDesktopEntry[]
+    metaMap: Map<string, BinaryMetadata>
+    apiPackages: ApiPackageRow[]
+  }> {
     const now = Date.now()
-    if (!force && cachedMetadata.size > 0 && now - cachedMetadataAt < 30_000)
-      return cachedMetadata
-    const domains = Object.keys(HQ_SUITE_META)
-    const results = await Promise.all(domains.map(async d => [d, await fetchBinaryMetadata(registryUrl, d)] as const))
-    const next = new Map<string, BinaryMetadata>()
-    for (const [domain, meta] of results) {
-      if (meta)
-        next.set(domain, meta)
+    if (!force && cachedCatalogEntries.length > 0 && cachedMetadata.size > 0 && now - cachedMetadataAt < 45_000) {
+      return {
+        catalogEntries: cachedCatalogEntries,
+        metaMap: cachedMetadata,
+        apiPackages: cachedApiPackages,
+      }
     }
-    cachedMetadata = next
+
+    const bundledCatalog: CatalogDesktopEntry[] = Array.isArray((desktopCatalog as any).apps)
+      ? ((desktopCatalog as any).apps as CatalogDesktopEntry[])
+      : []
+
+    // Fetch live desktop-apps catalog and live published binary index in parallel
+    const [remoteDesktopRes, apiPackagesRes] = await Promise.all([
+      fetch(`${registryUrl}/desktop-apps`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      }).then(r => r.ok ? r.json() : null).catch(() => null) as Promise<{ apps?: CatalogDesktopEntry[] } | null>,
+      fetch(`${registryUrl}/api/packages`, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      }).then(r => r.ok ? r.json() : null).catch(() => null) as Promise<ApiPackageRow[] | { packages?: ApiPackageRow[] } | null>,
+    ])
+
+    const apiPackages: ApiPackageRow[] = Array.isArray(apiPackagesRes)
+      ? apiPackagesRes
+      : (Array.isArray(apiPackagesRes?.packages) ? apiPackagesRes.packages : [])
+
+    // Merge bundled catalog + live server /desktop-apps (preserving logos & new server apps)
+    const entryMap = new Map<string, CatalogDesktopEntry>()
+    for (const item of bundledCatalog)
+      entryMap.set(item.domain, item)
+    if (Array.isArray(remoteDesktopRes?.apps)) {
+      for (const item of remoteDesktopRes.apps) {
+        if (!item?.domain)
+          continue
+        const existing = entryMap.get(item.domain)
+        entryMap.set(item.domain, {
+          domain: item.domain,
+          label: existing?.label || item.label,
+          desc: existing?.desc || item.desc,
+          category: existing?.category || item.category || 'Development',
+          logo: item.logo ?? existing?.logo ?? null,
+        })
+      }
+    }
+
+    // Discover any newly published desktop apps from /api/packages that are not yet
+    // in catalog/desktop.json (e.g. Stacks/HQ/Craft repos published via release-pantry).
+    const dynamicCandidates: string[] = []
+    for (const row of apiPackages) {
+      if (!row?.published || !row.domain || !row.latestVersion)
+        continue
+      if (entryMap.has(row.domain) || NON_DESKTOP_BINARY_DOMAINS.has(row.domain))
+        continue
+      const hasDarwin = Boolean(row.platforms?.['darwin-arm64'] || row.platforms?.['darwin-x86-64'])
+      if (!hasDarwin)
+        continue
+      const isStacksOrHq = row.domain.startsWith('github.com/stacksjs/')
+        || /(?:^|\.)hq\.(?:org|support|dev)$/i.test(row.domain)
+        || /hq\.org$/i.test(row.domain)
+      const isDarwinOnly = !row.platforms?.['linux-x86-64'] && !row.platforms?.['linux-arm64']
+      if (isStacksOrHq || isDarwinOnly)
+        dynamicCandidates.push(row.domain)
+    }
+
+    // Single batch request resolves live metadata for all catalog + candidate apps
+    const allDomains = [
+      ...entryMap.keys(),
+      ...Object.keys(FIRST_PARTY_META),
+      ...dynamicCandidates,
+    ]
+    const metaMap = await fetchBatchBinaryMetadata(registryUrl, allDomains)
+
+    // Promote dynamically discovered binaries whose macOS archive looks like a desktop app
+    for (const domain of dynamicCandidates) {
+      const meta = metaMap.get(domain)
+      if (!meta?.latestVersion)
+        continue
+      const ver = meta.versions?.[meta.latestVersion]
+      const plat = ver?.platforms?.['darwin-arm64'] || ver?.platforms?.['darwin-x86-64']
+      const tarballFile = basename(String(plat?.tarball ?? ''))
+      const looksLikeDesktopBundle = /^[A-Z][A-Za-z0-9._-]*-\d/.test(tarballFile)
+      const isStacksOrHq = domain.startsWith('github.com/stacksjs/') || /hq\.(?:org|support)$/i.test(domain)
+      if (!looksLikeDesktopBundle && !isStacksOrHq)
+        continue
+      const inferredBundle = inferBundleNameFromTarball(tarballFile)
+      const label = inferredBundle || inferAppLabelFromDomain(domain)
+      const isHq = /hq\.(?:org|support)$/i.test(domain)
+      entryMap.set(domain, {
+        domain,
+        label,
+        desc: isHq
+          ? `Native ${label} desktop application published on Pantry`
+          : `Published directly through Pantry (${domain})`,
+        category: isHq ? 'HQ Suite' : (domain.startsWith('github.com/stacksjs/') ? 'Development' : 'Community'),
+      })
+    }
+
+    // Fallback per-domain fetch only if batch endpoint was unavailable
+    if (metaMap.size === 0) {
+      const coreDomains = Object.keys(FIRST_PARTY_META)
+      const fallback = await Promise.all(coreDomains.map(async d => [d, await fetchBinaryMetadata(registryUrl, d)] as const))
+      for (const [domain, meta] of fallback) {
+        if (meta)
+          metaMap.set(domain, meta)
+      }
+    }
+
+    const catalogEntries = [...entryMap.values()]
+    cachedCatalogEntries = catalogEntries
+    cachedMetadata = metaMap
+    cachedApiPackages = apiPackages
     cachedMetadataAt = now
-    return next
+    return { catalogEntries, metaMap, apiPackages }
   }
 
   const iconMemoryCache = new Map<string, string>()
@@ -755,7 +1106,7 @@ export function createPantryDesktopAgent(): AgentHandler {
     return ''
   }
 
-  function resolveAppIconUrl(domain: string, installedPath: string): string {
+  function resolveAppIconUrl(domain: string, installedPath: string, remoteLogoUrl = ''): string {
     if (BUNDLED_APP_ICONS[domain])
       return BUNDLED_APP_ICONS[domain]
     if (installedPath) {
@@ -763,12 +1114,16 @@ export function createPantryDesktopAgent(): AgentHandler {
       if (extracted)
         return extracted
     }
+    if (remoteLogoUrl && isRasterImageUrl(remoteLogoUrl))
+      return remoteLogoUrl
+    if (domain.startsWith('github.com/stacksjs/') || domain.endsWith('hq.org'))
+      return BUNDLED_APP_ICONS.stacks || ''
     return remoteFaviconUrl(domain)
   }
 
   function resolvePackageIconUrl(name: string): string {
     const lower = name.toLowerCase().trim()
-    if (lower === 'stacks' || lower.startsWith('@stacksjs/') || lower.startsWith('stacksjs.com/buddy'))
+    if (lower === 'stacks' || lower.startsWith('@stacksjs/') || lower.startsWith('stacksjs.com/') || lower.startsWith('github.com/stacksjs/') || lower.includes('.stacksjs.'))
       return BUNDLED_APP_ICONS.stacks || ''
     if (lower === 'bun' || lower.endsWith('/bun') || lower.startsWith('bun.sh') || lower.startsWith('bun.com'))
       return remoteFaviconUrl('bun.sh')
@@ -806,7 +1161,7 @@ export function createPantryDesktopAgent(): AgentHandler {
     const installedMap = scanInstalledApplications()
     const cli = findPantryCli()
     const token = detectPantryTokenStatus()
-    const metaMap = await refreshBinaryMetadata(settings.registryUrl, force)
+    const { catalogEntries, metaMap } = await refreshMarketplaceData(settings.registryUrl, force)
     const platform = currentPlatformKey()
     const servicesOverview = scanPantryServices(cli.path)
 
@@ -823,17 +1178,41 @@ export function createPantryDesktopAgent(): AgentHandler {
       }
     }
 
-    const catalogEntries = Array.isArray((desktopCatalog as any).apps) ? (desktopCatalog as any).apps as Array<{ domain: string, label: string, desc: string, category: string }> : []
     const apps: PantryAppItem[] = catalogEntries.map((entry) => {
-      const hq = HQ_SUITE_META[entry.domain]
-      const bundleName = hq?.bundleName || entry.label
-      const installed = installedMap.get(bundleName.toLowerCase()) || installedMap.get(entry.label.toLowerCase()) || null
+      const firstParty = FIRST_PARTY_META[entry.domain]
       const meta = metaMap.get(entry.domain)
       const latestVer = meta?.latestVersion || ''
       const verEntry = latestVer ? meta?.versions?.[latestVer] : undefined
-      const platEntry = verEntry?.platforms?.[platform] || verEntry?.platforms?.['darwin-arm64'] || verEntry?.platforms?.['darwin-x64']
+      const platEntry = verEntry?.platforms?.[platform]
+        || verEntry?.platforms?.['darwin-arm64']
+        || verEntry?.platforms?.['darwin-x86-64']
+        || verEntry?.platforms?.['darwin-x64']
+      const tarballPath = String(platEntry?.tarball ?? '')
+      const tarballBundle = tarballPath ? inferBundleNameFromTarball(tarballPath) : ''
+      const bundleName = firstParty?.bundleName || tarballBundle || entry.label
+
+      const matchCandidates = [
+        bundleName,
+        entry.label,
+        tarballBundle,
+        ...(firstParty?.bundleAliases ?? []),
+      ].filter(Boolean)
+      let installed: InstalledAppInfo | null = null
+      for (const candidate of matchCandidates) {
+        const hit = installedMap.get(candidate.toLowerCase())
+        if (hit) {
+          installed = hit
+          break
+        }
+      }
+
       const updateAvailable = Boolean(installed && latestVer && installed.version && compareSemver(latestVer, installed.version) > 0)
-      const publisher = hq ? 'Stacks HQ' : entry.domain.split('/')[0]
+      const isStacksApp = Boolean(firstParty || entry.domain.startsWith('github.com/stacksjs/') || entry.category === 'HQ Suite')
+      const publisher = firstParty?.hqSuite
+        ? 'Stacks HQ'
+        : entry.domain.startsWith('github.com/stacksjs/')
+          ? 'Stacks.js'
+          : entry.domain.split('/')[0]
 
       return {
         domain: entry.domain,
@@ -842,45 +1221,48 @@ export function createPantryDesktopAgent(): AgentHandler {
         desc: entry.desc,
         category: entry.category,
         publisher,
-        symbol: hq?.symbol || CATALOG_SYMBOLS[entry.domain] || CATEGORY_SYMBOLS[entry.category] || 'app.fill',
-        iconUrl: resolveAppIconUrl(entry.domain, installed?.path || ''),
-        accent: hq?.accent || '#0284c7',
-        featured: Boolean(hq),
+        symbol: firstParty?.symbol || CATALOG_SYMBOLS[entry.domain] || CATEGORY_SYMBOLS[entry.category] || 'app.fill',
+        iconUrl: resolveAppIconUrl(entry.domain, installed?.path || '', entry.logo?.url || ''),
+        accent: firstParty?.accent || '#0284c7',
+        featured: Boolean(firstParty?.hqSuite),
+        isStacksApp,
         staffPick: STAFF_PICK_DOMAINS.has(entry.domain),
-        highlights: hq?.highlights ?? [
+        publishedViaPantry: Boolean(latestVer && tarballPath),
+        highlights: firstParty?.highlights ?? [
           `Distributed through the Pantry ${entry.category} catalog`,
           'Detects existing /Applications installation automatically',
-          'One-click install and launch directly from Pantry',
+          'SHA-256 and ClamAV verified one-click install directly from Pantry',
         ],
-        whatsNew: hq?.whatsNew ?? (latestVer ? `Latest release v${latestVer} available on Pantry.` : `Managed via the Pantry desktop catalog (${entry.domain}).`),
+        whatsNew: firstParty?.whatsNew ?? (latestVer ? `Latest release v${latestVer} available on Pantry.` : `Managed via the Pantry desktop catalog (${entry.domain}).`),
         installed: Boolean(installed),
         installedVersion: installed?.version || '',
         installedPath: installed?.path || '',
         registryVersion: latestVer,
         updateAvailable,
         downloadSizeBytes: Number(platEntry?.size ?? 0),
-        tarballPath: String(platEntry?.tarball ?? ''),
+        tarballPath,
         sha256: String(platEntry?.sha256 ?? ''),
         malwareVerdict: String(platEntry?.malwareScan?.verdict ?? ''),
         publishedAt: String(platEntry?.uploadedAt ?? ''),
-        homepage: hq?.homepage || `https://${entry.domain}`,
+        homepage: firstParty?.homepage || `https://${entry.domain}`,
       }
     })
 
-    // Sort featured HQ Suite first (in canonical order), then installed, then alphabetically
+    // Sort featured HQ Suite first, then Stacks native apps, then installed, then alphabetically
     apps.sort((a, b) => {
-      if (a.featured && b.featured)
-        return (HQ_SUITE_META[a.domain]?.order ?? 99) - (HQ_SUITE_META[b.domain]?.order ?? 99)
-      if (a.featured !== b.featured)
-        return a.featured ? -1 : 1
+      const aOrder = FIRST_PARTY_META[a.domain]?.order ?? 999
+      const bOrder = FIRST_PARTY_META[b.domain]?.order ?? 999
+      if (aOrder !== bOrder)
+        return aOrder - bOrder
       if (a.installed !== b.installed)
         return a.installed ? -1 : 1
       return a.name.localeCompare(b.name)
     })
 
     const hqApps = apps.filter(a => a.featured && a.domain !== 'pantry.dev')
-    const installedApps = apps.filter(a => a.installed)
-    const updatesCount = apps.filter(a => a.updateAvailable).length
+    const installedApps = apps.filter(a => a.installed && a.domain !== 'pantry.dev')
+    const updatesCount = apps.filter(a => a.updateAvailable && a.domain !== 'pantry.dev').length
+    const pantryPublishedCount = apps.filter(a => a.publishedViaPantry && a.domain !== 'pantry.dev').length
     const analytics = buildUsageAnalytics(dataDir, apps, projects, force)
 
     return {
@@ -897,15 +1279,17 @@ export function createPantryDesktopAgent(): AgentHandler {
       services: servicesOverview,
       analytics,
       counts: {
-        totalApps: apps.length,
+        totalApps: apps.filter(a => a.domain !== 'pantry.dev').length,
         hqTotal: hqApps.length,
         hqInstalled: hqApps.filter(a => a.installed).length,
         installedApps: installedApps.length,
         updatesAvailable: updatesCount,
+        pantryPublished: pantryPublishedCount,
         globalBins: cli.globalBins.length,
         localProjects: projects.length,
         runningServices: servicesOverview.counts.running,
         totalServices: servicesOverview.counts.total,
+        staleServices: servicesOverview.counts.stale,
       },
       fetchedAt: new Date().toISOString(),
     }
@@ -919,6 +1303,7 @@ export function createPantryDesktopAgent(): AgentHandler {
     const plat = latestVersion
       ? (meta?.versions?.[latestVersion]?.platforms?.[platform]
         || meta?.versions?.[latestVersion]?.platforms?.['darwin-arm64']
+        || meta?.versions?.[latestVersion]?.platforms?.['darwin-x86-64']
         || meta?.versions?.[latestVersion]?.platforms?.['darwin-x64'])
       : undefined
 
@@ -961,8 +1346,10 @@ export function createPantryDesktopAgent(): AgentHandler {
         const destPath = join('/Applications', bundleFile)
 
         // Gracefully quit any running copy before replacing
-        try { execFileSync('osascript', ['-e', `tell application "${appName}" to quit`], { stdio: 'ignore', timeout: 3000 }) } catch {}
-        try { execFileSync('pkill', ['-f', `/Applications/${bundleFile}/Contents/MacOS/`], { stdio: 'ignore', timeout: 2000 }) } catch {}
+        try { execFileSync('osascript', ['-e', `tell application "${appName}" to quit`], { stdio: 'ignore', timeout: 3000 }) }
+        catch {}
+        try { execFileSync('pkill', ['-f', `/Applications/${bundleFile}/Contents/MacOS/`], { stdio: 'ignore', timeout: 2000 }) }
+        catch {}
 
         if (existsSync(destPath))
           rmSync(destPath, { recursive: true, force: true })
@@ -974,7 +1361,8 @@ export function createPantryDesktopAgent(): AgentHandler {
         catch {}
 
         if (settings.autoOpenAfterInstall) {
-          try { execFileSync('/usr/bin/open', ['-a', destPath], { stdio: 'ignore' }) } catch {}
+          try { execFileSync('/usr/bin/open', ['-a', destPath], { stdio: 'ignore' }) }
+          catch {}
         }
 
         return {
@@ -1031,10 +1419,38 @@ export function createPantryDesktopAgent(): AgentHandler {
       return json({ ...result, overview }, result.ok ? 200 : 502)
     }
 
-    if (request.method === 'POST' && url.pathname === '/__desktop/apps/install-hq-suite') {
-      const hqDomains = ['bughq.org', 'commshq.org', 'analyticshq.org', 'loghq.org', 'statushq.org', 'hq.support']
+    if (request.method === 'POST' && url.pathname === '/__desktop/apps/update-all') {
+      const current = await buildOverview(true)
+      const pending = current.apps.filter(a => a.updateAvailable && a.domain !== 'pantry.dev')
+      if (pending.length === 0)
+        return json({ ok: true, message: 'All installed apps are already up to date.', results: [], overview: current })
       const results: Array<{ domain: string, ok: boolean, message: string }> = []
-      for (const domain of hqDomains) {
+      for (const app of pending) {
+        const res = await installAppByDomain(app.domain)
+        if (res.ok)
+          recordUsageEvent(defaultDataDir(), 'app_update', `Updated ${app.name}`, app.domain)
+        results.push({ domain: app.domain, ok: res.ok, message: res.message })
+      }
+      const succeeded = results.filter(r => r.ok).length
+      const overview = await buildOverview(true)
+      return json({
+        ok: succeeded === pending.length,
+        message: `Updated ${succeeded}/${pending.length} installed app${pending.length === 1 ? '' : 's'} from Pantry.`,
+        results,
+        overview,
+      })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/apps/install-hq-suite') {
+      const current = await buildOverview(false)
+      const hqDomains = current.apps
+        .filter(a => a.featured && a.domain !== 'pantry.dev' && a.publishedViaPantry)
+        .map(a => a.domain)
+      const targets = hqDomains.length > 0
+        ? hqDomains
+        : ['bughq.org', 'commshq.org', 'analyticshq.org', 'loghq.org', 'statushq.org', 'hq.support', 'infrahq.org', 'storagehq.org']
+      const results: Array<{ domain: string, ok: boolean, message: string }> = []
+      for (const domain of targets) {
         const res = await installAppByDomain(domain)
         if (res.ok)
           recordUsageEvent(defaultDataDir(), 'app_update', `Synced ${domain}`, domain)
@@ -1043,8 +1459,8 @@ export function createPantryDesktopAgent(): AgentHandler {
       const succeeded = results.filter(r => r.ok).length
       const overview = await buildOverview(true)
       return json({
-        ok: succeeded === hqDomains.length,
-        message: `Synced ${succeeded}/${hqDomains.length} HQ apps from the Pantry registry.`,
+        ok: succeeded === targets.length,
+        message: `Synced ${succeeded}/${targets.length} HQ Suite apps from the Pantry registry.`,
         results,
         overview,
       })
@@ -1093,8 +1509,10 @@ export function createPantryDesktopAgent(): AgentHandler {
         const appName = basename(target).slice(0, -4)
         const plistPath = join(target, 'Contents/Info.plist')
         const bundleId = existsSync(plistPath) ? readPlistField(plistPath, 'CFBundleIdentifier') : ''
-        try { execFileSync('osascript', ['-e', `tell application "${appName}" to quit`], { stdio: 'ignore', timeout: 3000 }) } catch {}
-        try { execFileSync('pkill', ['-f', `${target}/Contents/MacOS/`], { stdio: 'ignore', timeout: 2000 }) } catch {}
+        try { execFileSync('osascript', ['-e', `tell application "${appName}" to quit`], { stdio: 'ignore', timeout: 3000 }) }
+        catch {}
+        try { execFileSync('pkill', ['-f', `${target}/Contents/MacOS/`], { stdio: 'ignore', timeout: 2000 }) }
+        catch {}
         const trashTarget = join(homedir(), '.Trash', `${appName}-${Date.now()}.app`)
         renameSync(target, trashTarget)
 
@@ -1152,24 +1570,47 @@ export function createPantryDesktopAgent(): AgentHandler {
     }
 
     if (request.method === 'POST' && url.pathname === '/__desktop/services/action') {
-      const payload = await request.json().catch(() => null) as { service?: string, action?: string, cwd?: string } | null
+      const payload = await request.json().catch(() => null) as { service?: string, action?: string, cwd?: string, label?: string } | null
       const service = String(payload?.service ?? '').trim()
       const action = String(payload?.action ?? '').trim() as 'start' | 'stop' | 'restart' | 'enable' | 'disable'
       if (!service || !['start', 'stop', 'restart', 'enable', 'disable'].includes(action))
         return json({ ok: false, error: 'Valid service and action are required.' }, 400)
       const cli = findPantryCli()
       const cwd = payload?.cwd ? expandTildePath(payload.cwd) : undefined
-      const result = runPantryServiceAction(cli.path, service, action, cwd)
+      const label = payload?.label ? String(payload.label).trim() : undefined
+      const result = runPantryServiceAction(cli.path, service, action, cwd, label)
       if (result.ok)
-        recordUsageEvent(defaultDataDir(), 'service_action', `${action[0].toUpperCase()}${action.slice(1)} ${service}`, service)
+        recordUsageEvent(defaultDataDir(), 'service_action', `${action[0].toUpperCase()}${action.slice(1)} ${service}`, label || service)
       const overview = await buildOverview(false)
       return json({ ...result, overview }, result.ok ? 200 : 502)
     }
 
+    if (request.method === 'POST' && url.pathname === '/__desktop/services/prune') {
+      const cli = findPantryCli()
+      const result = prunePantryServices(cli.path)
+      if (result.ok && result.removed > 0)
+        recordUsageEvent(defaultDataDir(), 'service_action', `Pruned ${result.removed} stale service units`, 'services:prune')
+      const overview = await buildOverview(false)
+      return json({ ...result, overview })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/services/remove') {
+      const payload = await request.json().catch(() => null) as { label?: string } | null
+      const label = String(payload?.label ?? '').trim()
+      if (!label)
+        return json({ ok: false, error: 'LaunchAgent label is required.' }, 400)
+      const result = removePantryServiceUnit(label)
+      if (result.ok)
+        recordUsageEvent(defaultDataDir(), 'service_action', `Removed unit ${label}`, label)
+      const overview = await buildOverview(false)
+      return json({ ...result, overview }, result.ok ? 200 : 400)
+    }
+
     if (request.method === 'GET' && url.pathname === '/__desktop/services/logs') {
       const service = (url.searchParams.get('service') ?? '').trim()
+      const label = (url.searchParams.get('label') ?? '').trim() || undefined
       const cli = findPantryCli()
-      return json({ ok: true, service, logs: readPantryServiceLogs(cli.path, service) })
+      return json({ ok: true, service, logs: readPantryServiceLogs(cli.path, service, label) })
     }
 
     if (request.method === 'POST' && url.pathname === '/__desktop/analytics/clean-cache') {
@@ -1202,17 +1643,66 @@ export function createPantryDesktopAgent(): AgentHandler {
     if (request.method === 'GET' && url.pathname === '/__desktop/packages/search') {
       const q = (url.searchParams.get('q') ?? '').trim()
       const settings = readSettings()
+      const cli = findPantryCli()
+      const globalBinSet = new Set(cli.globalBins.map(b => b.toLowerCase()))
+
       try {
+        const qLower = q.toLowerCase()
+        if (qLower && cachedApiPackages.length === 0)
+          await refreshMarketplaceData(settings.registryUrl, false)
+
+        const seen = new Set<string>()
+        const results: Array<Record<string, unknown>> = []
+
+        const pushItem = (item: Record<string, unknown>) => {
+          const name = String(item.name ?? '').trim()
+          if (!name || seen.has(name.toLowerCase()))
+            return
+          seen.add(name.toLowerCase())
+          const slug = name.includes('/') ? (name.split('/').pop() || name) : name.split('.')[0]
+          results.push({
+            ...item,
+            name,
+            installed: globalBinSet.has(slug.toLowerCase()) || globalBinSet.has(name.toLowerCase()),
+            iconUrl: resolvePackageIconUrl(name),
+          })
+        }
+
+        // Surface live Pantry-published binaries (including Stacks tools, HQ apps,
+        // and newly published repos) so everything published through Pantry is searchable.
+        if (qLower && cachedApiPackages.length > 0) {
+          const matchingPublished = cachedApiPackages
+            .filter(p => p.published && p.latestVersion && (
+              qLower === 'published'
+                ? (p.domain.startsWith('github.com/stacksjs/') || p.domain.includes('stacksjs.') || /hq\.(?:org|support)$/i.test(p.domain))
+                : p.domain.toLowerCase().includes(qLower)
+            ))
+            .slice(0, qLower === 'published' ? 35 : 15)
+          for (const p of matchingPublished) {
+            pushItem({
+              name: p.domain,
+              version: p.latestVersion || '',
+              description: `Published binary on ${settings.registryUrl.replace(/^https?:\/\//, '')} (${Object.keys(p.platforms ?? {}).filter(k => p.platforms?.[k]).join(', ')})`,
+              author: p.domain.startsWith('github.com/stacksjs/') || p.domain.includes('stacksjs') ? 'Stacks' : 'Pantry Registry',
+              downloads: 0,
+              keywords: ['pantry', 'binary'],
+            })
+          }
+        }
+
+        if (qLower === 'published' && results.length > 0)
+          return json({ ok: true, results: results.slice(0, 35) })
+
         const res = await fetch(`${settings.registryUrl}/search?q=${encodeURIComponent(q)}&format=json&limit=30`, {
           headers: { Accept: 'application/json' },
           signal: AbortSignal.timeout(10_000),
         })
         const body = await res.json().catch(() => ({ results: [] })) as { results?: Array<Record<string, unknown>> }
-        const results = (Array.isArray(body.results) ? body.results : []).map(item => ({
-          ...item,
-          iconUrl: resolvePackageIconUrl(String(item.name ?? '')),
-        }))
-        return json({ ok: res.ok, results })
+
+        for (const item of (Array.isArray(body.results) ? body.results : []))
+          pushItem(item)
+
+        return json({ ok: res.ok, results: results.slice(0, 35) })
       }
       catch (err) {
         return json({ ok: false, results: [], error: err instanceof Error ? err.message : 'Search failed.' }, 502)
