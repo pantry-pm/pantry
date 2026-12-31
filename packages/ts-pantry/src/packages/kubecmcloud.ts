@@ -3,7 +3,7 @@
  *
  * @domain `kubecm.cloud`
  * @programs `kubecm`
- * @version `0.36.4` (55 versions available)
+ * @version `0.36.5` (56 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install kubecm.cloud`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "kubecm"
  * console.log(pkg.description) // "Manage your kubeconfig more easily."
  * console.log(pkg.programs)    // ["kubecm"]
- * console.log(pkg.versions[0]) // "0.36.4" (latest)
+ * console.log(pkg.versions[0]) // "0.36.5" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/kubecm-cloud.md
@@ -67,6 +67,7 @@ export const kubecmcloudPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.36.5',
     '0.36.4',
     '0.36.3',
     '0.36.2',

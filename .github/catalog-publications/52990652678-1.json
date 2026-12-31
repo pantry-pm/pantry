@@ -1,0 +1,21 @@
+{
+  "id": "52990652678-1",
+  "domains": [
+    "bytebase.com",
+    "claude.ai",
+    "cocoapods.org/xcodeproj",
+    "d2lang.com",
+    "dragonflydb.io",
+    "github.com/ggerganov/llama.cpp",
+    "github.com/router-for-me/CLIProxyAPI",
+    "kubecm.cloud",
+    "logdy.dev",
+    "mise.jdx.dev",
+    "openresty.org",
+    "projen.io",
+    "scaleway.com",
+    "sing-box.app",
+    "vim.org",
+    "ziglang.org"
+  ]
+}
