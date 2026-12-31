@@ -48,3 +48,6 @@ pantry
 # Browser verification artifacts
 /test-results/
 /playwright-report/
+
+# Local native desktop builds
+/storage/framework/

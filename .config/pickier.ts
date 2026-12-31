@@ -8,9 +8,11 @@ const config: PickierConfig = {
     '**/build/**',
     '**/.zig-cache/**',
     '**/zig-out/**',
+    '**/zig-pkg/**',
     '**/pantry/**',
     '**/*.generated.zig',
     '**/no/**',
+    '**/storage/framework/**',
   ],
 
   lint: {
