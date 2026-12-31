@@ -164,8 +164,8 @@
           "host": "macos"
         }
       ],
-      "latest": "20.10192.1",
-      "published": "20.10192.1",
+      "latest": "20.12914.0",
+      "published": "20.12914.0",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
@@ -236,8 +236,8 @@
           "host": "macos"
         }
       ],
-      "latest": "3.36.19",
-      "published": "3.36.19",
+      "latest": "3.37.9",
+      "published": "3.37.9",
       "needsUpdate": false,
       "pendingTargets": [],
       "force": false
