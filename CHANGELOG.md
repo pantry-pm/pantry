@@ -1,3 +1,60 @@
+[Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.239...v0.11.240)
+
+## ✨ Features
+
+- **action**: smart multi-platform release defaults and updater manifest ([4323a70](https://github.com/pantry-pm/pantry/commit/4323a70)) _(by Chris <chrisbreuer93@gmail.com>)_
+- **action**: write TestFlight notes from commits and fit long release notes ([82fae27](https://github.com/pantry-pm/pantry/commit/82fae27)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🐛 Bug Fixes
+
+- **build**: build git sources at the release and not at the default branch (#391) ([f53dcb7](https://github.com/pantry-pm/pantry/commit/f53dcb7)) _(by Chris <chris@stacksjs.com>)_ ([#391](https://github.com/pantry-pm/pantry/issues/391))
+- **freexl**: link the published minizip instead of carrying a copy (#390) ([3aa255a](https://github.com/pantry-pm/pantry/commit/3aa255a)) _(by Chris <chris@stacksjs.com>)_ ([#390](https://github.com/pantry-pm/pantry/issues/390))
+- **publish**: publish repaired builds of older versions too (#389) ([5968fc7](https://github.com/pantry-pm/pantry/commit/5968fc7)) _(by Chris <chris@stacksjs.com>)_ ([#389](https://github.com/pantry-pm/pantry/issues/389))
+- **abseil**: publish 20250127.2 again with the names protobuf and re2 look for (#388) ([a9ef90c](https://github.com/pantry-pm/pantry/commit/a9ef90c)) _(by Chris <chris@stacksjs.com>)_ ([#388](https://github.com/pantry-pm/pantry/issues/388))
+- **valhalla**: make it installable, and prove a build by asking for a route (#383) ([5334476](https://github.com/pantry-pm/pantry/commit/5334476)) _(by Chris <chris@stacksjs.com>)_ ([#383](https://github.com/pantry-pm/pantry/issues/383))
+- **zeromq**: publish 4.3.5 again without the build machine's libraries (#386) ([9adc16c](https://github.com/pantry-pm/pantry/commit/9adc16c)) _(by Chris <chris@stacksjs.com>)_ ([#386](https://github.com/pantry-pm/pantry/issues/386))
+- **installer**: take SQLite from the registry on Linux arm64 (#384) ([767f3a6](https://github.com/pantry-pm/pantry/commit/767f3a6)) _(by Chris <chris@stacksjs.com>)_ ([#384](https://github.com/pantry-pm/pantry/issues/384))
+- **zeromq**: do not link the build machine's libunwind and libbsd (#385) ([16ae382](https://github.com/pantry-pm/pantry/commit/16ae382)) _(by Chris <chris@stacksjs.com>)_ ([#385](https://github.com/pantry-pm/pantry/issues/385))
+- **publish**: create a batch's GitHub release once and bound every GitHub call ([f070328](https://github.com/pantry-pm/pantry/commit/f070328)) _(by Chris Breuer <chris@stacksjs.com>)_
+
+## 🔧 Chores
+
+- release v0.11.240 ([a9d9ddf](https://github.com/pantry-pm/pantry/commit/a9d9ddf)) _(by Chris Breuer <chris@stacksjs.com>)_
+- update apko, Cursor, dagger, fly, LLaMA.cpp ([0cd0348](https://github.com/pantry-pm/pantry/commit/0cd0348)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update apko, gleam, huggingface/cli, Jenkins X, LLaMA.cpp, mise, projen, vim, xcodeproj, zig ([3e1aeeb](https://github.com/pantry-pm/pantry/commit/3e1aeeb)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.619 ([afa7fee](https://github.com/pantry-pm/pantry/commit/afa7fee)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish app Claude Desktop 20.3155.1 → 20.10192.1 ([f119c20](https://github.com/pantry-pm/pantry/commit/f119c20)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update CLIProxyAPI, dblab, groonga, Jenkins X, kubecm, LLaMA.cpp, pulumi, zig ([2853094](https://github.com/pantry-pm/pantry/commit/2853094)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.618 ([6b2b1ec](https://github.com/pantry-pm/pantry/commit/6b2b1ec)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update chezmoi, Claude Desktop, dblab, doxygen, invoke, LLaMA.cpp, rio ([f6e8720](https://github.com/pantry-pm/pantry/commit/f6e8720)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update apko, appium, Claude Desktop, fastlane, fly, lavinmq, liburing, LLaMA.cpp, logdy, TablePlus, vim ([795b65b](https://github.com/pantry-pm/pantry/commit/795b65b)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.617 ([71ba0bc](https://github.com/pantry-pm/pantry/commit/71ba0bc)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 3 apps (Codex, Cursor, TablePlus) ([db3d300](https://github.com/pantry-pm/pantry/commit/db3d300)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update bitcoin, cnquery, Cursor, git-quick-stats, LLaMA.cpp, opencode.ai, pdm, projen, vim, zig ([e056599](https://github.com/pantry-pm/pantry/commit/e056599)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update buddy, hasura, Jenkins X, kubecm, LLaMA.cpp, maturin ([3d86e90](https://github.com/pantry-pm/pantry/commit/3d86e90)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update babashka, Brave Browser, Codex, Cursor, depot, f2py, fly, julia, LLaMA.cpp, maturin, mergestat, projen, rsync, sing-box, tofu, vim, zig, zrok ([7895491](https://github.com/pantry-pm/pantry/commit/7895491)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.616 ([9389015](https://github.com/pantry-pm/pantry/commit/9389015)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update Brave Browser, CLIProxyAPI, kubecm, LLaMA.cpp, mise, poetry, watchexec ([c1ef9e1](https://github.com/pantry-pm/pantry/commit/c1ef9e1)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp to 13739 ([b035a81](https://github.com/pantry-pm/pantry/commit/b035a81)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update streamlink, vim ([1066cfa](https://github.com/pantry-pm/pantry/commit/1066cfa)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update hugo, LLaMA.cpp, vim, vspipe, zig ([2ad6efa](https://github.com/pantry-pm/pantry/commit/2ad6efa)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- **desktop**: publish 4 apps (Hidden Bar, iTerm2, OrbStack, Stats) ([a9b7b40](https://github.com/pantry-pm/pantry/commit/a9b7b40)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update CLIProxyAPI, iTerm2, LLaMA.cpp, logdy, mise, projen, Stats, vim ([da2af92](https://github.com/pantry-pm/pantry/commit/da2af92)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.615 ([865c4f0](https://github.com/pantry-pm/pantry/commit/865c4f0)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update cruft, Hidden Bar, LLaMA.cpp, OrbStack, zig ([5a65573](https://github.com/pantry-pm/pantry/commit/5a65573)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.614 ([1026ab1](https://github.com/pantry-pm/pantry/commit/1026ab1)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp to 13724 ([23bccce](https://github.com/pantry-pm/pantry/commit/23bccce)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update freetds, LLaMA.cpp, oh-my-posh, vale ([b115e77](https://github.com/pantry-pm/pantry/commit/b115e77)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update d2, LLaMA.cpp, mise, oh-my-posh, rio, zig ([be1b2e0](https://github.com/pantry-pm/pantry/commit/be1b2e0)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp to 13718 ([ec6708b](https://github.com/pantry-pm/pantry/commit/ec6708b)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update craft to 0.0.613 ([fb9bd45](https://github.com/pantry-pm/pantry/commit/fb9bd45)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+- update LLaMA.cpp, oh-my-posh ([5cb2621](https://github.com/pantry-pm/pantry/commit/5cb2621)) _(by [github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>](https://github.com/github-actions[bot]))_
+
+## Contributors
+
+- _Chris <chrisbreuer93@gmail.com>_
+- _Chris Breuer <chris@stacksjs.com>_
+
 [Compare changes](https://github.com/pantry-pm/pantry/compare/v0.11.238...v0.11.239)
 
 ## ✨ Features
