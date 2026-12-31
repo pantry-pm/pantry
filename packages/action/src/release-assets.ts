@@ -3,6 +3,28 @@ import path from 'node:path'
 
 const archiveExtensions = ['.tar.gz', '.zip', '.tgz'] as const
 const licenseCandidates = ['LICENSE.md', 'LICENSE', 'LICENSE.txt'] as const
+const PREBUILT_RELEASE_EXT_RE = /\.(?:dmg|tar\.gz|tgz|zip|pkg|msi|exe|appimage|deb|rpm|ipa|aab)$/i
+
+/** Auto-discovers pre-built release artifacts in `release-assets/` when no explicit `release-files` are provided. */
+export function discoverPrebuiltReleaseAssets(cwd: string): string[] {
+  const dir = path.join(cwd, 'release-assets')
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory())
+    return []
+  const found: string[] = []
+  const walk = (current: string) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      if (entry.name.startsWith('.'))
+        continue
+      const full = path.join(current, entry.name)
+      if (entry.isDirectory())
+        walk(full)
+      else if (entry.isFile() && PREBUILT_RELEASE_EXT_RE.test(entry.name))
+        found.push(full)
+    }
+  }
+  walk(dir)
+  return found.sort()
+}
 
 /** Choose `.zip` for Windows targets and `.tar.gz` for Unix targets. */
 export function releaseArchiveFormat(target: string): 'zip' | 'tar.gz' {

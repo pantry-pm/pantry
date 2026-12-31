@@ -106,9 +106,13 @@ inputs:
     required: false
     default: 'false'
   release-checksums:
-    description: Generate a checksums.txt manifest over the release files and attach it. Set to "true" (sha256) or a named algorithm (e.g. "sha512").
+    description: Generate a checksums.txt manifest over the release files and attach it. Defaults to "sha256"; set to "false" or "none" to disable, or a named algorithm (e.g. "sha512").
     required: false
-    default: ''
+    default: sha256
+  release-updater-manifest:
+    description: 'Generate and attach a latest.json updater manifest with platform download URLs and SHA-256 digests: auto (default, emitted when platform assets exist), true, or false.'
+    required: false
+    default: auto
   release-token:
     description: GitHub token for creating releases. Defaults to GITHUB_TOKEN.
     required: false
@@ -118,7 +122,7 @@ inputs:
     required: false
     default: 'false'
   apple-signing:
-    description: Import Apple signing certificates into a temporary keychain before the build, and remove it when the job ends. Requires a macOS runner.
+    description: 'Import Apple signing certificates into a temporary keychain before the build, and remove it when the job ends. Set to "true" to require certs, or "auto" to sign automatically on macOS when APPLE_APPLICATION_CERTIFICATE is configured.'
     required: false
     default: 'false'
   apple-signing-application-certificate:
@@ -278,15 +282,15 @@ inputs:
     required: false
     default: ''
   release-pantry:
-    description: Publish a signed macOS .dmg, .app, or .tar.gz release artifact to the Pantry binary registry before publishing the GitHub release
+    description: Publish desktop/binary release artifacts (.dmg, .app, .tar.gz, or .zip) to the Pantry binary registry before publishing the GitHub release. Auto-discovers all platform-tagged archives by default.
     required: false
     default: 'false'
   release-pantry-domain:
-    description: Pantry registry binary domain (e.g. github.com/stacksjs/postline)
+    description: Pantry registry binary domain (defaults to github.com/{owner}/{repo})
     required: false
     default: ''
   release-pantry-artifact:
-    description: Path to the .dmg, .app, or .tar.gz artifact. Defaults to the single .dmg (or .tar.gz) in release-files.
+    description: Path to a specific .dmg, .app, .tar.gz, or .zip artifact. Omit to auto-publish every platform-tagged archive in release-files.
     required: false
     default: ''
   release-pantry-version:
@@ -294,7 +298,7 @@ inputs:
     required: false
     default: ''
   release-pantry-platform:
-    description: Optional comma-separated target platform(s) (e.g. darwin-arm64). Auto-detected from .app architectures for .dmg/.app artifacts.
+    description: Optional comma-separated target platform(s) (e.g. darwin-arm64, linux-x64, win32-x64). Auto-detected from .app architectures or artifact filenames.
     required: false
     default: ''
   release-source-revision:
@@ -311,6 +315,8 @@ outputs:
     description: URL of the created GitHub release (when release is enabled)
   release-manifest:
     description: Path to the generated release-manifest.json
+  release-updater-manifest:
+    description: Path to the generated latest.json updater manifest when platform release assets are present
   apple-signing-identity:
     description: Application signing identity imported from the certificates. Also exported as APPLE_SIGNING_IDENTITY.
   apple-signing-installer-identity:

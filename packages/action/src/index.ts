@@ -2,6 +2,7 @@ import type { ActionInputs, Platform } from './types'
 import { boolInput } from './bool-input'
 import { resolveReleaseSourceRevision } from './release-source-revision'
 import {
+  discoverPrebuiltReleaseAssets,
   findLicenseFile,
   preferArchivedReleaseAssets,
   rawAssetNamesForArchives,
@@ -25,7 +26,8 @@ import { deliverIosTestFlight, deliverReleaseToAppStore } from './release-app-st
 import { collectStandaloneDeliveryFiles, shouldRunStandaloneDelivery } from './standalone-delivery'
 import { deliverReleaseToGooglePlay, prepareNativeRelease, publishDesktopArtifactToPantryRegistry, publishPreparedNativeRegistry, readNativeAppConfig } from '../../ts-pantry/src/native'
 import { setupAppleSigning } from './apple-signing'
-import { createReleaseManifest, hashFile as hashReleaseFile, writeReleaseManifest } from './release-manifest'
+import { createReleaseManifest, createUpdaterManifest, hashFile as hashReleaseFile, writeReleaseManifest, writeUpdaterManifest } from './release-manifest'
+import { resolvePantryPublishTargets } from './release-pantry-targets'
 import type { ReleaseClient } from './release-draft'
 import { findReleaseForTag, settleCreatedDraft } from './release-draft'
 import { mirrorReleaseToS3 } from './release-s3'
@@ -775,7 +777,8 @@ export async function run(): Promise<void> {
       releaseNotes: core.getInput('release-notes') || '',
       releaseChangelog: core.getInput('release-changelog') || 'CHANGELOG.md',
       releaseAttachChangelog: core.getInput('release-attach-changelog') || 'false',
-      releaseChecksums: core.getInput('release-checksums') || '',
+      releaseChecksums: core.getInput('release-checksums') || 'sha256',
+      releaseUpdaterManifest: core.getInput('release-updater-manifest') || 'auto',
       releaseToken: core.getInput('release-token') || process.env.GITHUB_TOKEN || '',
       releaseDryRun: boolInput('release-dry-run', false),
       releaseAppStore: boolInput('release-app-store', false),
@@ -818,7 +821,12 @@ export async function run(): Promise<void> {
       releasePantryVersion: core.getInput('release-pantry-version') || '',
       releasePantryPlatform: core.getInput('release-pantry-platform') || '',
       releaseSourceRevision: resolveReleaseSourceRevision(core.getInput('release-source-revision') || ''),
-      appleSigning: boolInput('apple-signing', false),
+      appleSigning: (() => {
+        const raw = (core.getInput('apple-signing') || '').trim().toLowerCase()
+        if (raw === 'auto')
+          return 'auto' as const
+        return boolInput('apple-signing', false)
+      })(),
       appleSigningApplicationCertificate: core.getInput('apple-signing-application-certificate') || process.env.APPLE_APPLICATION_CERTIFICATE || '',
       appleSigningInstallerCertificate: core.getInput('apple-signing-installer-certificate') || process.env.APPLE_INSTALLER_CERTIFICATE || '',
       appleSigningCertificatePassword: core.getInput('apple-signing-certificate-password') || process.env.APPLE_CERTIFICATE_PASSWORD || '',
@@ -1558,6 +1566,14 @@ async function packageBuildArtifacts(cwd: string, version?: string): Promise<str
 async function configureAppleSigning(inputs: ActionInputs): Promise<void> {
   if (!inputs.appleSigning)
     return
+  if (inputs.appleSigning === 'auto') {
+    if (process.platform !== 'darwin')
+      return
+    if (!inputs.appleSigningApplicationCertificate || !inputs.appleSigningCertificatePassword) {
+      core.info('Apple code signing (auto): skipping because APPLE_APPLICATION_CERTIFICATE or APPLE_CERTIFICATE_PASSWORD is not configured.')
+      return
+    }
+  }
 
   core.startGroup('Apple code signing')
   try {
@@ -1861,42 +1877,37 @@ async function runReleaseTargets(options: {
     else {
       core.startGroup(inputs.releaseDryRun ? 'Plan Pantry registry publication' : 'Pantry registry publication')
       try {
-        const configuredArtifact = inputs.releasePantryArtifact
-          ? path.resolve(inputs.releasePantryArtifact)
-          : ''
-        const dmgArtifacts = releaseFiles.filter(file => path.extname(file).toLowerCase() === '.dmg')
-        const tarArtifacts = releaseFiles.filter(file => /\.(?:tar\.gz|tgz)$/i.test(file))
-        const artifactPath = configuredArtifact
-          || (dmgArtifacts.length === 1 ? dmgArtifacts[0] : '')
-          || (!dmgArtifacts.length && tarArtifacts.length === 1 ? tarArtifacts[0] : '')
-        if (!artifactPath)
-          throw new Error(`Pantry registry publication needs release-pantry-artifact or a single .dmg/.tar.gz in release-files; found ${dmgArtifacts.length} .dmg and ${tarArtifacts.length} .tar.gz`)
-        if (!inputs.releasePantryDomain.trim())
-          throw new Error('Pantry registry publication requires release-pantry-domain (e.g. github.com/owner/repo)')
+        const domain = inputs.releasePantryDomain.trim() || `github.com/${owner}/${repo}`
         const version = (inputs.releasePantryVersion || manifest.tag).trim().replace(/^v/, '')
-        const platforms = inputs.releasePantryPlatform
-          ? inputs.releasePantryPlatform.split(',').map(item => item.trim()).filter(Boolean)
-          : undefined
-        const result = await publishDesktopArtifactToPantryRegistry({
-          artifactPath,
-          domain: inputs.releasePantryDomain,
-          version,
-          ...(platforms?.length ? { platforms } : {}),
-          registryUrl: inputs.registryUrl,
-          token: pantryToken || undefined,
-          outputDirectory: releaseDirectory,
-          sourceRevision: inputs.releaseSourceRevision || undefined,
-          dryRun: inputs.releaseDryRun,
+        const targets = resolvePantryPublishTargets({
+          releaseFiles,
+          configuredArtifact: inputs.releasePantryArtifact,
+          configuredPlatform: inputs.releasePantryPlatform,
+          hostPlatform: process.platform,
         })
-        receiptFiles.push(result.receipt)
-        core.setOutput('release-pantry-receipt', result.receipt)
-        if (result.generatedArchive && !inputs.releaseDryRun) {
-          receiptFiles.push(result.archive)
-          core.setOutput('release-pantry-archive', result.archive)
+        for (const target of targets) {
+          const result = await publishDesktopArtifactToPantryRegistry({
+            artifactPath: target.artifactPath,
+            domain,
+            version,
+            ...(target.platforms?.length ? { platforms: target.platforms } : {}),
+            registryUrl: inputs.registryUrl,
+            token: pantryToken || undefined,
+            outputDirectory: releaseDirectory,
+            ...(target.receiptFilename ? { receiptFilename: target.receiptFilename } : {}),
+            sourceRevision: inputs.releaseSourceRevision || undefined,
+            dryRun: inputs.releaseDryRun,
+          })
+          receiptFiles.push(result.receipt)
+          core.setOutput('release-pantry-receipt', result.receipt)
+          if (result.generatedArchive && !inputs.releaseDryRun) {
+            receiptFiles.push(result.archive)
+            core.setOutput('release-pantry-archive', result.archive)
+          }
+          core.info(inputs.releaseDryRun
+            ? `Planned Pantry registry publication: ${result.domain}@${result.version} (${result.platforms.join(', ')})`
+            : `Published ${result.domain}@${result.version} (${result.platforms.join(', ')}) to ${result.registryUrl}`)
         }
-        core.info(inputs.releaseDryRun
-          ? `Planned Pantry registry publication: ${result.domain}@${result.version} (${result.platforms.join(', ')})`
-          : `Published ${result.domain}@${result.version} (${result.platforms.join(', ')}) to ${result.registryUrl}`)
       }
       finally {
         core.endGroup()
@@ -1973,17 +1984,28 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   // Resolve file patterns — auto-discover if no explicit files given
   const requestedFilePatterns = resolveReleaseFilePatterns(inputs.releaseFiles)
   let filePatterns: string[]
+  const prebuiltAssets: string[] = []
   if (requestedFilePatterns === null) {
-    // Auto-package build artifacts
+    // Auto-package build artifacts, or pick up pre-built matrix artifacts in release-assets/
     core.info('Auto-packaging build artifacts...')
     const releaseVersion = tag.replace(/^v/, '')
     const packaged = await packageBuildArtifacts(process.cwd(), releaseVersion)
-    filePatterns = packaged.length > 0 ? ['dist/*.tar.gz', 'dist/*.zip'] : []
+    if (packaged.length > 0) {
+      filePatterns = ['dist/*.tar.gz', 'dist/*.zip']
+    }
+    else {
+      const discovered = discoverPrebuiltReleaseAssets(process.cwd())
+      if (discovered.length > 0) {
+        prebuiltAssets.push(...discovered)
+        core.info(`Auto-discovered ${discovered.length} pre-built release asset(s) in release-assets/`)
+      }
+      filePatterns = []
+    }
   }
   else {
     filePatterns = requestedFilePatterns
   }
-  const matchedFiles: string[] = []
+  const matchedFiles: string[] = [...prebuiltAssets]
   for (const pattern of filePatterns) {
     const globber = await glob.create(pattern)
     matchedFiles.push(...await globber.glob())
@@ -2012,8 +2034,9 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
   // step. `release-checksums: true` defaults to sha256; a named algorithm
   // (sha256/sha512/…) is honoured as-is.
   const precomputedSha256 = new Map<string, string>()
-  if (inputs.releaseChecksums && inputs.releaseChecksums !== 'false' && files.length) {
-    const algorithm = inputs.releaseChecksums === 'true' ? 'sha256' : inputs.releaseChecksums
+  const checksumMode = (inputs.releaseChecksums || '').trim().toLowerCase()
+  if (checksumMode && checksumMode !== 'false' && checksumMode !== 'none' && files.length) {
+    const algorithm = checksumMode === 'true' ? 'sha256' : checksumMode
     try {
       const lines = files.map((file) => {
         const digest = hashReleaseFile(file, algorithm)
@@ -2046,6 +2069,27 @@ async function createGitHubRelease(inputs: ActionInputs): Promise<void> {
     files.push(manifestPath)
   core.setOutput('release-manifest', manifestPath)
   core.info(`Generated release-manifest.json for ${manifest.assets.length} artifact(s)`)
+
+  const updaterMode = (inputs.releaseUpdaterManifest || 'auto').trim().toLowerCase()
+  if (!notesOnlyFinalize && updaterMode !== 'false' && updaterMode !== 'none') {
+    const updaterManifest = createUpdaterManifest({
+      repository: `${owner}/${repo}`,
+      tag,
+      commit: inputs.releaseSourceRevision,
+      generatedAt: manifest.generatedAt,
+      notes: body || '',
+      files: releaseFiles,
+      digests: precomputedSha256,
+    })
+    if (updaterManifest) {
+      const updaterPath = path.join(releaseDirectory, 'latest.json')
+      writeUpdaterManifest(updaterPath, updaterManifest)
+      if (!files.some(file => path.basename(file) === 'latest.json'))
+        files.push(updaterPath)
+      core.setOutput('release-updater-manifest', updaterPath)
+      core.info(`Generated latest.json updater manifest for ${Object.keys(updaterManifest.platforms).length} platform(s)`)
+    }
+  }
 
   // Get or create release
   let releaseId: number

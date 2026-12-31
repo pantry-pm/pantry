@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, test } from 'bun:test'
 import {
+  discoverPrebuiltReleaseAssets,
   findLicenseFile,
   preferArchivedReleaseAssets,
   rawAssetNamesForArchives,
@@ -103,6 +104,25 @@ describe('releaseArchiveFormat and releaseArchiveName', () => {
       const lic = path.join(dir, 'LICENSE.md')
       fs.writeFileSync(lic, 'MIT')
       expect(findLicenseFile(dir)).toBe(lic)
+    }
+    finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('auto-discovers pre-built release artifacts under release-assets/', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pantry-prebuilt-assets-'))
+    try {
+      expect(discoverPrebuiltReleaseAssets(dir)).toEqual([])
+      const assetsDir = path.join(dir, 'release-assets')
+      fs.mkdirSync(assetsDir, { recursive: true })
+      fs.writeFileSync(path.join(assetsDir, 'App-1.0.0-darwin-arm64.dmg'), 'dmg')
+      fs.writeFileSync(path.join(assetsDir, 'App-1.0.0-linux-x64.tar.gz'), 'tar')
+      fs.writeFileSync(path.join(assetsDir, 'notes.txt'), 'skip')
+      expect(discoverPrebuiltReleaseAssets(dir).map(f => path.basename(f))).toEqual([
+        'App-1.0.0-darwin-arm64.dmg',
+        'App-1.0.0-linux-x64.tar.gz',
+      ])
     }
     finally {
       fs.rmSync(dir, { recursive: true, force: true })

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { NativeCommand } from '../src/native/command'
 import { readNativeAppConfig } from '../src/native/config'
-import { publishDesktopArtifactToPantryRegistry, publishNativeRegistry, publishPreparedNativeRegistry } from '../src/native/registry'
+import { inferPantryPlatformFromFilename, normalizePantryPlatform, publishDesktopArtifactToPantryRegistry, publishNativeRegistry, publishPreparedNativeRegistry } from '../src/native/registry'
 
 test('registry delivery archives the qualified app, preserves its identity and records the clean verdict without credentials', async () => {
   const root = mkdtempSync(join(tmpdir(), 'native-registry-'))
@@ -209,6 +209,36 @@ test('desktop artifact registry delivery supports dry-run and rejects invalid pl
       domain: 'github.com/stacksjs/postline',
       version: '0.2.0',
     }, { platform: 'linux' })).rejects.toThrow('macOS runner')
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('normalizes platform aliases, infers platform from filenames, and publishes .zip artifacts', async () => {
+  expect(normalizePantryPlatform('linux-x64')).toBe('linux-x86-64')
+  expect(normalizePantryPlatform('win32-x64')).toBe('windows-x86-64')
+  expect(normalizePantryPlatform('macos-arm64')).toBe('darwin-arm64')
+  expect(normalizePantryPlatform('darwin-x64')).toBe('darwin-x86-64')
+  expect(inferPantryPlatformFromFilename('QueryBird-0.1.1-darwin-arm64.tar.gz')).toBe('darwin-arm64')
+  expect(inferPantryPlatformFromFilename('QueryBird-0.1.1-linux-x64.tar.gz')).toBe('linux-x86-64')
+  expect(inferPantryPlatformFromFilename('QueryBird-0.1.1-win32-x64.zip')).toBe('windows-x86-64')
+
+  const root = mkdtempSync(join(tmpdir(), 'native-zip-registry-'))
+  try {
+    const winZip = join(root, 'QueryBird-0.1.1-win32-x64.zip')
+    writeFileSync(winZip, Buffer.from('PK\x03\x04test-zip'))
+    const result = await publishDesktopArtifactToPantryRegistry({
+      artifactPath: winZip,
+      domain: 'github.com/stacksjs/querybird',
+      version: '0.1.1',
+      outputDirectory: join(root, 'out'),
+      receiptFilename: 'pantry-registry-receipt-windows-x86-64.json',
+      dryRun: true,
+    }, {
+      env: {},
+      publish: async () => { throw new Error('dry-run must not publish') },
+    })
+    expect(result.platforms).toEqual(['windows-x86-64'])
+    expect(result.receipt.endsWith('pantry-registry-receipt-windows-x86-64.json')).toBe(true)
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })

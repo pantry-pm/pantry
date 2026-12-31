@@ -27,6 +27,7 @@ export interface PublishDesktopArtifactOptions {
   registryUrl?: string
   token?: string
   outputDirectory?: string
+  receiptFilename?: string
   sourceRevision?: string
   dryRun?: boolean
 }
@@ -62,6 +63,66 @@ interface RegistryDependencies {
 const DOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9._-]|\/(?=[a-z0-9])){0,213}$/i
 const VERSION_PATTERN = /^[a-z0-9._+-]{1,64}$/i
 const PLATFORM_PATTERN = /^(?:darwin|linux|windows|freebsd)-(?:arm64|x86-64|x86|riscv64)$/
+
+const PLATFORM_ALIASES: Record<string, string> = {
+  'darwin-arm64': 'darwin-arm64',
+  'darwin-aarch64': 'darwin-arm64',
+  'macos-arm64': 'darwin-arm64',
+  'macos-aarch64': 'darwin-arm64',
+  'osx-arm64': 'darwin-arm64',
+  'darwin-x64': 'darwin-x86-64',
+  'darwin-x86_64': 'darwin-x86-64',
+  'darwin-x86-64': 'darwin-x86-64',
+  'darwin-amd64': 'darwin-x86-64',
+  'macos-x64': 'darwin-x86-64',
+  'macos-x86_64': 'darwin-x86-64',
+  'macos-x86-64': 'darwin-x86-64',
+  'osx-x64': 'darwin-x86-64',
+  'linux-arm64': 'linux-arm64',
+  'linux-aarch64': 'linux-arm64',
+  'linux-x64': 'linux-x86-64',
+  'linux-x86_64': 'linux-x86-64',
+  'linux-x86-64': 'linux-x86-64',
+  'linux-amd64': 'linux-x86-64',
+  'linux-x86': 'linux-x86',
+  'linux-riscv64': 'linux-riscv64',
+  'windows-arm64': 'windows-arm64',
+  'windows-aarch64': 'windows-arm64',
+  'win32-arm64': 'windows-arm64',
+  'win-arm64': 'windows-arm64',
+  'windows-x64': 'windows-x86-64',
+  'windows-x86_64': 'windows-x86-64',
+  'windows-x86-64': 'windows-x86-64',
+  'windows-amd64': 'windows-x86-64',
+  'win32-x64': 'windows-x86-64',
+  'win32-x86_64': 'windows-x86-64',
+  'win32-x86-64': 'windows-x86-64',
+  'win-x64': 'windows-x86-64',
+  'windows-x86': 'windows-x86',
+  'freebsd-arm64': 'freebsd-arm64',
+  'freebsd-aarch64': 'freebsd-arm64',
+  'freebsd-x64': 'freebsd-x86-64',
+  'freebsd-x86_64': 'freebsd-x86-64',
+  'freebsd-x86-64': 'freebsd-x86-64',
+}
+
+/** Normalizes common OS/arch tokens (`linux-x64`, `win32-x64`, `macos-arm64`) to canonical Pantry platforms. */
+export function normalizePantryPlatform(raw: string): string | null {
+  const key = raw.trim().toLowerCase().replace(/_/g, '-')
+  if (!key)
+    return null
+  const mapped = PLATFORM_ALIASES[key] ?? (PLATFORM_PATTERN.test(key) ? key : null)
+  return mapped && PLATFORM_PATTERN.test(mapped) ? mapped : null
+}
+
+/** Infers a canonical Pantry platform from a release artifact filename (e.g. `App-1.0.0-linux-x64.tar.gz`). */
+export function inferPantryPlatformFromFilename(filename: string): string | null {
+  const base = basename(filename).toLowerCase()
+  const match = /(?:^|[-_.])(darwin|macos|osx|linux|windows|win32|win|freebsd)[-_](arm64|aarch64|x86_64|x86-64|x64|amd64|x86|riscv64)(?:[-_.]|$)/i.exec(base)
+  if (!match)
+    return null
+  return normalizePantryPlatform(`${match[1]}-${match[2]}`)
+}
 
 function validateRegistryTarget(domain: string, registryUrl: string): { domain: string, registryUrl: string } {
   const trimmedDomain = domain.trim()
@@ -218,12 +279,16 @@ export async function publishDesktopArtifactToPantryRegistry(
   const isDmg = lower.endsWith('.dmg')
   const isApp = lower.endsWith('.app')
   const isTarball = lower.endsWith('.tar.gz') || lower.endsWith('.tgz')
-  if (!isDmg && !isApp && !isTarball)
-    throw new Error(`Unsupported Pantry registry artifact format (expected .dmg, .app, or .tar.gz): ${basename(artifactPath)}`)
+  const isZip = lower.endsWith('.zip')
+  if (!isDmg && !isApp && !isTarball && !isZip)
+    throw new Error(`Unsupported Pantry registry artifact format (expected .dmg, .app, .tar.gz, or .zip): ${basename(artifactPath)}`)
 
-  const explicitPlatforms = options.platforms?.map(item => item.trim()).filter(Boolean)
-  if (explicitPlatforms?.some(item => !PLATFORM_PATTERN.test(item)))
-    throw new Error('One or more Pantry registry platforms are invalid')
+  const explicitPlatforms = options.platforms?.map(item => item.trim()).filter(Boolean).map((item) => {
+    const normalized = normalizePantryPlatform(item)
+    if (!normalized)
+      throw new Error(`One or more Pantry registry platforms are invalid: ${item}`)
+    return normalized
+  })
 
   const outputDirectory = resolve(options.outputDirectory || dirname(artifactPath))
   mkdirSync(outputDirectory, { recursive: true })
@@ -286,10 +351,13 @@ export async function publishDesktopArtifactToPantryRegistry(
       buildNumber = archived.buildNumber
     }
     else if (!platforms.length) {
-      throw new Error('Publishing a .tar.gz artifact to the Pantry registry requires release-pantry-platform (e.g. darwin-arm64)')
+      const inferred = inferPantryPlatformFromFilename(basename(artifactPath))
+      if (!inferred)
+        throw new Error('Publishing a .tar.gz or .zip artifact to the Pantry registry requires release-pantry-platform (e.g. darwin-arm64) or a platform-tagged filename')
+      platforms = [inferred]
     }
 
-    const receiptPath = join(outputDirectory, 'pantry-registry-receipt.json')
+    const receiptPath = join(outputDirectory, options.receiptFilename || 'pantry-registry-receipt.json')
     const baseReceipt = {
       schemaVersion: 1 as const,
       registryUrl,

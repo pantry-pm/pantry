@@ -24,6 +24,7 @@ export interface ActionInputs {
   releaseChangelog: string
   releaseAttachChangelog: string
   releaseChecksums: string
+  releaseUpdaterManifest: string
   releaseToken: string
   releaseDryRun: boolean
   releaseAppStore: boolean
@@ -66,7 +67,7 @@ export interface ActionInputs {
   releasePantryVersion: string
   releasePantryPlatform: string
   releaseSourceRevision: string
-  appleSigning: boolean
+  appleSigning: boolean | 'auto'
   appleSigningApplicationCertificate: string
   appleSigningInstallerCertificate: string
   appleSigningCertificatePassword: string
