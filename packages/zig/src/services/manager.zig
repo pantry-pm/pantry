@@ -314,11 +314,13 @@ pub const ServiceManager = struct {
             }
 
             if (service.keep_alive) {
-                try io_helper.writeAllToFile(file, "    <key>KeepAlive</key>\n    <true/>\n");
+                // KeepAlive on failure only so a start script that detects its
+                // binary was removed can exit 0 and stop restarting forever (#382).
+                try io_helper.writeAllToFile(file, "    <key>KeepAlive</key>\n    <dict>\n        <key>SuccessfulExit</key>\n        <false/>\n    </dict>\n");
                 // launchd's default respawn floor is 10s, which for a service
                 // that can never start (a port another project already holds)
                 // is six restarts a minute writing a full startup banner
-                // each — forever, since nothing about a KeepAlive job needs a
+                // each forever, since nothing about a KeepAlive job needs a
                 // human. Widening the floor doesn't fix the loop, but it
                 // costs a crash-looping service two thirds of its output.
                 try io_helper.writeAllToFile(file, "    <key>ThrottleInterval</key>\n    <integer>30</integer>\n");
@@ -461,6 +463,8 @@ pub const ServiceManager = struct {
             if (service.keep_alive) {
                 try io_helper.writeAllToFile(file, "Restart=always\n");
                 try io_helper.writeAllToFile(file, "RestartSec=3\n");
+                // Exit 127 signals a missing binary; do not loop forever (#382).
+                try io_helper.writeAllToFile(file, "RestartPreventExitStatus=127\n");
             }
 
             // Log file paths

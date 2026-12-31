@@ -638,8 +638,68 @@ pub fn waitForServiceHealth(
     return false;
 }
 
-/// Start a single service (no group resolution — avoids recursive error set)
+/// Return an actionable error message if any required binary for `service_name`
+/// is missing, before any start script, port reservation, or unit is written (#382).
+fn checkRequiredServiceBinaries(allocator: std.mem.Allocator, service_name: []const u8, project_root: ?[]const u8) !?[]u8 {
+    const required = services.definitions.serviceRequiredBinaries(service_name);
+    if (required.len == 0) return null;
+
+    const home = service_io.getEnvVarOwned(allocator, "HOME") catch null;
+    defer if (home) |h| allocator.free(h);
+
+    for (required) |bin_name| {
+        const resolved = try services.definitions.resolveServiceBinary(allocator, bin_name, project_root, home);
+        defer allocator.free(resolved);
+        if (!services.definitions.isResolvedAbsoluteBinary(resolved)) {
+            if (services.definitions.servicePackageDomain(service_name)) |pkg| {
+                return try std.fmt.allocPrint(
+                    allocator,
+                    "Cannot start {s}: required binary '{s}' was not found.\nInstall it first with: pantry install {s}",
+                    .{ service_name, bin_name, pkg },
+                );
+            }
+            return try std.fmt.allocPrint(
+                allocator,
+                "Cannot start {s}: required binary '{s}' was not found. Install the package providing '{s}' first.",
+                .{ service_name, bin_name, bin_name },
+            );
+        }
+    }
+    return null;
+}
+
+/// First executable token of a service `start_command`, skipping leading env
+/// assignments (`KEY=VAL ...`). Returns null for shell wrapper scripts.
+fn leadingExecutableToken(start_command: []const u8) ?[]const u8 {
+    var rest = std.mem.trim(u8, start_command, " \t\r\n");
+    while (rest.len > 0) {
+        var token: []const u8 = undefined;
+        if (rest[0] == '"' or rest[0] == '\'') {
+            const q = rest[0];
+            const end = std.mem.indexOfScalarPos(u8, rest, 1, q) orelse rest.len;
+            token = rest[1..end];
+            rest = if (end < rest.len) std.mem.trimStart(u8, rest[end + 1 ..], " \t") else "";
+        } else {
+            const end = std.mem.indexOfAny(u8, rest, " \t") orelse rest.len;
+            token = rest[0..end];
+            rest = std.mem.trimStart(u8, rest[end..], " \t");
+        }
+        if (token.len == 0) continue;
+        if (std.mem.indexOfScalar(u8, token, '=') != null and token[0] != '/') continue;
+        if (std.mem.eql(u8, token, "/bin/sh") or std.mem.eql(u8, token, "sh")) return null;
+        return token;
+    }
+    return null;
+}
+
+/// Start a single service (no group resolution - avoids recursive error set)
 fn startSingleService(allocator: std.mem.Allocator, service_name: []const u8, project_root: ?[]const u8, port_override: ?u16) !CommandResult {
+    // Refuse early when a required daemon binary is not installed so we never
+    // write a start script, reserve a port, or load a broken KeepAlive unit (#382).
+    if (try checkRequiredServiceBinaries(allocator, service_name, project_root)) |missing_msg| {
+        return .{ .exit_code = 1, .message = missing_msg };
+    }
+
     // Initialize service manager
     var manager = ServiceManager.init(allocator);
     defer manager.deinit();
@@ -652,6 +712,32 @@ fn startSingleService(allocator: std.mem.Allocator, service_name: []const u8, pr
         const msg = try std.fmt.allocPrint(allocator, "Unknown service: {s}", .{service_name});
         return .{ .exit_code = 1, .message = msg };
     };
+
+    // Guard non-wrapper services whose binary did not resolve to an executable
+    // absolute path so launchd/systemd units are never written for missing tools (#382).
+    if (leadingExecutableToken(service_config.start_command)) |exe| {
+        const exists = services.definitions.isResolvedAbsoluteBinary(exe) and blk: {
+            service_io.accessAbsolute(exe, .{}) catch break :blk false;
+            break :blk true;
+        };
+        if (!exists) {
+            const pkg = services.definitions.servicePackageDomain(service_config.name);
+            service_config.deinit(allocator);
+            const msg = if (pkg) |domain|
+                try std.fmt.allocPrint(
+                    allocator,
+                    "Cannot start {s}: required binary '{s}' was not found.\nInstall it first with: pantry install {s}",
+                    .{ service_name, exe, domain },
+                )
+            else
+                try std.fmt.allocPrint(
+                    allocator,
+                    "Cannot start {s}: required binary '{s}' was not found. Make sure it is installed first.",
+                    .{ service_name, exe },
+                );
+            return .{ .exit_code = 1, .message = msg };
+        }
+    }
     if (project_root) |root| {
         service_config.project_id = try computeProjectHash(allocator, root);
         service_config.project_root = try allocator.dupe(u8, root);
@@ -2451,24 +2537,140 @@ test "health checks resolve project-local Pantry binaries and shared libraries" 
 // Orphaned unit reaping
 // ============================================================================
 
-/// A unit whose project directory has been deleted.
+/// Why a unit is eligible for `pantry services:prune`.
+const OrphanReason = enum {
+    missing_project,
+    missing_binary,
+};
+
+/// A unit whose project directory or target binary has been deleted.
 const OrphanUnit = struct {
     /// Full path of the launchd plist / systemd unit.
     path: []const u8,
     /// Service name as it appears in the unit's filename.
     service: []const u8,
-    /// Project isolation hash.
-    project_id: []const u8,
+    /// Project isolation hash, or null for an unscoped (global) unit.
+    project_id: ?[]const u8,
     /// The recorded project directory, when the unit records one.
     project_root: ?[]const u8,
+    /// The missing binary or script path, when `reason == .missing_binary`.
+    missing_binary: ?[]const u8 = null,
+    /// Whether the project directory or the executable binary disappeared.
+    reason: OrphanReason = .missing_project,
 
     fn deinit(self: *const OrphanUnit, allocator: std.mem.Allocator) void {
         allocator.free(self.path);
         allocator.free(self.service);
-        allocator.free(self.project_id);
+        if (self.project_id) |pid| allocator.free(pid);
         if (self.project_root) |r| allocator.free(r);
+        if (self.missing_binary) |b| allocator.free(b);
     }
 };
+
+/// Extract the first two argv items from a launchd plist's `ProgramArguments`
+/// or a systemd unit's `ExecStart=`. Caller owns any returned slices.
+fn readUnitProgramArgs(allocator: std.mem.Allocator, content: []const u8) struct { first: ?[]u8 = null, second: ?[]u8 = null } {
+    if (std.mem.indexOf(u8, content, "<key>ProgramArguments</key>")) |key_at| {
+        const after_key = content[key_at..];
+        if (std.mem.indexOf(u8, after_key, "<array>")) |arr_open| {
+            const body = after_key[arr_open + "<array>".len ..];
+            const arr_end = std.mem.indexOf(u8, body, "</array>") orelse body.len;
+            const array_slice = body[0..arr_end];
+            var first: ?[]u8 = null;
+            var second: ?[]u8 = null;
+            var pos: usize = 0;
+            while (std.mem.indexOfPos(u8, array_slice, pos, "<string>")) |s_open| {
+                const start = s_open + "<string>".len;
+                const s_close = std.mem.indexOfPos(u8, array_slice, start, "</string>") orelse break;
+                const val = std.mem.trim(u8, array_slice[start..s_close], " \t\r\n");
+                pos = s_close + "</string>".len;
+                if (first == null) {
+                    first = allocator.dupe(u8, val) catch null;
+                } else if (second == null) {
+                    second = allocator.dupe(u8, val) catch null;
+                    break;
+                }
+            }
+            return .{ .first = first, .second = second };
+        }
+    }
+
+    if (std.mem.indexOf(u8, content, "ExecStart=")) |exec_at| {
+        const line_start = exec_at + "ExecStart=".len;
+        const line_end = std.mem.indexOfScalarPos(u8, content, line_start, '\n') orelse content.len;
+        const line = std.mem.trim(u8, content[line_start..line_end], " \t\r");
+        var it = std.mem.tokenizeAny(u8, line, " \t");
+        const tok1 = it.next() orelse return .{};
+        const tok2 = it.next();
+        return .{
+            .first = allocator.dupe(u8, std.mem.trim(u8, tok1, "\"'")) catch null,
+            .second = if (tok2) |t| (allocator.dupe(u8, std.mem.trim(u8, t, "\"'")) catch null) else null,
+        };
+    }
+
+    return .{};
+}
+
+/// Extract the underlying daemon binary referenced by a pantry `start.sh` wrapper
+/// script (postgres, mysql, mariadb). Returns caller-owned string or null.
+fn extractScriptBinaryPath(allocator: std.mem.Allocator, script_content: []const u8) ?[]u8 {
+    // Explicit assignments written by newer start scripts.
+    for ([_][]const u8{ "PG_BIN=\"", "MDBD=\"$(readlink -f \"", "MYSQLD=\"$(readlink -f \"" }) |prefix| {
+        if (std.mem.indexOf(u8, script_content, prefix)) |at| {
+            const start = at + prefix.len;
+            if (std.mem.indexOfScalarPos(u8, script_content, start, '"')) |end| {
+                const val = script_content[start..end];
+                if (val.len > 0) return allocator.dupe(u8, val) catch null;
+            }
+        }
+    }
+    // Older mysql script fallback: [ -n "$MYSQLD" ] || MYSQLD="$(readlink -f "<bin>")"
+    if (std.mem.indexOf(u8, script_content, "readlink -f \"")) |at| {
+        const start = at + "readlink -f \"".len;
+        if (std.mem.indexOfScalarPos(u8, script_content, start, '"')) |end| {
+            const val = script_content[start..end];
+            if (val.len > 0) return allocator.dupe(u8, val) catch null;
+        }
+    }
+    // Older postgres script: exec "$@" <binary> -D "$D" -p <port>
+    if (std.mem.indexOf(u8, script_content, "exec \"$@\" ")) |at| {
+        const rest = std.mem.trimStart(u8, script_content[at + "exec \"$@\" ".len ..], " \t");
+        const end = std.mem.indexOfAny(u8, rest, " \t\r\n") orelse rest.len;
+        const val = std.mem.trim(u8, rest[0..end], "\"'");
+        if (val.len > 0 and val[0] != '$') return allocator.dupe(u8, val) catch null;
+    }
+    return null;
+}
+
+/// If the unit points to a binary (or wrapper script binary) that cannot be
+/// executed on disk (bare name or removed path), return that missing target path.
+fn findMissingUnitBinary(allocator: std.mem.Allocator, content: []const u8) ?[]u8 {
+    const args = readUnitProgramArgs(allocator, content);
+    defer {
+        if (args.first) |a| allocator.free(a);
+        if (args.second) |b| allocator.free(b);
+    }
+    const first = args.first orelse return null;
+
+    if (std.mem.eql(u8, first, "/bin/sh") or std.mem.eql(u8, first, "sh")) {
+        const second = args.second orelse return null;
+        if (std.mem.eql(u8, second, "-c")) return null;
+        if (second.len == 0 or second[0] != '/') return allocator.dupe(u8, second) catch null;
+        const script_bytes = service_io.readFileAllocAbsolute(allocator, second, 256 * 1024) catch {
+            return allocator.dupe(u8, second) catch null;
+        };
+        defer allocator.free(script_bytes);
+        const target = extractScriptBinaryPath(allocator, script_bytes) orelse return null;
+        if (target.len == 0 or target[0] != '/') return target;
+        service_io.accessAbsolute(target, .{}) catch return target;
+        allocator.free(target);
+        return null;
+    }
+
+    if (first.len == 0 or first[0] != '/') return allocator.dupe(u8, first) catch null;
+    service_io.accessAbsolute(first, .{}) catch return allocator.dupe(u8, first) catch null;
+    return null;
+}
 
 /// Pull the project root a unit records.
 ///
@@ -2560,13 +2762,17 @@ fn findOrphanedUnits(allocator: std.mem.Allocator) ![]OrphanUnit {
         if (!std.mem.endsWith(u8, entry.name, suffix)) continue;
 
         const stem = entry.name[prefix.len .. entry.name.len - suffix.len];
-        const sep_at = std.mem.indexOfScalar(u8, stem, separator) orelse continue;
-        const project_id = stem[0..sep_at];
-        const service_name = stem[sep_at + 1 ..];
-        // Project ids are exactly 8 hex chars; anything else is an unscoped
-        // unit whose name merely contains a separator.
-        if (project_id.len != 8) continue;
-        if (service_name.len == 0) continue;
+        var project_id_slice: ?[]const u8 = null;
+        var service_name_slice: []const u8 = stem;
+        if (std.mem.indexOfScalar(u8, stem, separator)) |sep_at| {
+            const candidate_id = stem[0..sep_at];
+            const candidate_svc = stem[sep_at + 1 ..];
+            if (candidate_id.len == 8 and candidate_svc.len > 0) {
+                project_id_slice = candidate_id;
+                service_name_slice = candidate_svc;
+            }
+        }
+        if (service_name_slice.len == 0) continue;
 
         const path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ unit_dir, entry.name });
         errdefer allocator.free(path);
@@ -2577,27 +2783,51 @@ fn findOrphanedUnits(allocator: std.mem.Allocator) ![]OrphanUnit {
         };
         defer allocator.free(content);
 
-        const root = readUnitProjectRoot(allocator, content);
+        const root = if (project_id_slice != null) readUnitProjectRoot(allocator, content) else null;
         if (root) |r| {
-            // A project that still exists is not an orphan, whatever state
-            // its service is in.
             if (service_io.accessAbsolute(r, .{})) {
+                // Project still exists; check if the unit's binary disappeared (#382).
+                if (findMissingUnitBinary(allocator, content)) |missing_bin| {
+                    try orphans.append(allocator, .{
+                        .path = path,
+                        .service = try allocator.dupe(u8, service_name_slice),
+                        .project_id = if (project_id_slice) |pid| try allocator.dupe(u8, pid) else null,
+                        .project_root = r,
+                        .missing_binary = missing_bin,
+                        .reason = .missing_binary,
+                    });
+                    continue;
+                }
                 allocator.free(r);
                 allocator.free(path);
                 continue;
-            } else |_| {}
-        } else {
-            // Unverifiable: no recorded root and no recoverable binary path.
-            allocator.free(path);
+            } else |_| {
+                try orphans.append(allocator, .{
+                    .path = path,
+                    .service = try allocator.dupe(u8, service_name_slice),
+                    .project_id = if (project_id_slice) |pid| try allocator.dupe(u8, pid) else null,
+                    .project_root = r,
+                    .reason = .missing_project,
+                });
+                continue;
+            }
+        }
+
+        // Unscoped unit or project-scoped unit without a recorded root: still
+        // detect units whose executable binary is missing or unresolved (#382).
+        if (findMissingUnitBinary(allocator, content)) |missing_bin| {
+            try orphans.append(allocator, .{
+                .path = path,
+                .service = try allocator.dupe(u8, service_name_slice),
+                .project_id = if (project_id_slice) |pid| try allocator.dupe(u8, pid) else null,
+                .project_root = null,
+                .missing_binary = missing_bin,
+                .reason = .missing_binary,
+            });
             continue;
         }
 
-        try orphans.append(allocator, .{
-            .path = path,
-            .service = try allocator.dupe(u8, service_name),
-            .project_id = try allocator.dupe(u8, project_id),
-            .project_root = root,
-        });
+        allocator.free(path);
     }
 
     return orphans.toOwnedSlice(allocator);
@@ -2605,13 +2835,13 @@ fn findOrphanedUnits(allocator: std.mem.Allocator) ![]OrphanUnit {
 
 /// `pantry services:prune [--yes]`
 ///
-/// Units outlive the directories they were started from. Deleting a project —
-/// or, in the case that prompted this, a throwaway git worktree — leaves its
-/// launchd plist in place, and a `KeepAlive` service restarts forever against
-/// a port some other project now holds. Nothing brings a human back to it:
-/// the project is gone, so nobody runs `pantry` there again.
+/// Units outlive the directories or binaries they were started from. Deleting
+/// a project, a throwaway git worktree, or a package installation leaves its
+/// unit in place, and a `KeepAlive` service restarts forever against a missing
+/// binary or a port another project holds.
 ///
-/// Lists by default; `--yes` unloads and removes.
+/// Lists by default (grouped into removed projects and missing binaries);
+/// `--yes` unloads and removes.
 pub fn pruneServicesCommand(allocator: std.mem.Allocator, confirmed: bool) !CommandResult {
     const orphans = findOrphanedUnits(allocator) catch {
         return CommandResult.err(allocator, "Failed to read installed service units");
@@ -2622,16 +2852,47 @@ pub fn pruneServicesCommand(allocator: std.mem.Allocator, confirmed: bool) !Comm
     }
 
     if (orphans.len == 0) {
-        style.print("✓ No orphaned services\n", .{});
+        style.print("✓ No orphaned or broken services\n", .{});
         return .{ .exit_code = 0 };
     }
 
-    style.print("Orphaned services (project directory no longer exists):\n\n", .{});
+    var missing_project_count: usize = 0;
+    var missing_binary_count: usize = 0;
     for (orphans) |o| {
-        style.print("  {s} ({s})\n", .{ o.service, o.project_id });
-        if (o.project_root) |r| style.print("    was: {s}\n", .{r});
+        switch (o.reason) {
+            .missing_project => missing_project_count += 1,
+            .missing_binary => missing_binary_count += 1,
+        }
     }
-    style.print("\n", .{});
+
+    if (missing_project_count > 0) {
+        style.print("Orphaned services (project directory no longer exists):\n\n", .{});
+        for (orphans) |o| {
+            if (o.reason != .missing_project) continue;
+            if (o.project_id) |pid| {
+                style.print("  {s} ({s})\n", .{ o.service, pid });
+            } else {
+                style.print("  {s} (global)\n", .{o.service});
+            }
+            if (o.project_root) |r| style.print("    was: {s}\n", .{r});
+        }
+        style.print("\n", .{});
+    }
+
+    if (missing_binary_count > 0) {
+        style.print("Broken services (binary no longer exists):\n\n", .{});
+        for (orphans) |o| {
+            if (o.reason != .missing_binary) continue;
+            if (o.project_id) |pid| {
+                style.print("  {s} ({s})\n", .{ o.service, pid });
+            } else {
+                style.print("  {s} (global)\n", .{o.service});
+            }
+            if (o.missing_binary) |b| style.print("    missing binary: {s}\n", .{b});
+            if (o.project_root) |r| style.print("    project: {s}\n", .{r});
+        }
+        style.print("\n", .{});
+    }
 
     if (!confirmed) {
         style.print("Run 'pantry services:prune --yes' to unload and remove them.\n", .{});
@@ -2651,12 +2912,18 @@ pub fn pruneServicesCommand(allocator: std.mem.Allocator, confirmed: bool) !Comm
             style.print("  ! could not remove {s}: {s}\n", .{ o.path, @errorName(err) });
             continue;
         };
-        // The project is gone; its ports go back to the pool.
-        _ = services.ports.release(allocator, o.project_id);
+        // Release port assignments for project-scoped units.
+        if (o.project_id) |pid| {
+            if (o.reason == .missing_project) {
+                _ = services.ports.release(allocator, pid);
+            } else {
+                _ = services.ports.releaseOne(allocator, pid, o.service);
+            }
+        }
         removed += 1;
     }
 
-    style.print("✓ Removed {d} orphaned service unit(s)\n", .{removed});
+    style.print("✓ Removed {d} stale service unit(s)\n", .{removed});
     return .{ .exit_code = 0 };
 }
 
@@ -2865,4 +3132,68 @@ test "parseUserGroup finds nothing outside services.groups" {
     ;
     try std.testing.expect(parseUserGroup(allocator, content, "test") == null);
     try std.testing.expect(parseUserGroup(allocator, content, "autoStart") == null);
+}
+
+test "extractScriptBinaryPath detects bare and absolute binaries in start scripts" {
+    const allocator = std.testing.allocator;
+
+    const bare_pg =
+        \\#!/bin/sh
+        \\D="/tmp/pg"
+        \\exec "$@" postgres -D "$D" -p 5432
+    ;
+    const b1 = extractScriptBinaryPath(allocator, bare_pg) orelse return error.TestExpectedBin;
+    defer allocator.free(b1);
+    try std.testing.expectEqualStrings("postgres", b1);
+
+    const guarded_pg =
+        \\#!/bin/sh
+        \\D="/tmp/pg"
+        \\PG_BIN="/nonexistent/pantry/postgresql.org/v17/bin/postgres"
+        \\INITDB_BIN="/nonexistent/pantry/postgresql.org/v17/bin/initdb"
+    ;
+    const b2 = extractScriptBinaryPath(allocator, guarded_pg) orelse return error.TestExpectedBin;
+    defer allocator.free(b2);
+    try std.testing.expectEqualStrings("/nonexistent/pantry/postgresql.org/v17/bin/postgres", b2);
+
+    const mysql_script =
+        \\#!/bin/sh
+        \\[ -n "$MYSQLD" ] || MYSQLD="$(readlink -f "/nonexistent/mysql.com/v8/bin/mysqld" 2>/dev/null || echo "/nonexistent/mysql.com/v8/bin/mysqld")"
+    ;
+    const b3 = extractScriptBinaryPath(allocator, mysql_script) orelse return error.TestExpectedBin;
+    defer allocator.free(b3);
+    try std.testing.expectEqualStrings("/nonexistent/mysql.com/v8/bin/mysqld", b3);
+}
+
+test "findMissingUnitBinary flags unresolved and nonexistent unit executables" {
+    const allocator = std.testing.allocator;
+
+    const missing_plist =
+        \\<key>ProgramArguments</key>
+        \\<array>
+        \\    <string>/nonexistent/pantry/bin/redis-server</string>
+        \\    <string>--port</string>
+        \\</array>
+    ;
+    const m1 = findMissingUnitBinary(allocator, missing_plist) orelse return error.TestExpectedMissing;
+    defer allocator.free(m1);
+    try std.testing.expectEqualStrings("/nonexistent/pantry/bin/redis-server", m1);
+
+    const bare_systemd =
+        \\[Service]
+        \\ExecStart=mysqld --port 3306
+    ;
+    const m2 = findMissingUnitBinary(allocator, bare_systemd) orelse return error.TestExpectedMissing;
+    defer allocator.free(m2);
+    try std.testing.expectEqualStrings("mysqld", m2);
+
+    const valid_plist =
+        \\<key>ProgramArguments</key>
+        \\<array>
+        \\    <string>/bin/sh</string>
+        \\    <string>-c</string>
+        \\    <string>echo ok</string>
+        \\</array>
+    ;
+    try std.testing.expect(findMissingUnitBinary(allocator, valid_plist) == null);
 }

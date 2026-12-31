@@ -470,6 +470,73 @@ fn resolveServiceBinaryGlobal(allocator: std.mem.Allocator, binary_name: []const
     return allocator.dupe(u8, binary_name);
 }
 
+/// True when `resolveServiceBinary` found an actual absolute executable path
+/// rather than falling back to a bare binary name.
+pub fn isResolvedAbsoluteBinary(path: []const u8) bool {
+    return path.len > 0 and path[0] == '/';
+}
+
+/// Package domain that provides a built-in service, used in actionable install
+/// messages when `pantry start` detects a missing binary.
+pub fn servicePackageDomain(service_name: []const u8) ?[]const u8 {
+    if (std.mem.eql(u8, service_name, "postgres") or std.mem.eql(u8, service_name, "postgresql")) return "postgresql.org";
+    if (std.mem.eql(u8, service_name, "mysql")) return "mysql.com";
+    if (std.mem.eql(u8, service_name, "mariadb")) return "mariadb.com/server";
+    if (std.mem.eql(u8, service_name, "redis")) return "redis.io";
+    if (std.mem.eql(u8, service_name, "valkey")) return "valkey.io";
+    if (std.mem.eql(u8, service_name, "mongodb")) return "mongodb.com";
+    if (std.mem.eql(u8, service_name, "meilisearch")) return "meilisearch.com";
+    if (std.mem.eql(u8, service_name, "typesense")) return "typesense.org";
+    if (std.mem.eql(u8, service_name, "memcached")) return "memcached.org";
+    if (std.mem.eql(u8, service_name, "minio")) return "min.io";
+    if (std.mem.eql(u8, service_name, "mailpit") or std.mem.eql(u8, service_name, "mail")) return "mailpit.axllent.org";
+    if (std.mem.eql(u8, service_name, "ollama")) return "ollama.com";
+    if (std.mem.eql(u8, service_name, "nginx")) return "nginx.org";
+    if (std.mem.eql(u8, service_name, "caddy")) return "caddyserver.com";
+    if (std.mem.eql(u8, service_name, "httpd")) return "httpd.apache.org";
+    if (std.mem.eql(u8, service_name, "php-fpm")) return "php.net";
+    if (std.mem.eql(u8, service_name, "pocketbase")) return "pocketbase.io";
+    if (std.mem.eql(u8, service_name, "prometheus")) return "prometheus.io";
+    if (std.mem.eql(u8, service_name, "grafana")) return "grafana.com";
+    if (std.mem.eql(u8, service_name, "rabbitmq")) return "rabbitmq.com";
+    if (std.mem.eql(u8, service_name, "kafka")) return "kafka.apache.org";
+    if (std.mem.eql(u8, service_name, "nats")) return "nats.io";
+    if (std.mem.eql(u8, service_name, "mosquitto")) return "mosquitto.org";
+    if (std.mem.eql(u8, service_name, "traefik")) return "traefik.io";
+    if (std.mem.eql(u8, service_name, "haproxy")) return "haproxy.org";
+    if (std.mem.eql(u8, service_name, "envoy")) return "envoyproxy.io";
+    if (std.mem.eql(u8, service_name, "vault")) return "vaultproject.io";
+    if (std.mem.eql(u8, service_name, "consul")) return "consul.io";
+    if (std.mem.eql(u8, service_name, "etcd")) return "etcd.io";
+    if (std.mem.eql(u8, service_name, "neo4j")) return "neo4j.com";
+    if (std.mem.eql(u8, service_name, "surrealdb")) return "surrealdb.com";
+    if (std.mem.eql(u8, service_name, "clickhouse")) return "clickhouse.com";
+    if (std.mem.eql(u8, service_name, "cockroachdb")) return "cockroachlabs.com";
+    if (std.mem.eql(u8, service_name, "influxdb")) return "influxdata.com";
+    if (std.mem.eql(u8, service_name, "cloudflared")) return "cloudflare.com/cloudflared";
+    if (std.mem.eql(u8, service_name, "syncthing")) return "syncthing.net";
+    if (std.mem.eql(u8, service_name, "tor")) return "torproject.org";
+    return null;
+}
+
+/// Required executables that must resolve before `pantry start` writes a
+/// service unit for wrapper-script services (and core daemons).
+pub fn serviceRequiredBinaries(service_name: []const u8) []const []const u8 {
+    if (std.mem.eql(u8, service_name, "postgres") or std.mem.eql(u8, service_name, "postgresql"))
+        return &.{ "postgres", "initdb" };
+    if (std.mem.eql(u8, service_name, "mysql"))
+        return &.{"mysqld"};
+    if (std.mem.eql(u8, service_name, "mariadb"))
+        return &.{"mariadbd"};
+    if (std.mem.eql(u8, service_name, "redis"))
+        return &.{"redis-server"};
+    if (std.mem.eql(u8, service_name, "mongodb"))
+        return &.{"mongod"};
+    if (std.mem.eql(u8, service_name, "nginx"))
+        return &.{"nginx"};
+    return &.{};
+}
+
 /// Search $PATH for an executable, returning the first absolute match (caller-owned) or null.
 fn findBinaryOnPath(allocator: std.mem.Allocator, binary_name: []const u8) !?[]const u8 {
     const io_helper = @import("../io_helper.zig");
@@ -551,15 +618,22 @@ pub const Services = struct {
         const script = try std.fmt.allocPrint(allocator,
             \\#!/bin/sh
             \\D="{s}"
+            \\PG_BIN="{s}"
+            \\INITDB_BIN="{s}"
+            \\if [ ! -x "$PG_BIN" ] || [ ! -x "$INITDB_BIN" ]; then
+            \\  echo "pantry: PostgreSQL binary not found ($PG_BIN / $INITDB_BIN); stopping unit cleanly. Reinstall postgresql.org or run 'pantry services:prune --yes'." >&2
+            \\  [ "$(uname -s)" = "Darwin" ] && exit 0
+            \\  exit 127
+            \\fi
             \\L="$(find {s} -maxdepth 6 -type d -path "*/v*/lib" 2>/dev/null | tr "\n" ":")"
             \\# An existing cluster whose PG_VERSION major differs from the
-            \\# server's is incompatible — postgres fails instantly with
+            \\# server's is incompatible: postgres fails instantly with
             \\# "database files are incompatible with server" (common after a
             \\# major upgrade, v17 -> v18). Move it aside so the initdb below
             \\# makes a fresh, compatible one instead of the service flapping.
             \\if [ -f "$D/PG_VERSION" ]; then
             \\  DV=$(cat "$D/PG_VERSION" 2>/dev/null)
-            \\  SV=$(env {s}="$L" {s} -V 2>/dev/null | sed -E "s/[^0-9]*([0-9]+).*/\1/")
+            \\  SV=$(env {s}="$L" "$PG_BIN" -V 2>/dev/null | sed -E "s/[^0-9]*([0-9]+).*/\1/")
             \\  if [ -n "$DV" ] && [ -n "$SV" ] && [ "$DV" != "$SV" ]; then
             \\    echo "pantry: PostgreSQL data dir $D is v$DV but the server is v$SV; backing it up and re-initializing." >&2
             \\    mv "$D" "$D.bak.v$DV.$(date +%s)"
@@ -567,7 +641,7 @@ pub const Services = struct {
             \\fi
             \\# postgres and initdb both refuse to run as root, so in system
             \\# scope provision an unprivileged user and run through runuser,
-            \\# which drops LD_LIBRARY_PATH on the uid change — hence `env`.
+            \\# which drops LD_LIBRARY_PATH on the uid change - hence `env`.
             \\# The run prefix lives in the positional parameters, not a
             \\# string: unquoted, it would re-split on every space.
             \\if [ "$(id -u)" = 0 ]; then
@@ -575,11 +649,11 @@ pub const Services = struct {
             \\  mkdir -p "$D"; chown -R pantry "$D"
             \\  set -- runuser -u pantry -- env "{s}=$L"
             \\else set -- env "{s}=$L"; fi
-            \\test -f "$D/PG_VERSION" || "$@" {s} -D "$D" --no-locale --encoding=UTF8 --username=postgres --auth-local=trust --auth-host=trust
+            \\test -f "$D/PG_VERSION" || "$@" "$INITDB_BIN" -D "$D" --no-locale --encoding=UTF8 --username=postgres --auth-local=trust --auth-host=trust
             \\# exec keeps the server as the unit's tracked PID for Restart=.
-            \\exec "$@" {s} -D "$D" -p {d}
+            \\exec "$@" "$PG_BIN" -D "$D" -p {d}
             \\
-        , .{ pgdata, pantry_root, library_var, postgres_bin, library_var, library_var, initdb_bin, postgres_bin, port });
+        , .{ pgdata, postgres_bin, initdb_bin, pantry_root, library_var, library_var, library_var, port });
         defer allocator.free(script);
 
         // Scoped per project, like mysql's: a shared script would let merely
@@ -699,9 +773,14 @@ pub const Services = struct {
         const script = try std.fmt.allocPrint(allocator,
             \\#!/bin/sh
             \\DATADIR="{s}"
-            \\L="$(find {s} -maxdepth 6 -type d -path "*/v*/lib" 2>/dev/null | tr "\n" ":")"
             \\MYSQLD="$(ls -d {s}/mysql.com/v*/bin/mysqld 2>/dev/null | sort -V | tail -1)"
-            \\[ -n "$MYSQLD" ] || MYSQLD="$(readlink -f "{s}")"
+            \\[ -n "$MYSQLD" ] || MYSQLD="$(readlink -f "{s}" 2>/dev/null || echo "{s}")"
+            \\if [ ! -x "$MYSQLD" ]; then
+            \\  echo "pantry: MySQL binary not found ($MYSQLD); stopping unit cleanly. Reinstall mysql.com or run 'pantry services:prune --yes'." >&2
+            \\  [ "$(uname -s)" = "Darwin" ] && exit 0
+            \\  exit 127
+            \\fi
+            \\L="$(find {s} -maxdepth 6 -type d -path "*/v*/lib" 2>/dev/null | tr "\n" ":")"
             \\BASE="$(dirname "$(dirname "$MYSQLD")")"
             \\# The run prefix is held in the positional parameters rather than in a
             \\# string: `R="env PATH=$BASE/bin:$PATH"` used unquoted is re-split on
@@ -717,7 +796,7 @@ pub const Services = struct {
             \\  set -- runuser -u pantry -- env "LD_LIBRARY_PATH=$L" "DYLD_LIBRARY_PATH=$L" "PATH=$BASE/bin:$PATH"
             \\else set -- env "LD_LIBRARY_PATH=$L" "DYLD_LIBRARY_PATH=$L" "PATH=$BASE/bin:$PATH"; fi
             \\# Initialize only a truly-empty datadir (detected by the `mysql`
-            \\# system-tables dir). Never wipe a populated datadir — a marker
+            \\# system-tables dir). Never wipe a populated datadir: a marker
             \\# gated on the init's exit code previously caused a destructive
             \\# rm+reinit on every restart (connection-refused loop).
             \\if [ ! -d "$DATADIR/mysql" ]; then
@@ -725,7 +804,7 @@ pub const Services = struct {
             \\fi
             \\exec "$@" "$MYSQLD" --basedir="$BASE" --datadir="$DATADIR" --port={d} --socket="$DATADIR/mysqld.sock" --pid-file="$DATADIR/mysqld.pid" --mysqlx=OFF
             \\
-        , .{ data_dir, pantry_root, pantry_root, mysqld, port });
+        , .{ data_dir, pantry_root, mysqld, mysqld, pantry_root, port });
         defer allocator.free(script);
         // Both the script and data belong to this project. A shared script
         // lets merely inspecting another project rewrite a running unit's
@@ -1671,12 +1750,17 @@ pub const Services = struct {
         const script = try std.fmt.allocPrint(allocator,
             \\#!/bin/sh
             \\DATADIR="{s}"
-            \\L="$(find {s} -maxdepth 6 -type d -path "*/v*/lib" 2>/dev/null | tr "\n" ":")"
             \\# Resolve the .bin symlink to the REAL binary so we can derive the
             \\# package base ($BASE = .../mariadb.com/server/v<ver>): mariadb-install-db
             \\# lives in $BASE/scripts (NOT symlinked into .bin), and mariadbd needs
             \\# $BASE/share for errmsg/system-table SQL via --basedir.
-            \\MDBD="$(readlink -f "{s}")"
+            \\MDBD="$(readlink -f "{s}" 2>/dev/null || echo "{s}")"
+            \\if [ ! -x "$MDBD" ]; then
+            \\  echo "pantry: MariaDB binary not found ($MDBD); stopping unit cleanly. Reinstall mariadb.com/server or run 'pantry services:prune --yes'." >&2
+            \\  [ "$(uname -s)" = "Darwin" ] && exit 0
+            \\  exit 127
+            \\fi
+            \\L="$(find {s} -maxdepth 6 -type d -path "*/v*/lib" 2>/dev/null | tr "\n" ":")"
             \\BASE="$(dirname "$(dirname "$MDBD")")"
             \\IDB="$BASE/scripts/mariadb-install-db"
             \\# Positional parameters rather than a string variable: an unquoted
@@ -1697,7 +1781,7 @@ pub const Services = struct {
             \\fi
             \\exec "$@" "$MDBD" --basedir="$BASE" --datadir="$DATADIR" --port={d} --socket="$DATADIR/mariadbd.sock" --pid-file="$DATADIR/mariadbd.pid"
             \\
-        , .{ data_dir, pantry_root, mariadbd, port });
+        , .{ data_dir, mariadbd, mariadbd, pantry_root, port });
         defer allocator.free(script);
         // Write start.sh OUTSIDE the datadir — the init block does `rm -rf
         // "$DATADIR"/*`, which would delete the script mid-run if it lived there.
@@ -3120,4 +3204,19 @@ test "postgres launches through a script file, not an inline shell command" {
     try std.testing.expect(std.mem.indexOf(u8, written, "\nexec ") != null);
     const pgdata = pg.env_vars.get("PGDATA").?;
     try std.testing.expect(std.mem.indexOf(u8, written, pgdata) != null);
+    // Missing binary guard runs before `find` and exits cleanly on Darwin / 127 on Linux (#382).
+    const guard_at = std.mem.indexOf(u8, written, "if [ ! -x \"$PG_BIN\" ]") orelse return error.TestExpectedGuard;
+    const find_at = std.mem.indexOf(u8, written, "$(find ") orelse return error.TestExpectedFind;
+    try std.testing.expect(guard_at < find_at);
+    try std.testing.expect(std.mem.indexOf(u8, written, "exit 127") != null);
+}
+
+test "serviceRequiredBinaries and servicePackageDomain cover core database services" {
+    try std.testing.expectEqualStrings("postgresql.org", servicePackageDomain("postgres").?);
+    try std.testing.expectEqualStrings("mysql.com", servicePackageDomain("mysql").?);
+    try std.testing.expectEqual(@as(usize, 2), serviceRequiredBinaries("postgres").len);
+    try std.testing.expectEqualStrings("postgres", serviceRequiredBinaries("postgres")[0]);
+    try std.testing.expectEqualStrings("initdb", serviceRequiredBinaries("postgres")[1]);
+    try std.testing.expect(isResolvedAbsoluteBinary("/opt/homebrew/bin/postgres"));
+    try std.testing.expect(!isResolvedAbsoluteBinary("postgres"));
 }
