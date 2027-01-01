@@ -3,7 +3,7 @@
  *
  * @domain `curlie.io`
  * @programs `curlie`
- * @version `1.8.2` (2 versions available)
+ * @version `1.9.0` (20 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install curlie.io`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "curlie"
  * console.log(pkg.description) // "The power of curl, the ease of use of httpie."
  * console.log(pkg.programs)    // ["curlie"]
- * console.log(pkg.versions[0]) // "1.8.2" (latest)
+ * console.log(pkg.versions[0]) // "1.9.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/curlie-io.md
@@ -68,6 +68,7 @@ export const curlieioPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '1.9.0',
     '1.8.2',
     '1.7.2',
     '1.7.1',
