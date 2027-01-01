@@ -1,5 +1,55 @@
 import { describe, expect, it } from 'bun:test'
-import { retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
+import { isRetryableGitHubReleaseError, retryGitHubReleaseOperation, uploadReleaseAssetReliably } from './release-upload'
+
+describe('isRetryableGitHubReleaseError', () => {
+  it('treats permanent HTTP 422 Validation Failed responses as non-retryable', () => {
+    expect(isRetryableGitHubReleaseError(
+      Object.assign(new Error('Validation Failed: body is too long (maximum is 125000 characters)'), { status: 422 }),
+    )).toBe(false)
+    expect(isRetryableGitHubReleaseError(
+      Object.assign(new Error('Validation Failed'), {
+        status: 422,
+        response: {
+          data: {
+            errors: [{ resource: 'Release', field: 'body', code: 'custom', message: 'body is too long (maximum is 125000 characters)' }],
+          },
+        },
+      }),
+    )).toBe(false)
+    expect(isRetryableGitHubReleaseError(
+      Object.assign(new Error('Validation Failed'), { status: 422 }),
+    )).toBe(false)
+  })
+
+  it('keeps HTTP 422 duplicate-asset and duplicate-release races retryable', () => {
+    expect(isRetryableGitHubReleaseError(
+      Object.assign(new Error('Validation Failed: already_exists'), { status: 422 }),
+    )).toBe(true)
+    expect(isRetryableGitHubReleaseError(
+      Object.assign(new Error('Validation Failed'), {
+        status: 422,
+        response: {
+          data: {
+            errors: [{ resource: 'ReleaseAsset', field: 'name', code: 'already_exists' }],
+          },
+        },
+      }),
+    )).toBe(true)
+    expect(isRetryableGitHubReleaseError(
+      Object.assign(new Error('Validation Failed'), {
+        status: 422,
+        response: {
+          data: {
+            errors: [
+              { resource: 'ReleaseAsset', field: 'name', code: 'already_exists' },
+              { resource: 'Release', field: 'body', code: 'invalid', message: 'body is too long' },
+            ],
+          },
+        },
+      }),
+    )).toBe(false)
+  })
+})
 
 describe('retryGitHubReleaseOperation', () => {
   it('retries transient GitHub control-plane failures', async () => {
@@ -29,6 +79,29 @@ describe('retryGitHubReleaseOperation', () => {
     }, { sleep: async () => {} })).rejects.toThrow('Resource not accessible')
 
     expect(attempts).toBe(1)
+  })
+
+  it('does not retry permanent HTTP 422 Validation Failed responses and surfaces clear details', async () => {
+    let attempts = 0
+    const warnings: string[] = []
+
+    await expect(retryGitHubReleaseOperation('Update of release v1.0.0', async () => {
+      attempts += 1
+      throw Object.assign(new Error('Validation Failed'), {
+        status: 422,
+        response: {
+          data: {
+            errors: [{ resource: 'Release', field: 'body', code: 'custom', message: 'body is too long (maximum is 125000 characters)' }],
+          },
+        },
+      })
+    }, {
+      sleep: async () => {},
+      onRetry: warning => warnings.push(warning),
+    })).rejects.toThrow(/Update of release v1\.0\.0 failed with permanent HTTP 422 Validation Failed:.*body is too long \(maximum is 125000 characters\)/)
+
+    expect(attempts).toBe(1)
+    expect(warnings).toHaveLength(0)
   })
 
   it('outlasts extended GitHub release outages by default', async () => {
@@ -116,6 +189,24 @@ describe('uploadReleaseAssetReliably', () => {
     expect(result).toBe('uploaded')
     expect(deleted).toEqual([7])
     expect(uploads).toBe(2)
+  })
+
+  it('does not retry permanent HTTP 422 validation failures during asset upload', async () => {
+    let uploads = 0
+
+    await expect(uploadReleaseAssetReliably({
+      name: 'bad*name.zip',
+      size: 42,
+      upload: async () => {
+        uploads += 1
+        throw Object.assign(new Error('Validation Failed: name is invalid'), { status: 422 })
+      },
+      listAssets: async () => [],
+      deleteAsset: async () => {},
+      sleep: async () => {},
+    })).rejects.toThrow(/Upload of bad\*name\.zip failed with permanent HTTP 422 Validation Failed: Validation Failed: name is invalid/)
+
+    expect(uploads).toBe(1)
   })
 
   it('does not retry permanent authorization failures', async () => {

@@ -35,10 +35,54 @@ function errorStatus(error: unknown): number | undefined {
     : undefined
 }
 
+interface GitHubValidationIssue {
+  resource?: unknown
+  field?: unknown
+  code?: unknown
+  message?: unknown
+}
+
+function errorValidationIssues(error: unknown): GitHubValidationIssue[] {
+  if (typeof error !== 'object' || error === null || !('response' in error))
+    return []
+  const data = (error as { response?: { data?: { errors?: unknown } } }).response?.data
+  return Array.isArray(data?.errors) ? (data.errors as GitHubValidationIssue[]) : []
+}
+
+function formatValidationIssue(issue: GitHubValidationIssue): string {
+  const parts = [issue.resource, issue.field, issue.code, issue.message]
+    .map(part => typeof part === 'string' ? part.trim() : '')
+    .filter(Boolean)
+  return parts.join(': ')
+}
+
+function formatPermanentValidationError(label: string, error: unknown): Error {
+  const base = errorMessage(error).trim() || 'Validation Failed'
+  if (base.includes('permanent HTTP 422 Validation Failed:'))
+    return error instanceof Error ? error : Object.assign(new Error(base, { cause: error }), { status: 422 })
+  const issues = errorValidationIssues(error)
+    .map(formatValidationIssue)
+    .filter(detail => detail && !base.includes(detail))
+  const detail = issues.length > 0 ? `${base} (${issues.join('; ')})` : base
+  const message = `${label} failed with permanent HTTP 422 Validation Failed: ${detail}`
+  return Object.assign(new Error(message, { cause: error }), { status: 422 })
+}
+
 export function isRetryableGitHubReleaseError(error: unknown): boolean {
   const status = errorStatus(error)
-  if (status !== undefined && (status === 408 || status === 409 || status === 422 || status === 429 || status >= 500))
+  if (status !== undefined && (status === 408 || status === 409 || status === 429 || status >= 500))
     return true
+
+  if (status === 422) {
+    const issues = errorValidationIssues(error)
+    if (issues.length > 0) {
+      return issues.every(issue =>
+        String(issue.code ?? '').toLowerCase() === 'already_exists'
+        || /already exists|already_exists/i.test(String(issue.message ?? '')),
+      )
+    }
+    return /already exists|already_exists/i.test(errorMessage(error))
+  }
 
   return /already exists|already_exists|bad gateway|creating policy|updating policy|rate limit|timed? ?out|temporar/i.test(errorMessage(error))
 }
@@ -66,8 +110,12 @@ export async function retryGitHubReleaseOperation<T>(
     }
     catch (error) {
       lastError = error
-      if (!isRetryableGitHubReleaseError(error) || attempt === maxAttempts)
+      const retryable = isRetryableGitHubReleaseError(error)
+      if (!retryable || attempt === maxAttempts) {
+        if (!retryable && errorStatus(error) === 422)
+          throw formatPermanentValidationError(label, error)
         throw error
+      }
 
       const delay = Math.min(retryDelayMs * 2 ** (attempt - 1), 30000)
       options.onRetry?.(`${label} failed (${errorMessage(error)}); retrying in ${delay}ms`)
@@ -115,8 +163,12 @@ export async function uploadReleaseAssetReliably(options: ReliableReleaseUploadO
         await options.deleteAsset(existing.id).catch(() => undefined)
       }
 
-      if (!isRetryableGitHubReleaseError(error) || attempt === maxAttempts)
+      const retryable = isRetryableGitHubReleaseError(error)
+      if (!retryable || attempt === maxAttempts) {
+        if (!retryable && errorStatus(error) === 422)
+          throw formatPermanentValidationError(`Upload of ${options.name}`, error)
         throw error
+      }
 
       const delay = Math.min(retryDelayMs * 2 ** (attempt - 1), 30000)
       options.onRetry?.(`Upload of ${options.name} failed (${errorMessage(error)}); retrying in ${delay}ms`)
