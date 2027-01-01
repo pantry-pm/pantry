@@ -4,16 +4,21 @@ import {
   DEFAULT_PANTRY_URL,
   fetchPantryOverview,
   openExternalUrl,
+  pruneStaleServices,
   readEventText,
   revealLocalPath,
   savePantrySettings,
 } from '../pantry-client'
+import type { DesktopAppearance } from '../desktop-sync'
 import {
   getAppVersionLabel,
+  getDesktopAppearance,
   getInitialWindowParam,
   getLaunchAtLogin,
   getRefreshIntervalSec,
+  notifyOtherWindows,
   onDesktopMessage,
+  setDesktopAppearance,
   setLaunchAtLogin,
   setRefreshIntervalSec,
 } from '../desktop-sync'
@@ -28,10 +33,25 @@ const autoOpenAfterInstall = state(false)
 const scanRoots = state<string[]>(['~/Code', '~/Code/Apps', '~/Documents/Projects'])
 const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
+const appearanceMode = state<DesktopAppearance>('system')
 const launchAtLogin = state(false)
 const scanning = state(false)
+const pruning = state(false)
 const noticeText = state('')
 const appVersion = getAppVersionLabel()
+
+const servicesSummaryDesc = derived(() => {
+  const c = overview()?.services?.counts
+  if (!c)
+    return 'Inspecting local LaunchAgents...'
+  const parts = [`${c.running} running`, `${c.configured} configured`]
+  if ((c.failed ?? 0) > 0)
+    parts.push(`${c.failed} failed`)
+  if ((c.stale ?? 0) > 0)
+    parts.push(`${c.stale} stale`)
+  return parts.join(', ')
+})
+const staleServiceCount = derived(() => overview()?.services?.counts?.stale ?? 0)
 
 const cliVersionLabel = derived(() => overview()?.cli?.version || 'Not detected')
 const cliPathLabel = derived(() => overview()?.cli?.path || 'Install pantry CLI from pantry.dev')
@@ -138,9 +158,36 @@ async function toggleLaunchAtLogin(val: boolean): Promise<void> {
   launchAtLogin.set(actual)
 }
 
+async function selectAppearance(mode: DesktopAppearance): Promise<void> {
+  const actual = await setDesktopAppearance(mode)
+  appearanceMode.set(actual)
+  noticeText.set(`Switched appearance to ${actual}.`)
+}
+
+async function handlePruneStale(): Promise<void> {
+  if (pruning())
+    return
+  pruning.set(true)
+  noticeText.set('')
+  try {
+    const res = await pruneStaleServices()
+    if (res.overview)
+      applyOverview(res.overview)
+    noticeText.set(res.message || 'Pruned stale service units.')
+    notifyOtherWindows({ type: 'pantry:sync' })
+  }
+  catch (err) {
+    noticeText.set(err instanceof Error ? err.message : 'Could not prune stale services.')
+  }
+  finally {
+    pruning.set(false)
+  }
+}
+
 onMount(() => {
   void reload(false)
   void getLaunchAtLogin().then(v => launchAtLogin.set(v))
+  void getDesktopAppearance().then(v => appearanceMode.set(v))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
       currentPane.set(msg.pane)
@@ -154,12 +201,13 @@ onMount(() => {
 <SettingsWindow title="Pantry Settings" :pane="currentPane()" initialPane="registry" storageKey="pantry-settings">
   <template #sidebar>
     <SettingsSidebarGroup>
-      <SettingsSidebarItem id="registry" label="Registry" symbol="shippingbox.fill" tone="blue" keywords="pantry registry url token auth" />
+      <SettingsSidebarItem id="registry" label="Registry" symbol="shippingbox.fill" tone="blue" keywords="pantry registry url token auth marketplace" />
+      <SettingsSidebarItem id="services" label="Services" symbol="server.rack" tone="green" keywords="services launchagents logs data prune postgres redis" />
       <SettingsSidebarItem id="projects" label="Local Projects" symbol="magnifyingglass.circle.fill" tone="blue" keywords="folders scan stacks pantry.jsonc" />
       <SettingsSidebarItem id="cli" label="CLI & Installs" symbol="terminal.fill" tone="blue" keywords="pantry cli bin applications path" />
     </SettingsSidebarGroup>
     <SettingsSidebarGroup>
-      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" keywords="updates refresh login startup version" />
+      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" keywords="appearance theme dark light updates refresh login startup version" />
     </SettingsSidebarGroup>
   </template>
 
@@ -191,6 +239,54 @@ onMount(() => {
       <SettingsRow label="Publisher Token" :description="tokenDesc()" setting="token-status" keywords="pantry token publish">
         <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="reload(true)">
           <Text class="text-[12px] font-medium" style="color: label" :text="scanning() ? 'Syncing...' : 'Refresh'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="services" title="Services" keywords="services launchagents logs data prune postgres redis">
+    <SettingsPaneHeader
+      symbol="server.rack"
+      tone="green"
+      title="Background Services"
+      description="Manage local macOS LaunchAgents, inspect service logs, and clean up stale units whose project or binary was removed."
+    />
+
+    <SettingsGroup header="Local Services Status" :footer="noticeText() || 'Pruning stale services unloads broken LaunchAgents while preserving database data.'">
+      <SettingsRow label="LaunchAgent Summary" :description="servicesSummaryDesc()" setting="services-summary" keywords="running failed stale services">
+        <Pressable
+          :if="staleServiceCount() > 0"
+          class="h-[26px] px-[10px] rounded-[6px] items-center justify-center"
+          style="background-color: #f59e0b"
+          @click="handlePruneStale()"
+        >
+          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="pruning() ? 'Pruning...' : ('Prune Stale (' + staleServiceCount() + ')')" />
+        </Pressable>
+        <Pressable
+          :if="staleServiceCount() === 0"
+          class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border"
+          style="border-color: separator"
+          @click="reload(true)"
+        >
+          <Text class="text-[12px] font-medium" style="color: label" :text="scanning() ? 'Checking...' : 'Check Now'" />
+        </Pressable>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup header="Service Directories">
+      <SettingsRow label="LaunchAgents Folder" description="~/Library/LaunchAgents" setting="launch-agents-dir" keywords="launchagents plist">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="revealLocalPath('~/Library/LaunchAgents')">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Reveal'" />
+        </Pressable>
+      </SettingsRow>
+      <SettingsRow label="Service Logs" :description="overview()?.services?.logsDir || '~/.local/share/pantry/logs'" setting="service-logs-dir" keywords="logs stderr stdout">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="revealLocalPath(overview()?.services?.logsDir || '~/.local/share/pantry/logs')">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Reveal'" />
+        </Pressable>
+      </SettingsRow>
+      <SettingsRow label="Service Data" :description="overview()?.services?.dataDir || '~/.local/share/pantry/data'" setting="service-data-dir" keywords="data database postgres redis">
+        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="revealLocalPath(overview()?.services?.dataDir || '~/.local/share/pantry/data')">
+          <Text class="text-[12px] font-medium" style="color: label" :text="'Reveal'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -280,7 +376,35 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
-  <SettingsPane id="general" title="General" keywords="refresh login startup about version">
+  <SettingsPane id="general" title="General" keywords="appearance theme dark light refresh login startup about version">
+    <SettingsGroup header="Appearance">
+      <SettingsRow label="Theme" description="Match macOS appearance or force light or dark mode across Pantry windows." setting="appearance" keywords="theme dark light system appearance">
+        <View class="flex-row items-center gap-[4px]">
+          <Pressable
+            class="h-[26px] px-[10px] rounded-[6px] items-center justify-center"
+            :style="appearanceMode() === 'system' ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="selectAppearance('system')"
+          >
+            <Text class="text-[11px] font-medium" :style="appearanceMode() === 'system' ? 'color: #ffffff' : 'color: label'" :text="'System'" />
+          </Pressable>
+          <Pressable
+            class="h-[26px] px-[10px] rounded-[6px] items-center justify-center"
+            :style="appearanceMode() === 'light' ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="selectAppearance('light')"
+          >
+            <Text class="text-[11px] font-medium" :style="appearanceMode() === 'light' ? 'color: #ffffff' : 'color: label'" :text="'Light'" />
+          </Pressable>
+          <Pressable
+            class="h-[26px] px-[10px] rounded-[6px] items-center justify-center"
+            :style="appearanceMode() === 'dark' ? 'background-color: #0284c7' : 'background-color: #80808020'"
+            @click="selectAppearance('dark')"
+          >
+            <Text class="text-[11px] font-medium" :style="appearanceMode() === 'dark' ? 'color: #ffffff' : 'color: label'" :text="'Dark'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+    </SettingsGroup>
+
     <SettingsGroup header="Sync & Startup">
       <SettingsRow label="Auto-check for app updates" description="Periodically check the Pantry registry for newer app releases." setting="refresh-interval" keywords="refresh poll updates">
         <View class="flex-row items-center gap-[4px]">

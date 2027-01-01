@@ -24,6 +24,9 @@ export interface LocalDiscoverySnapshot {
 }
 
 const REFRESH_KEY = 'hq.native.refreshIntervalSec.v1'
+const APPEARANCE_KEY = 'pantry.native.appearance.v1'
+
+export type DesktopAppearance = 'system' | 'light' | 'dark'
 
 function craftHandle(): any {
   return (globalThis as Record<string, any>).craft ?? null
@@ -192,11 +195,39 @@ export async function setLaunchAtLogin(enabled: boolean): Promise<boolean> {
   return false
 }
 
+export async function getDesktopAppearance(): Promise<DesktopAppearance> {
+  try {
+    const appearance = craftHandle()?.desktop?.appearance
+    if (typeof appearance?.get === 'function') {
+      const val = String(await appearance.get() ?? '').toLowerCase()
+      if (val === 'light' || val === 'dark' || val === 'system')
+        return val
+    }
+  }
+  catch {}
+  const stored = readCraftStorage(APPEARANCE_KEY)
+  if (stored === 'light' || stored === 'dark' || stored === 'system')
+    return stored
+  return 'system'
+}
+
+export async function setDesktopAppearance(mode: DesktopAppearance): Promise<DesktopAppearance> {
+  writeCraftStorage(APPEARANCE_KEY, mode)
+  try {
+    const appearance = craftHandle()?.desktop?.appearance
+    if (typeof appearance?.set === 'function')
+      await appearance.set(mode)
+  }
+  catch {}
+  notifyOtherWindows({ type: 'pantry:appearance', mode })
+  return mode
+}
+
 function emptySnapshot(): LocalDiscoverySnapshot {
   return {
     profiles: [],
     activeProfileId: '',
-    scanRoots: ['~/Code', '~/Code/Apps'],
+    scanRoots: ['~/Code', '~/Code/Apps', '~/Documents/Projects'],
     autoScan: true,
     refreshIntervalSec: getRefreshIntervalSec(),
     stacksRegistryPath: '~/.config/stacks/hq-desktop.json',

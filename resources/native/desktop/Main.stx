@@ -94,7 +94,11 @@ const platformLabel = derived(() => {
   const p = overview()?.platform || 'darwin-arm64'
   return p === 'darwin-arm64' ? 'Apple Silicon' : p
 })
-const cliSummary = derived(() => overview()?.cli?.version || 'pantry CLI')
+const cliSummary = derived(() => {
+  const raw = overview()?.cli?.version || ''
+  const m = raw.match(/\b(\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?)\b/i)
+  return m ? `CLI v${m[1]}` : (raw || 'pantry CLI')
+})
 
 // Exclude Pantry itself from the installable marketplace catalog
 const catalogApps = derived(() => (overview()?.apps ?? []).filter(a => a.domain !== 'pantry.dev'))
@@ -1133,9 +1137,9 @@ onMount(() => {
             </View>
 
             <!-- Category Quick-Browse Strip -->
-            <View class="flex-row items-center gap-[7px] flex-wrap">
+            <View class="flex-row items-center gap-[6px] flex-wrap">
               <Pressable
-                class="h-[27px] px-[12px] rounded-full items-center justify-center"
+                class="h-[26px] px-[10px] rounded-full items-center justify-center"
                 style="background-color: #0284c728"
                 @click="browseStacksApps()"
               >
@@ -1144,7 +1148,7 @@ onMount(() => {
               <Pressable
                 :for="cat in discoverCategories"
                 :key="cat"
-                class="h-[27px] px-[12px] rounded-full items-center justify-center"
+                class="h-[26px] px-[10px] rounded-full items-center justify-center"
                 style="background-color: #80808024"
                 @click="browseCategory(cat)"
               >

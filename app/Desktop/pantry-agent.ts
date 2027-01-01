@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import desktopCatalog from '../../catalog/desktop.json'
+import catalogLogosData from '../../catalog/logos.json'
 import { BUNDLED_APP_ICONS } from './bundled-icons'
 import { buildUsageAnalytics, cleanPantryCache, recordUsageEvent, resetUsageLedger } from './pantry-analytics'
 import { prunePantryServices, readPantryServiceLogs, removePantryServiceUnit, runPantryServiceAction, scanPantryServices } from './pantry-services'
@@ -89,7 +90,7 @@ interface CatalogDesktopEntry {
   label: string
   desc: string
   category: string
-  logo?: { url?: string } | null
+  logo?: { url?: string, sourceUrl?: string } | null
 }
 
 interface ApiPackageRow {
@@ -834,9 +835,25 @@ function findExtractedAppBundle(dir: string): string | null {
   return null
 }
 
-function isRasterImageUrl(url: string): boolean {
+const CATALOG_LOGOS = ((catalogLogosData as any)?.logos ?? catalogLogosData ?? {}) as Record<string, { url?: string, sourceUrl?: string }>
+
+const FAVICON_HOST_ALIASES: Record<string, string> = {
+  'gpt4all.io': 'nomic.ai',
+  'rectangle.app': 'rectangleapp.com',
+  'the-unarchiver.com': 'theunarchiver.com',
+  'codex.openai.com': 'openai.com',
+}
+
+function isRasterImageUrl(url: string, sourceUrl = ''): boolean {
   const clean = url.split('?')[0].toLowerCase()
-  return clean.endsWith('.png') || clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.webp')
+  const raster = clean.endsWith('.png') || clean.endsWith('.jpg') || clean.endsWith('.jpeg') || clean.endsWith('.webp') || clean.endsWith('.ico')
+  if (!raster)
+    return false
+  // Skip tiny 16x16 favicons so high-res 128px icons take precedence
+  const srcClean = sourceUrl.split('?')[0].toLowerCase()
+  if (/(?:[/_-])16(?:x16)?\.(?:png|ico)$/.test(srcClean))
+    return false
+  return true
 }
 
 export function createPantryDesktopAgent(): AgentHandler {
@@ -1039,10 +1056,11 @@ export function createPantryDesktopAgent(): AgentHandler {
   const iconMemoryCache = new Map<string, string>()
 
   function remoteFaviconUrl(host: string): string {
-    const clean = host.replace(/^https?:\/\//, '').split('/')[0].trim()
+    const clean = host.replace(/^https?:\/\//, '').split('/')[0].trim().toLowerCase()
     if (!clean)
       return ''
-    return `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encodeURIComponent(clean)}&size=128`
+    const resolved = FAVICON_HOST_ALIASES[clean] || clean
+    return `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${encodeURIComponent(resolved)}&size=128`
   }
 
   function extractInstalledAppIconDataUrl(appPath: string, domain: string): string {
@@ -1106,7 +1124,7 @@ export function createPantryDesktopAgent(): AgentHandler {
     return ''
   }
 
-  function resolveAppIconUrl(domain: string, installedPath: string, remoteLogoUrl = ''): string {
+  function resolveAppIconUrl(domain: string, installedPath: string, remoteLogoUrl = '', remoteLogoSource = ''): string {
     if (BUNDLED_APP_ICONS[domain])
       return BUNDLED_APP_ICONS[domain]
     if (installedPath) {
@@ -1114,8 +1132,11 @@ export function createPantryDesktopAgent(): AgentHandler {
       if (extracted)
         return extracted
     }
-    if (remoteLogoUrl && isRasterImageUrl(remoteLogoUrl))
+    if (remoteLogoUrl && isRasterImageUrl(remoteLogoUrl, remoteLogoSource))
       return remoteLogoUrl
+    const bundledLogo = CATALOG_LOGOS[domain]
+    if (bundledLogo?.url && isRasterImageUrl(bundledLogo.url, bundledLogo.sourceUrl || ''))
+      return bundledLogo.url
     if (domain.startsWith('github.com/stacksjs/') || domain.endsWith('hq.org'))
       return BUNDLED_APP_ICONS.stacks || ''
     return remoteFaviconUrl(domain)
@@ -1222,7 +1243,7 @@ export function createPantryDesktopAgent(): AgentHandler {
         category: entry.category,
         publisher,
         symbol: firstParty?.symbol || CATALOG_SYMBOLS[entry.domain] || CATEGORY_SYMBOLS[entry.category] || 'app.fill',
-        iconUrl: resolveAppIconUrl(entry.domain, installed?.path || '', entry.logo?.url || ''),
+        iconUrl: resolveAppIconUrl(entry.domain, installed?.path || '', entry.logo?.url || '', entry.logo?.sourceUrl || ''),
         accent: firstParty?.accent || '#0284c7',
         featured: Boolean(firstParty?.hqSuite),
         isStacksApp,
