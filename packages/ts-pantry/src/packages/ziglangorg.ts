@@ -3,7 +3,7 @@
  *
  * @domain `ziglang.org`
  * @programs `zig`
- * @version `0.18.0-dev.2087+e861c5192` (175 versions available)
+ * @version `0.18.0-dev.2093+9608999b2` (176 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install ziglang.org`
@@ -18,7 +18,7 @@
  * console.log(pkg.name)        // "zig"
  * console.log(pkg.description) // "General-purpose programming language and toolch..."
  * console.log(pkg.programs)    // ["zig"]
- * console.log(pkg.versions[0]) // "0.18.0-dev.2087+e861c5192" (latest)
+ * console.log(pkg.versions[0]) // "0.18.0-dev.2093+9608999b2" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/ziglang-org.md
@@ -70,6 +70,7 @@ export const ziglangorgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '0.18.0-dev.2093+9608999b2',
     '0.18.0-dev.2087+e861c5192',
     '0.18.0-dev.2074+2d4270e79',
     '0.18.0-dev.2060+b37ec0cd4',
