@@ -2,7 +2,7 @@
  * **python-pillow** - Python Imaging Library (Fork)
  *
  * @domain `python-pillow.org`
- * @version `13.0.0` (20 versions available)
+ * @version `13.1.0` (21 versions available)
  * @versions From newest version to oldest.
  *
  * @install `pantry install python-pillow.org`
@@ -17,7 +17,7 @@
  * const pkg = pantry.pythonpilloworg
  * console.log(pkg.name)        // "python-pillow"
  * console.log(pkg.description) // "Python Imaging Library (Fork)"
- * console.log(pkg.versions[0]) // "13.0.0" (latest)
+ * console.log(pkg.versions[0]) // "13.1.0" (latest)
  * ```
  *
  * @see https://ts-pantry.netlify.app/packages/python-pillow-org.md
@@ -75,6 +75,7 @@ export const pythonpilloworgPackage = {
   * @see https://ts-pantry.netlify.app/usage for installation instructions
   */
   versions: [
+    '13.1.0',
     '13.0.0',
     '12.3.0',
     '12.2.0',
